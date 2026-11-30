@@ -369,70 +369,56 @@ git push --follow-tags origin main
 
 ---
 
-## 🛡️ 난독화 배포 패키지 생성 (Obfuscated Distribution Packaging)
+## 📦 배포 패키지 생성 (Distribution Packaging)
 
-LEMail은 엔터프라이즈 고객사 설치 및 운영 환경 배포 시 **지적재산권(IP) 보호, 소스코드 유출 방지 및 파일 경량화**를 위해 JavaScript 난독화(`javascript-obfuscator`)가 적용된 독립 배포 패키지(ZIP) 생성 스크립트(`scripts/package-dist.js`)를 제공합니다.
+LEMail은 엔터프라이즈 고객사 설치 및 운영 환경 배포를 위한 독립 배포 패키지(ZIP) 생성 스크립트(`scripts/package-dist.js`)를 제공합니다. `apps/api`와 `services/imap`은 Rust 네이티브 릴리즈 바이너리로 컴파일되어 별도의 JS 난독화 과정 없이 바이너리 형태로 패키징됩니다.
 
 ### 1. 배포 패키징 명령어
 
 ```bash
-# 1. 난독화 배포 패키지 생성 (운영 배포 기본 권장 - Rust IMAP v2 Windows + Linux 바이너리 자동 포함)
-yarn package:obfuscate
-# 또는 기존 Node.js IMAP v1 포함 패키징 시:
-node scripts/package-dist.js --obfuscate --imap-v1
-
-# 2. 표준 배포 패키지 생성 (난독화 미적용 일반 빌드 패키지)
+# 배포 패키지 생성 (Rust API + Rust IMAP 바이너리 및 프론트엔드 프로덕션 빌드 포함)
 yarn package
 # 또는:
 yarn dist:package
 ```
 
-### 2. 난독화 배포 패키지 생성 순서 및 처리 과정
+### 2. 배포 패키지 생성 순서 및 처리 과정
 
-`yarn package:obfuscate`를 실행하면 다음 **5단계 파이프라인**이 자동으로 진행됩니다:
+`yarn package`를 실행하면 다음 **5단계 파이프라인**이 자동으로 진행됩니다:
 
 ```
-[1/5] 빌드 산출물 확인 및 난독화 컴파일
+[1/5] 빌드 산출물 확인 및 프로덕션 컴파일
   ├── packages/shared-types: tsc 타입 빌드
-  ├── apps/api: nest build ➔ 메타데이터/소스맵 제거 ➔ JS 난독화 ➔ dist/index.js 래퍼 생성
-  ├── services/imap (또는 --imap-v2): tsc 컴파일 + JS 난독화 (또는 Rust 릴리즈 바이너리 빌드)
-  ├── services/haraka: 플러그인 및 스크립트 .js 파일 대상 인라인 난독화 처리
+  ├── apps/api: Rust 릴리즈 바이너리 빌드 (cargo build --release)
+  ├── services/imap: Rust 릴리즈 바이너리 빌드 (cargo build --release)
   ├── apps/web: Next.js 15 프로덕션 최적화 빌드 (next build)
   ├── apps/console: Next.js 15 관리자 콘솔 프로덕션 빌드 (next build)
   └── apps/mobile: Next.js 15 모바일 PWA 프로덕션 빌드 (next build)
         │
         ▼
 [2/5] bin 스테이징 디렉터리 초기화
-  └── bin/lemail_v{version}_{date}_obfuscated/ 임시 디렉터리 준비
+  └── bin/lemail_v{version}_{date}/ 임시 디렉터리 준비
         │
         ▼
 [3/5] 운영 배포 패키지 구성요소 복사 및 경량화
   ├── 루트: 운영 전용 package.json (dev 의존성 제거, pm2/start 실행 스크립트 구성) 및 yarn.lock
-  ├── apps/api: dist/ (난독화 JS), swagger.json, 운영용 package.json
+  ├── apps/api: bin/lemail-api(.exe), scripts/, license/, swagger.json, 운영용 package.json
   ├── apps/web: .next/ (cache 제외), public/, scripts/, next.config.mjs, 운영용 package.json
   ├── apps/console: .next/ (cache 제외), public/, scripts/, next.config.mjs, 운영용 package.json
   ├── apps/mobile: .next/ (cache 제외), public/, scripts/, next.config.mjs, 운영용 package.json
-  ├── services/imap: dist/ (난독화 JS) 또는 bin/lemail-imap (Rust v2 바이너리), keys/, 운영용 package.json
-  ├── services/haraka: 난독화된 JS 파일, config/ (불필요한 docs, README 제외)
+  ├── services/imap: bin/lemail-imap(.exe), keys/, 운영용 package.json
+  ├── services/haraka: 플러그인 및 스크립트 .js 파일 인라인 난독화 적용 (불필요한 docs, README 제외)
   └── 공통 운영 파일: ecosystem.config.js (PM2 설정), .env.example, license_dev.lic, swagger.json, docs/
         │
         ▼
 [4/5] 고압축 ZIP 아카이브 생성
   └── archiver (Zlib Level 9 최고 압축률) 기반 단일 ZIP 파일 생성
-      산출물: bin/lemail_v{version}_{YYYYMMDD}_obfuscated.zip
+      산출물: bin/lemail_v{version}_{YYYYMMDD}.zip
         │
         ▼
 [5/5] 패키징 검증 및 완료 안내
   └── 최종 압축 파일 크기(MB), 스테이징 디렉터리 및 아카이브 파일 경로 출력
 ```
-
-#### 💡 난독화(Obfuscation) 보안 및 런타임 안정성 보장 사항:
-- **개발 메타데이터 완전 제거**: 빌드 산출물에서 `.js.map`(소스맵), `.d.ts` 및 `.d.ts.map`(타입 정의)을 완전히 삭제하여 역공학 및 원본 코드 추적을 차단합니다.
-- **백엔드 프레임워크 런타임 호환성 (`apps/api`)**:
-  - `renameProperties: false`: NestJS 의존성 주입(DI), TypeORM 엔티티 컬럼 매핑 및 DTO 유효성 검증 필드명을 온전하게 유지하여 런타임 오류를 방지합니다.
-  - `controlFlowFlattening: false`: 비동기(`async/await`) 호출 스택과 I/O 성능에 미치는 오버헤드를 최소화하고 안정적인 예외 추적을 보장합니다.
-  - `stringArrayEncoding: ['base64']`: 중요한 문자열 및 내부 로직을 Base64 회전 배열로 암호화합니다.
-- **자동 부트스트랩 래퍼**: 난독화 빌드 완료 후 `dist/index.js`가 자동 생성되어 운영 환경에서 일관된 진입점(`node dist/index.js`)을 제공합니다.
 
 ### 3. 생성된 배포 패키지 구성 (`bin/` 디렉터리)
 
@@ -440,8 +426,8 @@ yarn dist:package
 
 ```
 bin/
-├── lemail_v1.2.2_20261114_obfuscated.zip   # 고객사 전달용 최종 압축 배포 파일
-└── lemail_v1.2.2_20261114_obfuscated/       # 압축 전 스테이징 폴더 (검증용)
+├── lemail_v1.5.8_20261130.zip              # 고객사 전달용 최종 압축 배포 파일
+└── lemail_v1.5.8_20261130/                  # 압축 전 스테이징 폴더 (검증용)
     ├── package.json                        # 운영 전용 경량화 package.json
     ├── yarn.lock                           # 의존성 락파일
     ├── ecosystem.config.js                 # PM2 프로세스 매니저 설정 파일 (6개 서비스)
@@ -451,7 +437,7 @@ bin/
     ├── docs/                               # 시스템 및 OS별 설치 가이드
     ├── packages/shared-types/              # 공용 타입 빌드 산출물
     ├── apps/
-    │   ├── api/                            # 난독화된 NestJS 백엔드 (dist/, package.json)
+    │   ├── api/                            # Rust 백엔드 바이너리 (bin/, scripts/, package.json)
     │   ├── web/                            # 프로덕션 빌드 Next.js 15 웹메일 (.next/, public/)
     │   ├── console/                        # 프로덕션 빌드 Next.js 15 관리자 콘솔 (.next/, public/)
     │   └── mobile/                         # 프로덕션 빌드 Next.js 15 모바일 PWA (.next/, public/)

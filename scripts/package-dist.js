@@ -10,9 +10,6 @@ const binDir = path.join(rootDir, 'bin');
 const packageJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
 
 const version = packageJson.version || '1.0.0';
-const isObfuscate = process.argv.includes('--obfuscate');
-const useImapV1 = process.argv.includes('--imap-v1');
-const useImapV2 = !useImapV1;
 
 // 날짜 포맷 (YYYYMMDD)
 const now = new Date();
@@ -21,13 +18,12 @@ const month = String(now.getMonth() + 1).padStart(2, '0');
 const day = String(now.getDate()).padStart(2, '0');
 const dateStr = `${year}${month}${day}`;
 
-const modeSuffix = isObfuscate ? '_obfuscated' : '';
-const archiveName = `lemail_v${version}_${dateStr}${modeSuffix}.zip`;
-const stagingDir = path.join(binDir, `lemail_v${version}_${dateStr}${modeSuffix}`);
+const archiveName = `lemail_v${version}_${dateStr}.zip`;
+const stagingDir = path.join(binDir, `lemail_v${version}_${dateStr}`);
 const zipFilePath = path.join(binDir, archiveName);
 
 console.log('======================================================================');
-console.log(`📦 [LEMail 패키징 배포] 버전: v${version} | 빌드일자: ${dateStr} | 모드: ${isObfuscate ? '난독화(javascript-obfuscator)' : '표준 컴파일'}`);
+console.log(`📦 [LEMail 패키징 배포] 버전: v${version} | 빌드일자: ${dateStr}`);
 console.log('======================================================================');
 
 // 디렉터리 재귀 복사 헬퍼 함수
@@ -52,7 +48,6 @@ function copyDirSync(src, dest, ignoreList = []) {
   }
 }
 
-// 파일 목록 재귀 탐색 함수
 function getAllFiles(dir) {
   let results = [];
   if (!fs.existsSync(dir)) return results;
@@ -69,7 +64,7 @@ function getAllFiles(dir) {
   return results;
 }
 
-// 안전 난독화 옵션
+// Haraka JS 안전 난독화 옵션
 const obfuscatorOptions = {
   compact: true,
   controlFlowFlattening: false,
@@ -93,38 +88,99 @@ const obfuscatorOptions = {
   target: 'node',
 };
 
-function buildImapV2Binaries() {
-  const imapV2Dir = path.join(rootDir, 'services', 'imap');
+function buildRustBinaries(serviceRelPath) {
+  const serviceDir = path.join(rootDir, serviceRelPath);
+  const runCargoPath = `${serviceRelPath}/scripts/run-cargo.js`;
+  const hasLinuxDockerfile = fs.existsSync(path.join(serviceDir, 'Dockerfile.linux-build'));
 
   if (process.platform === 'win32') {
-    console.log('  -> services/imap Windows 릴리즈 바이너리 빌드 (cargo build --release)...');
-    execSync('node services/imap/scripts/run-cargo.js build', { stdio: 'inherit', cwd: rootDir });
+    console.log(`  -> ${serviceRelPath} Windows 릴리즈 바이너리 빌드 (cargo build --release)...`);
+    execSync(`node ${runCargoPath} build`, { stdio: 'inherit', cwd: rootDir });
 
-    console.log('  -> services/imap Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...');
-    execSync(
-      'docker build -f services/imap/Dockerfile.linux-build --output type=local,dest=services/imap/dist-linux services/imap',
-      { stdio: 'inherit', cwd: rootDir }
-    );
+    if (hasLinuxDockerfile) {
+      console.log(`  -> ${serviceRelPath} Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...`);
+      execSync(
+        `docker build -f ${serviceRelPath}/Dockerfile.linux-build --output type=local,dest=${serviceRelPath}/dist-linux ${serviceRelPath}`,
+        { stdio: 'inherit', cwd: rootDir }
+      );
+    }
   } else if (process.platform === 'linux') {
-    console.log('  -> services/imap Linux 릴리즈 바이너리 빌드 (cargo build --release)...');
-    execSync('node services/imap/scripts/run-cargo.js build', { stdio: 'inherit', cwd: rootDir });
+    console.log(`  -> ${serviceRelPath} Linux 릴리즈 바이너리 빌드 (cargo build --release)...`);
+    execSync(`node ${runCargoPath} build`, { stdio: 'inherit', cwd: rootDir });
 
-    console.log('  -> services/imap Windows(x86_64-pc-windows-gnu) 크로스 빌드 시도...');
+    console.log(`  -> ${serviceRelPath} Windows(x86_64-pc-windows-gnu) 크로스 빌드 시도...`);
     try {
-      execSync('node services/imap/scripts/run-cargo.js build --target x86_64-pc-windows-gnu', {
+      execSync(`node ${runCargoPath} build --target x86_64-pc-windows-gnu`, {
         stdio: 'inherit',
         cwd: rootDir,
       });
     } catch {
-      console.warn('⚠️ Windows 크로스 빌드 타겟(x86_64-pc-windows-gnu)이 없어 Linux 바이너리만 포함됩니다.');
+      console.warn(`⚠️ ${serviceRelPath} Windows 크로스 빌드 타겟(x86_64-pc-windows-gnu)이 없어 Linux 바이너리만 포함됩니다.`);
     }
-  } else {
-    console.log('  -> services/imap Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...');
+  } else if (hasLinuxDockerfile) {
+    console.log(`  -> ${serviceRelPath} Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...`);
     execSync(
-      'docker build -f services/imap/Dockerfile.linux-build --output type=local,dest=services/imap/dist-linux services/imap',
-      { stdio: 'inherit', cwd: imapV2Dir }
+      `docker build -f ${serviceRelPath}/Dockerfile.linux-build --output type=local,dest=${serviceRelPath}/dist-linux ${serviceRelPath}`,
+      { stdio: 'inherit', cwd: serviceDir }
     );
   }
+}
+
+function copyRustBinaries({ serviceRelPath, destDir, pkgName, binBaseName }) {
+  console.log(`  -> ${serviceRelPath} Rust 릴리즈 바이너리 복사 (Windows + Linux)`);
+  const binDestDir = path.join(destDir, 'bin');
+  fs.mkdirSync(binDestDir, { recursive: true });
+
+  const winExe = `${binBaseName}.exe`;
+  const winCandidates = [
+    path.join(rootDir, serviceRelPath, 'target', 'release', winExe),
+    path.join(rootDir, serviceRelPath, 'target', 'x86_64-pc-windows-gnu', 'release', winExe),
+  ];
+  const linuxCandidates = [
+    path.join(rootDir, serviceRelPath, 'dist-linux', binBaseName),
+    path.join(rootDir, serviceRelPath, 'target', 'release', binBaseName),
+  ];
+
+  const srcWinBin = winCandidates.find((p) => fs.existsSync(p));
+  const srcLinuxBin = linuxCandidates.find((p) => fs.existsSync(p));
+
+  if (!srcWinBin && !srcLinuxBin) {
+    console.error(`❌ ${serviceRelPath} 릴리즈 바이너리(Windows/Linux)를 찾을 수 없습니다.`);
+    process.exit(1);
+  }
+
+  if (srcWinBin) {
+    fs.copyFileSync(srcWinBin, path.join(binDestDir, winExe));
+    console.log(`    -> Windows 바이너리 포함: ${path.relative(rootDir, srcWinBin)}`);
+  } else {
+    console.warn(`⚠️ Windows 바이너리(${winExe})를 찾지 못해 생략되었습니다.`);
+  }
+
+  if (srcLinuxBin) {
+    const destLinuxBin = path.join(binDestDir, binBaseName);
+    fs.copyFileSync(srcLinuxBin, destLinuxBin);
+    try {
+      fs.chmodSync(destLinuxBin, 0o755);
+    } catch {
+      // ignore on Windows
+    }
+    console.log(`    -> Linux 바이너리 포함: ${path.relative(rootDir, srcLinuxBin)}`);
+  } else {
+    console.warn(`⚠️ Linux 바이너리(${binBaseName})를 찾지 못해 생략되었습니다.`);
+  }
+
+  const startCmd =
+    `node -e "const {spawnSync}=require('child_process'),p=process.platform==='win32'?'bin\\\\${winExe}':'./bin/${binBaseName}';process.exit(spawnSync(p,{stdio:'inherit'}).status??1)"`;
+  const prodPkg = {
+    name: pkgName,
+    version: version,
+    private: true,
+    scripts: {
+      start: startCmd,
+      'start:prod': startCmd,
+    },
+  };
+  fs.writeFileSync(path.join(destDir, 'package.json'), JSON.stringify(prodPkg, null, 2), 'utf8');
 }
 
 async function runPackaging() {
@@ -134,29 +190,11 @@ async function runPackaging() {
   console.log('  -> 공유 타입 패키지 빌드 (yarn --cwd packages/shared-types build)...');
   execSync('yarn --cwd packages/shared-types build', { stdio: 'inherit', cwd: rootDir });
 
-  if (isObfuscate) {
-    console.log('  -> apps/api 난독화 컴파일 (yarn --cwd apps/api build:obfuscate)...');
-    execSync('yarn --cwd apps/api build:obfuscate', { stdio: 'inherit', cwd: rootDir });
+  console.log('  -> apps/api Rust 릴리즈 빌드 (Windows + Linux)...');
+  buildRustBinaries('apps/api');
 
-    if (useImapV2) {
-      console.log('  -> services/imap Rust 릴리즈 빌드 (Windows + Linux 네이티브 바이너리, 난독화 불필요)...');
-      buildImapV2Binaries();
-    } else {
-      console.log('  -> services/imap 난독화 컴파일 (yarn --cwd services/imap build:obfuscate)...');
-      execSync('yarn --cwd services/imap build:obfuscate', { stdio: 'inherit', cwd: rootDir });
-    }
-  } else {
-    console.log('  -> apps/api 표준 컴파일 (yarn --cwd apps/api build)...');
-    execSync('yarn --cwd apps/api build', { stdio: 'inherit', cwd: rootDir });
-
-    if (useImapV2) {
-      console.log('  -> services/imap Rust 릴리즈 빌드 (Windows + Linux)...');
-      buildImapV2Binaries();
-    } else {
-      console.log('  -> services/imap 표준 컴파일 (yarn --cwd services/imap build)...');
-      execSync('yarn --cwd services/imap build', { stdio: 'inherit', cwd: rootDir });
-    }
-  }
+  console.log('  -> services/imap Rust 릴리즈 빌드 (Windows + Linux)...');
+  buildRustBinaries('services/imap');
 
   console.log('  -> apps/web 프로덕션 빌드 (yarn --cwd apps/web build)...');
   execSync('yarn --cwd apps/web build', { stdio: 'inherit', cwd: rootDir });
@@ -228,28 +266,24 @@ async function runPackaging() {
     ['node_modules', '.turbo', 'src']
   );
 
-  // (3) apps/api (dist, swagger.json, .env.example, 운영 전용 package.json)
-  console.log(`  -> apps/api ${isObfuscate ? '난독화' : '표준'} 산출물 및 운영 전용 package.json 복사`);
+  // (3) apps/api (Rust 릴리즈 바이너리, swagger.json, scripts, license, 운영 전용 package.json)
   const apiDest = path.join(stagingDir, 'apps', 'api');
   fs.mkdirSync(apiDest, { recursive: true });
-
-  copyDirSync(path.join(rootDir, 'apps', 'api', 'dist'), path.join(apiDest, 'dist'));
-
-  const originalApiPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'apps', 'api', 'package.json'), 'utf8'));
-  const prodApiPkg = {
-    name: originalApiPkg.name,
-    version: originalApiPkg.version,
-    private: true,
-    scripts: {
-      "start": "node dist/index.js",
-      "start:prod": "node dist/index.js"
-    },
-    dependencies: originalApiPkg.dependencies
-  };
-  fs.writeFileSync(path.join(apiDest, 'package.json'), JSON.stringify(prodApiPkg, null, 2), 'utf8');
+  copyRustBinaries({
+    serviceRelPath: 'apps/api',
+    destDir: apiDest,
+    pkgName: '@lemail/api',
+    binBaseName: 'lemail-api',
+  });
 
   if (fs.existsSync(path.join(rootDir, 'apps', 'api', 'swagger.json'))) {
     fs.copyFileSync(path.join(rootDir, 'apps', 'api', 'swagger.json'), path.join(apiDest, 'swagger.json'));
+  }
+  if (fs.existsSync(path.join(rootDir, 'apps', 'api', 'scripts'))) {
+    copyDirSync(path.join(rootDir, 'apps', 'api', 'scripts'), path.join(apiDest, 'scripts'), ['run-cargo.js']);
+  }
+  if (fs.existsSync(path.join(rootDir, 'apps', 'api', 'license'))) {
+    copyDirSync(path.join(rootDir, 'apps', 'api', 'license'), path.join(apiDest, 'license'));
   }
 
   // (4) apps/web (.next, public, scripts, next.config.mjs, 운영 전용 package.json)
@@ -324,89 +358,21 @@ async function runPackaging() {
     fs.copyFileSync(path.join(rootDir, 'apps', 'console', 'next.config.mjs'), path.join(consoleDest, 'next.config.mjs'));
   }
 
-  // (5) services/imap 복사 (기본 imap.v2 Rust Windows+Linux 바이너리 또는 --imap-v1 Node.js)
+  // (5) services/imap 복사 (Rust Windows+Linux 바이너리)
   const imapDest = path.join(stagingDir, 'services', 'imap');
   fs.mkdirSync(imapDest, { recursive: true });
-
-  if (useImapV2) {
-    console.log('  -> services/imap Rust 릴리즈 바이너리 복사 (Windows + Linux)');
-    const binDestDir = path.join(imapDest, 'bin');
-    fs.mkdirSync(binDestDir, { recursive: true });
-
-    const winCandidates = [
-      path.join(rootDir, 'services', 'imap', 'target', 'release', 'lemail-imap.exe'),
-      path.join(rootDir, 'services', 'imap', 'target', 'x86_64-pc-windows-gnu', 'release', 'lemail-imap.exe'),
-    ];
-    const linuxCandidates = [
-      path.join(rootDir, 'services', 'imap', 'dist-linux', 'lemail-imap'),
-      path.join(rootDir, 'services', 'imap', 'target', 'release', 'lemail-imap'),
-    ];
-
-    const srcWinBin = winCandidates.find((p) => fs.existsSync(p));
-    const srcLinuxBin = linuxCandidates.find((p) => fs.existsSync(p));
-
-    if (!srcWinBin && !srcLinuxBin) {
-      console.error('❌ services/imap 릴리즈 바이너리(Windows/Linux)를 찾을 수 없습니다.');
-      process.exit(1);
-    }
-
-    if (srcWinBin) {
-      fs.copyFileSync(srcWinBin, path.join(binDestDir, 'lemail-imap.exe'));
-      console.log(`    -> Windows 바이너리 포함: ${path.relative(rootDir, srcWinBin)}`);
-    } else {
-      console.warn('⚠️ Windows 바이너리(lemail-imap.exe)를 찾지 못해 생략되었습니다.');
-    }
-
-    if (srcLinuxBin) {
-      const destLinuxBin = path.join(binDestDir, 'lemail-imap');
-      fs.copyFileSync(srcLinuxBin, destLinuxBin);
-      try {
-        fs.chmodSync(destLinuxBin, 0o755);
-      } catch {
-        // ignore on Windows
-      }
-      console.log(`    -> Linux 바이너리 포함: ${path.relative(rootDir, srcLinuxBin)}`);
-    } else {
-      console.warn('⚠️ Linux 바이너리(lemail-imap)를 찾지 못해 생략되었습니다.');
-    }
-
-    if (fs.existsSync(path.join(rootDir, 'services', 'imap', 'keys'))) {
-      copyDirSync(path.join(rootDir, 'services', 'imap', 'keys'), path.join(imapDest, 'keys'));
-    }
-
-    const prodImapV2Pkg = {
-      name: '@lemail/imap',
-      version: version,
-      private: true,
-      scripts: {
-        start:
-          'node -e "const {spawnSync}=require(\'child_process\'),p=process.platform===\'win32\'?\'bin\\\\lemail-imap.exe\':\'./bin/lemail-imap\';process.exit(spawnSync(p,{stdio:\'inherit\'}).status??1)"',
-      },
-    };
-    fs.writeFileSync(path.join(imapDest, 'package.json'), JSON.stringify(prodImapV2Pkg, null, 2), 'utf8');
-  } else {
-    console.log(`  -> services/imap ${isObfuscate ? '난독화' : '표준'} 산출물 및 운영 전용 package.json 복사`);
-    copyDirSync(path.join(rootDir, 'services', 'imap', 'dist'), path.join(imapDest, 'dist'));
-    if (fs.existsSync(path.join(rootDir, 'services', 'imap', 'keys'))) {
-      copyDirSync(path.join(rootDir, 'services', 'imap', 'keys'), path.join(imapDest, 'keys'));
-    }
-
-    const originalImapPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'services', 'imap', 'package.json'), 'utf8'));
-    const prodImapPkg = {
-      name: originalImapPkg.name,
-      version: originalImapPkg.version,
-      private: true,
-      main: "dist/index.js",
-      scripts: {
-        "start": "node dist/index.js"
-      },
-      dependencies: originalImapPkg.dependencies
-    };
-    fs.writeFileSync(path.join(imapDest, 'package.json'), JSON.stringify(prodImapPkg, null, 2), 'utf8');
+  copyRustBinaries({
+    serviceRelPath: 'services/imap',
+    destDir: imapDest,
+    pkgName: '@lemail/imap',
+    binBaseName: 'lemail-imap',
+  });
+  if (fs.existsSync(path.join(rootDir, 'services', 'imap', 'keys'))) {
+    copyDirSync(path.join(rootDir, 'services', 'imap', 'keys'), path.join(imapDest, 'keys'));
   }
 
-  // (6) services/haraka 복사 및 난독화 처리
-  console.log(`  -> services/haraka ${isObfuscate ? '난독화 복사' : '표준 복사'}`);
+  // (6) services/haraka 복사 및 항상 난독화 처리
+  console.log('  -> services/haraka 복사 및 JS 난독화 적용 중...');
   const harakaDest = path.join(stagingDir, 'services', 'haraka');
   fs.mkdirSync(harakaDest, { recursive: true });
 
@@ -416,18 +382,15 @@ async function runPackaging() {
     ['node_modules', '.turbo', 'docs', 'README', '.env.example', '.env']
   );
 
-  if (isObfuscate) {
-    console.log('    -> services/haraka 스크립트 파일 난독화 적용 중...');
-    const harakaFiles = getAllFiles(harakaDest).filter((f) => f.endsWith('.js'));
-    for (const jsFile of harakaFiles) {
-      try {
-        const srcCode = fs.readFileSync(jsFile, 'utf8');
-        const obfuscated = JavaScriptObfuscator.obfuscate(srcCode, obfuscatorOptions);
-        fs.writeFileSync(jsFile, obfuscated.getObfuscatedCode(), 'utf8');
-      } catch (err) {
-        console.error(`❌ haraka 파일 난독화 실패 [${path.relative(harakaDest, jsFile)}]:`, err);
-        process.exit(1);
-      }
+  const harakaFiles = getAllFiles(harakaDest).filter((f) => f.endsWith('.js'));
+  for (const jsFile of harakaFiles) {
+    try {
+      const srcCode = fs.readFileSync(jsFile, 'utf8');
+      const obfuscated = JavaScriptObfuscator.obfuscate(srcCode, obfuscatorOptions);
+      fs.writeFileSync(jsFile, obfuscated.getObfuscatedCode(), 'utf8');
+    } catch (err) {
+      console.error(`❌ haraka 파일 난독화 실패 [${path.relative(harakaDest, jsFile)}]:`, err);
+      process.exit(1);
     }
   }
 
@@ -472,7 +435,10 @@ async function runPackaging() {
 
     archive.pipe(output);
     archive.directory(stagingDir, false, (entry) => {
-      if (entry.name === 'services/imap/bin/lemail-imap') {
+      if (
+        entry.name === 'apps/api/bin/lemail-api' ||
+        entry.name === 'services/imap/bin/lemail-imap'
+      ) {
         entry.mode = 0o755;
       }
       return entry;
