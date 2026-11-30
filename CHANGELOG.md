@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.6.0](https://github.com/YUNHO01/LE-Mail/compare/v1.5.8...v1.6.0) (2026-11-30)
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* UI 스타일 수정 ([7fa3a43](https://github.com/YUNHO01/LE-Mail/commit/7fa3a433c0643643b6580c6cf0e72ba05f3f1dc8))
+* UI 스타일 수정 ([e75fda8](https://github.com/YUNHO01/LE-Mail/commit/e75fda813b077ae84ccb71b8cca444ed8e5c346b))
+
+
+### ✨ Features (기능 추가)
+
+* add MCP server package and documentation ([c2986fb](https://github.com/YUNHO01/LE-Mail/commit/c2986fbb203ea2f4987a052a3f756850445f5e08))
+* RUST API 로 모듈 변경 ([cc074e2](https://github.com/YUNHO01/LE-Mail/commit/cc074e21e4e69acd21c320994f37190cdcbd1b4c))
+
 ### [1.5.8](https://github.com/YUNHO01/LE-Mail/compare/v1.5.7...v1.5.8) (2026-11-25)
 
 
