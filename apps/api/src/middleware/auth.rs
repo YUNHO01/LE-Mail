@@ -1,0 +1,111 @@
+use crate::error::AppError;
+use crate::state::AppState;
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use axum::http::header;
+use jsonwebtoken::{decode, DecodingKey, Validation};
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+
+pub const AUTH_COOKIE_NAME: &str = "lemail_token";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JwtClaims {
+    pub sub: String,
+    pub email: String,
+    pub role: String,
+    pub exp: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthUser {
+    pub id: String,
+    pub email: String,
+    pub name: String,
+    pub role: String,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct AdminUser(pub AuthUser);
+
+fn extract_token_from_parts(parts: &Parts) -> Option<String> {
+    if let Some(cookie_hdr) = parts.headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for pair in cookie_hdr.split(';') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k.trim() == AUTH_COOKIE_NAME {
+                    let val = v.trim();
+                    if !val.is_empty() {
+                        return Some(val.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(auth_hdr) = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+    {
+        if let Some(token) = auth_hdr.strip_prefix("Bearer ").or_else(|| auth_hdr.strip_prefix("bearer ")) {
+            let t = token.trim();
+            if !t.is_empty() {
+                return Some(t.to_string());
+            }
+        }
+    }
+
+    None
+}
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let token = extract_token_from_parts(parts)
+            .ok_or_else(|| AppError::Unauthorized("인증 토큰이 필요합니다.".to_string()))?;
+
+        let decoded = decode::<JwtClaims>(
+            &token,
+            &DecodingKey::from_secret(state.config.auth.jwt_secret.as_bytes()),
+            &Validation::default(),
+        )
+        .map_err(|_| AppError::Unauthorized("인증 토큰이 만료되었거나 유효하지 않습니다.".to_string()))?;
+
+        let row = sqlx::query("SELECT `id`, `email`, `name`, `role`, `is_active` FROM `user` WHERE `id` = ? LIMIT 1")
+            .bind(&decoded.claims.sub)
+            .fetch_optional(&state.db)
+            .await?;
+
+        let Some(row) = row else {
+            return Err(AppError::Unauthorized("계정이 존재하지 않거나 비활성화되었습니다.".to_string()));
+        };
+
+        let is_active: bool = row.try_get("is_active").unwrap_or(false);
+        if !is_active {
+            return Err(AppError::Unauthorized("계정이 존재하지 않거나 비활성화되었습니다.".to_string()));
+        }
+
+        Ok(AuthUser {
+            id: row.try_get("id").unwrap_or_default(),
+            email: row.try_get("email").unwrap_or_default(),
+            name: row.try_get("name").unwrap_or_default(),
+            role: row.try_get("role").unwrap_or_else(|_| "USER".to_string()),
+            is_active,
+        })
+    }
+}
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state).await?;
+        if user.role != "SYSTEM_ADMIN" {
+            return Err(AppError::Forbidden("관리자 권한이 필요합니다.".to_string()));
+        }
+        Ok(AdminUser(user))
+    }
+}

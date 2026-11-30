@@ -1,0 +1,54 @@
+[package]
+name = "lemail-api"
+version = "2.0.0"
+edition = "2021"
+description = "LEMail Server REST API & Mail Pipeline (Rust v2)"
+
+[dependencies]
+# Async runtime & Web framework
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["macros"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "limit", "set-header", "trace"] }
+
+# OpenAPI / Swagger
+utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-swagger-ui = { version = "9", features = ["axum"] }
+
+# Database & Cache
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "mysql", "chrono"] }
+redis = { version = "0.27", default-features = false, features = ["tokio-comp", "connection-manager"] }
+
+# Config, Logging & Errors
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+anyhow = "1"
+thiserror = "2"
+
+# Serialization & Time
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+
+# Crypto & Auth (AES-256-GCM, JWT, bcrypt, RSA License)
+aes-gcm = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+rand = "0.8"
+bcrypt = "0.17"
+jsonwebtoken = "9"
+rsa = { version = "0.9", features = ["sha2"] }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "ecdh"] }
+hkdf = "0.12"
+base64 = "0.22"
+
+# Mail parsing, SMTP outbound, System monitoring, ZIP, HTTP client
+mail-parser = "0.9"
+lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
+sysinfo = "0.33"
+zip = "3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio-stream = "0.1"
+async-stream = "0.3"

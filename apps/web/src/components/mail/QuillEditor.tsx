@@ -124,7 +124,7 @@ export interface QuillEditorProps {
   minHeight?: string;
 }
 
-export const QuillEditor: React.FC<QuillEditorProps> = ({
+export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
   value,
   onChange,
   placeholder = '메일 내용을 입력하세요...',
@@ -133,7 +133,10 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const quillRef = useRef<Quill | null>(null);
-  const isInternalChangeRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const lastEmittedHtmlRef = useRef<string>(value);
+  const changeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedRangeRef = useRef<{ index: number; length: number } | null>(null);
   const selectedImgRef = useRef<HTMLImageElement | null>(null);
 
@@ -288,33 +291,62 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
     // 초기 본문 HTML 주입
     if (value) {
       quill.clipboard.dangerouslyPasteHTML(value);
+      lastEmittedHtmlRef.current = value;
     }
 
     // 마운트 시 자동 포커스로 인한 브라우저 스크롤 점프(scrollIntoView) 방지
     quill.blur();
 
-    // 본문 변경 리스너
-    quill.on('text-change', () => {
-      isInternalChangeRef.current = true;
-      const html = quill.root.innerHTML;
-      const text = quill.getText();
+    const flushEditorChange = () => {
+      if (changeTimerRef.current) {
+        clearTimeout(changeTimerRef.current);
+        changeTimerRef.current = null;
+      }
+      if (!quillRef.current) return;
+      const html = quillRef.current.root.innerHTML;
+      const text = quillRef.current.getText();
       const cleanHtml = html === '<p><br></p>' || html === '<p></p>' ? '' : html;
-      onChange(cleanHtml, text);
-      updateTableState();
-      syncImageOverlay();
-      setTimeout(() => {
-        isInternalChangeRef.current = false;
-      }, 0);
+      if (cleanHtml !== lastEmittedHtmlRef.current) {
+        lastEmittedHtmlRef.current = cleanHtml;
+        onChangeRef.current(cleanHtml, text);
+      }
+    };
+
+    const handleRootBlur = () => {
+      flushEditorChange();
+    };
+    quill.root.addEventListener('blur', handleRootBlur);
+
+    // 본문 변경 리스너 (디바운스 적용으로 매 타건 전체 화면 리렌더링 방지)
+    quill.on('text-change', () => {
+      if (changeTimerRef.current) {
+        clearTimeout(changeTimerRef.current);
+      }
+      changeTimerRef.current = setTimeout(() => {
+        changeTimerRef.current = null;
+        flushEditorChange();
+      }, 150);
+
+      if (selectedImgRef.current) {
+        syncImageOverlay();
+      }
     });
 
     quill.on('selection-change', (range) => {
       if (range) {
         savedRangeRef.current = range;
+      } else {
+        flushEditorChange();
       }
       updateTableState();
     });
 
     return () => {
+      if (changeTimerRef.current) {
+        clearTimeout(changeTimerRef.current);
+        changeTimerRef.current = null;
+      }
+      quill.root.removeEventListener('blur', handleRootBlur);
       quill.root.removeEventListener('click', handleRootClick);
       quill.root.removeEventListener('scroll', handleRootScroll);
       quillRef.current = null;
@@ -325,14 +357,16 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
     };
   }, [syncImageOverlay, syncTableOverlay]);
 
-  // 외부(답장, 임시저장 로드 등)에서 value 변경 시 에디터 내용 동기화
+  // 외부(답장, 임시저장 로드, AI 초안 등)에서 value 변경 시 에디터 내용 동기화
   useEffect(() => {
-    if (!quillRef.current || isInternalChangeRef.current) return;
+    if (!quillRef.current) return;
+    if (value === lastEmittedHtmlRef.current) return;
     const currentHtml = quillRef.current.root.innerHTML;
     const normalizedCurrent =
       currentHtml === '<p><br></p>' || currentHtml === '<p></p>' ? '' : currentHtml;
 
     if (normalizedCurrent !== value) {
+      lastEmittedHtmlRef.current = value || '';
       quillRef.current.clipboard.dangerouslyPasteHTML(value || '');
       selectedImgRef.current = null;
       setImgBox(null);
@@ -574,6 +608,6 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
       )}
     </div>
   );
-};
+});
 
 export default QuillEditor;

@@ -117,6 +117,26 @@ export const MailDataTable: React.FC<MailDataTableProps> = ({
     }
     window.history.replaceState(null, '', url.pathname + url.search + url.hash);
   };
+
+  const prevMailIdsRef = useRef<Set<string>>(new Set());
+  const prevSearchRef = useRef<string>(search);
+
+  // 열람 중인 메일이 목록에서 삭제/이동되어 사라진 경우 읽기 화면 닫기
+  useEffect(() => {
+    if (loading) return;
+    const currentIds = new Set(mails.map((m) => m.id));
+    if (
+      prevSearchRef.current === search &&
+      selectedMailId &&
+      prevMailIdsRef.current.has(selectedMailId) &&
+      !currentIds.has(selectedMailId)
+    ) {
+      setSelectedMailId(null);
+      syncMailIdToUrl(null);
+    }
+    prevMailIdsRef.current = currentIds;
+    prevSearchRef.current = search;
+  }, [mails, loading, search, selectedMailId]);
   const [selectMode, setSelectMode] = useState(false);
   const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(1);
@@ -300,6 +320,9 @@ export const MailDataTable: React.FC<MailDataTableProps> = ({
           body: JSON.stringify({
             ids: selectedIds,
             targetFolderId: targetFolder.id,
+            ...(folderId || mails.find((m) => selectedIds.includes(m.id))?.folderId
+              ? { folderId: folderId || mails.find((m) => selectedIds.includes(m.id))?.folderId }
+              : {}),
           }),
         });
       }
@@ -1432,6 +1455,7 @@ export const MailDataTable: React.FC<MailDataTableProps> = ({
       >
         <MailReadingPane
           mailId={selectedMailId}
+          folderId={folderId || mails.find((m) => m.id === selectedMailId)?.folderId}
           onRefreshList={onRefresh}
           onDeleted={(deletedId) => {
             if (selectedMailId === deletedId) {

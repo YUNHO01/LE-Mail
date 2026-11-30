@@ -39,7 +39,7 @@ interface ComposeAddressBookPanelProps {
 
 const PAGE_LIMIT = 50;
 
-export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = ({
+export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = React.memo(({
   to,
   cc,
   bcc,
@@ -769,4 +769,4 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = (
       )}
     </div>
   );
-};
+});

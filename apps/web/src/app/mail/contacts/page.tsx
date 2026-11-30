@@ -107,7 +107,7 @@ export default function ContactsPage() {
           search: searchTerm,
           groupId: currentGroupId,
           page: 1,
-          limit: 1000, // 클라이언트 필터링 및 페이징 일관성 유지
+          limit: 10000, // 클라이언트 필터링 및 페이징 일관성 유지
         });
         setContacts(res.items || []);
         setTotal(res.total || 0);
@@ -220,10 +220,20 @@ export default function ContactsPage() {
   }, [companyUsers, selectedDeptId, deptDescendantsMap, searchTerm]);
 
   const activeItemsCount =
-    currentGroupId === 'company' ? filteredCompanyUsers.length : filteredContacts.length;
+    currentGroupId === 'company'
+      ? filteredCompanyUsers.length
+      : statusFilter === 'all'
+        ? Math.max(filteredContacts.length, total)
+        : filteredContacts.length;
   const totalPages = Math.max(1, Math.ceil(activeItemsCount / pageSize));
   const currentPage = Math.min(page, totalPages);
   const startIndex = (currentPage - 1) * pageSize;
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
   const paginatedContacts = useMemo(() => {
     return filteredContacts.slice(startIndex, startIndex + pageSize);
@@ -280,8 +290,7 @@ export default function ContactsPage() {
     if (!confirm(`'${name}' 연락처를 삭제하시겠습니까?`)) return;
     try {
       await contactsApi.deleteContact(id);
-      loadContacts();
-      loadGroups();
+      await Promise.all([loadContacts(), loadGroups()]);
       window.dispatchEvent(new CustomEvent('contacts:refresh-groups'));
     } catch (err) {
       alert('삭제 중 오류가 발생했습니다.');
@@ -294,8 +303,7 @@ export default function ContactsPage() {
     if (!confirm(`선택한 ${selectedIds.length}개의 연락처를 삭제하시겠습니까?`)) return;
     try {
       await contactsApi.bulkDeleteContacts(selectedIds);
-      loadContacts();
-      loadGroups();
+      await Promise.all([loadContacts(), loadGroups()]);
       window.dispatchEvent(new CustomEvent('contacts:refresh-groups'));
     } catch (err) {
       alert('선택 삭제 중 오류가 발생했습니다.');

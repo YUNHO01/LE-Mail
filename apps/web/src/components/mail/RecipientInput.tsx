@@ -41,7 +41,7 @@ export const extractPureEmail = (raw: string): string => {
   return raw.trim();
 };
 
-export const RecipientInput: React.FC<RecipientInputProps> = ({
+export const RecipientInput: React.FC<RecipientInputProps> = React.memo(({
   label,
   recipients,
   onChange,
@@ -546,4 +546,4 @@ export const RecipientInput: React.FC<RecipientInputProps> = ({
       )}
     </div>
   );
-};
+});

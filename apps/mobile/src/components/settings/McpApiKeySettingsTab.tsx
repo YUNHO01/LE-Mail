@@ -24,6 +24,7 @@ import {
   McpApiKeyScope,
 } from '@lemail/shared-types';
 import { fetchApi } from '@/lib/api';
+import { DatePicker } from '../common';
 
 const SCOPE_OPTIONS: Array<{
   value: McpApiKeyScope;
@@ -338,11 +339,14 @@ export function McpApiKeySettingsTab() {
               placeholder="설명 (선택)"
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-[#007AFF] focus:outline-none"
             />
-            <input
-              type="date"
+            <DatePicker
               value={expiresAt}
-              onChange={(e) => setExpiresAt(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-[#007AFF] focus:outline-none"
+              onChange={setExpiresAt}
+              minDate={new Date()}
+              allowClear
+              placeholder="만료일 선택 (선택, 미지정 시 무기한)"
+              className="w-full"
+              inputClassName="text-xs"
             />
             <div className="space-y-1.5">
               {SCOPE_OPTIONS.map((opt) => (

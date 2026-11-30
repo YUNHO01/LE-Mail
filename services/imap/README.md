@@ -1,83 +1,38 @@
-# LEMail IMAP4rev1 Microservice (`@lemail/imap`)
+# LEMail IMAP4rev1 Microservice v2 (Rust)
 
-LEMail 플랫폼의 표준 IMAP4rev1(RFC 3501), IDLE(RFC 2177), UIDPLUS(RFC 4315), STARTTLS(RFC 2595/3501) 지원 마이크로서비스입니다.
+`services/imap`(Node.js)을 Rust(`tokio` + `tokio-rustls`)로 이식하는 v2 서비스입니다.
+기존 `services/imap`과 동일한 포트(`1143` Plain/STARTTLS, `1993` IMAPS), `.env` 설정, MySQL 스키마, Redis 채널, TLS 인증서 및 라이선스 검증 규격을 유지합니다.
 
-## 1. 지원 기능 및 프로토콜 규격
-- **IMAP4rev1 Core (RFC 3501)**:
-  - Welcome 배너, `CAPABILITY`, `NOOP`, `LOGOUT`
-  - 인증: `LOGIN`, `AUTHENTICATE PLAIN` (bcrypt 비밀번호 검증)
-  - 편지함 관리: `LIST`, `LSUB`, `STATUS`, `SELECT`, `EXAMINE`, `CREATE`, `RENAME`, `DELETE`
-  - 메시지 조회: `FETCH`, `UID FETCH` (`FLAGS`, `INTERNALDATE`, `RFC822.SIZE`, `ENVELOPE`, `BODY[]`, `BODY.PEEK[]`, `RFC822`)
-  - 플래그 제어: `STORE`, `UID STORE` (`FLAGS`, `+FLAGS`, `-FLAGS`, `.SILENT`)
-  - 검색: `SEARCH`, `UID SEARCH` (ALL, UNSEEN, SEEN, FLAGGED, FROM, TO, SUBJECT, BODY 등)
-  - 메일 정리: `EXPUNGE`, `COPY`, `MOVE`
-- **고급 확장 규격**:
-  - **RFC 2177 IDLE**: Redis Pub/Sub(`mailbox:events:${userId}`) 기반 실시간 untagged 푸시 (`* <count> EXISTS`)
-  - **RFC 4315 UIDPLUS**: `APPEND` 리터럴 스트리밍 업로드 및 `[APPENDUID <validity> <uid>]` 반환
-  - **보안 전송**: 포트 1143 (Plain + STARTTLS), 포트 1993 (Direct TLS / IMAPS)
-  - **자동 인증서**: 개발 환경용 Self-Signed 인증서 자동 생성 및 캐싱
+## 로컬 빌드 및 테스트
 
----
+루트 워크스페이스에서 플랫폼(Windows/Linux) 무관하게 실행할 수 있습니다:
 
-## 2. 서비스 실행 방법
-
-### 단독 실행
 ```bash
-# 개발 모드 (TypeScript)
-yarn --cwd services/imap dev
-
-# 프로덕션 빌드 및 실행
-yarn --cwd services/imap build
-yarn --cwd services/imap start
+yarn imap:v2:test     # 단위 + 네트워크 통합 테스트
+yarn imap:v2:build    # 릴리즈 바이너리 빌드
+yarn imap:v2:dev      # 개발 모드 실행
+yarn imap:v2:start    # 릴리즈 바이너리 실행
 ```
 
-### 모노레포 통합 실행
-루트 `package.json`에서:
-```bash
-# IMAP 단독 실행
-yarn imap:dev
+## 타겟별 빌드 (Windows / Linux)
 
-# 전체 모노레포 동시 실행 (API + Web + Haraka + IMAP)
-yarn dev
-```
+- **Windows**: `yarn imap:build` → `target/release/lemail-imap.exe`
+- **Linux (`x86_64`)**:
+  - Linux 서버에서 직접 `yarn imap:build` → `target/release/lemail-imap`
+  - 또는 Windows에서 Docker로 Linux 바이너리 생성:
+    ```bash
+    docker build -f services/imap/Dockerfile.linux-build --output type=local,dest=services/imap/dist-linux services/imap
+    ```
 
----
+## PM2 및 패키징 전환 방법
 
-## 3. 메일 클라이언트 연동 가이드 (Thunderbird, Apple Mail, Outlook)
+- **PM2 실행 전환**: `USE_IMAP_V2=true pm2 start ecosystem.config.js`
+- **배포 패키징 전환**: `node scripts/package-dist.js --obfuscate --imap-v2`
 
-실제 이메일 클라이언트에서 LEMail 계정을 등록할 때 아래 정보를 입력합니다.
+## 구현 진행 현황
 
-| 설정 항목 | 설정값 |
-| :--- | :--- |
-| **이메일 주소** | `admin@lineedge.com` (또는 등록된 사용자 이메일) |
-| **비밀번호** | 사용자 계정 비밀번호 (기본: `admin1234!`) |
-| **수신 메일 서버 (IMAP)** | `127.0.0.1` 또는 `mail.lineedge.com` |
-| **IMAP 포트 (권장 1)** | `1993` (보안 설정: **SSL/TLS**) |
-| **IMAP 포트 (권장 2)** | `1143` (보안 설정: **STARTTLS** 또는 없음) |
-| **인증 방식** | `일반 비밀번호 (Normal Password / PLAIN)` |
-| **송신 메일 서버 (SMTP)** | `127.0.0.1` (포트: `2525` 또는 `587`) |
-
-> **참고 (자체 서명 인증서 알림)**: 개발 환경에서는 자체 서명된 TLS 인증서가 자동 발급되므로, 클라이언트 접속 시 "인증서 보안 예외 승인" 확인 창이 나타날 수 있습니다. 정상 동작을 위해 승인하고 진행하시면 됩니다.
-
----
-
-## 4. 디렉터리 구조
-```
-services/imap/
-├── package.json
-├── tsconfig.json
-├── src/
-│   ├── index.ts               # 진입점 및 프로세스 시그널 처리
-│   ├── config/                # IMAP 포트, 호스트, 환경변수 탐색기
-│   ├── protocol/              # IMAP 응답 및 상수 정의
-│   ├── server/                # TCP/TLS 소켓 서버, ClientSession 라이프사이클
-│   ├── services/              # MySQL DB 풀 및 Redis Pub/Sub 서비스
-│   ├── handlers/              # Auth, Folder, Message, Append 핸들러
-│   └── utils/                 # IMAP 시퀀스/쿼터/날짜 파서
-└── test/
-    ├── test-phase2-network.ts # 네트워크 & STARTTLS 검증
-    ├── test-phase3-auth-folders.ts # 인증 & 폴더 관리 검증
-    ├── test-phase4-messages.ts     # 메시지 조회/플래그/EXPUNGE 검증
-    ├── test-phase5-append-idle.ts  # APPEND & IDLE 실시간 푸시 검증
-    └── test-phase6-e2e.ts          # 종합 E2E 통합 테스트
-```
+- [x] **Phase 1**: 프로젝트 스캐폴딩, `.env` 설정 로더, Plain/STARTTLS(`1143`) + IMAPS(`1993`) 듀얼 리스너, TLS 인증서 로드/자동 생성, 기본 IMAP 명령어(`CAPABILITY`, `STARTTLS`, `NOOP`, `LOGOUT`, `NAMESPACE`, `ENABLE`, `CLOSE`, `UNSELECT`)
+- [x] **Phase 2**: MySQL(`sqlx`), Redis Pub/Sub 및 메트릭, RSA-SHA256 라이선스 검증, `LOGIN` / `AUTHENTICATE PLAIN`
+- [x] **Phase 3**: `FolderHandler` 및 `MessageHandler`
+- [x] **Phase 4**: `APPEND`(한글 레거시 인코딩 포함) 및 `IDLE` 실시간 푸시
+- [x] **Phase 5**: 릴리즈 빌드 검증, 크로스 플랫폼(Windows/Linux) 빌드 헬퍼, PM2/패키징 opt-in 연동

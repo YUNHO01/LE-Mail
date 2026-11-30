@@ -29,6 +29,7 @@ export const NotificationSettingsTab: React.FC = () => {
 
   const [pushEnabled, setPushEnabled] = useState(true);
   const [pushPreviewEnabled, setPushPreviewEnabled] = useState(true);
+  const [calendarNotifyChannel, setCalendarNotifyChannel] = useState<'EMAIL' | 'PUSH' | 'BOTH'>('BOTH');
   const [subscriptions, setSubscriptions] = useState<PushSubscriptionItem[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -55,6 +56,7 @@ export const NotificationSettingsTab: React.FC = () => {
       setCurrentEndpoint(endpoint);
       setPushEnabled(serverState.pushEnabled);
       setPushPreviewEnabled(serverState.pushPreviewEnabled);
+      setCalendarNotifyChannel(serverState.calendarNotifyChannel || 'BOTH');
       setSubscriptions(serverState.subscriptions);
     } catch (err: any) {
       setMessage({
@@ -329,6 +331,41 @@ export const NotificationSettingsTab: React.FC = () => {
               }`}
             />
           </button>
+        </div>
+
+        <div className="border-t border-slate-100 pt-3 space-y-2">
+          <div>
+            <p className="text-sm font-semibold text-slate-800">일정 기본 알림 수신 방식</p>
+            <p className="text-xs text-slate-500">새 일정 알림에 사용할 기본 수신 채널을 선택합니다.</p>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {([
+              { id: 'BOTH', label: '이메일+푸시' },
+              { id: 'PUSH', label: '웹 푸시만' },
+              { id: 'EMAIL', label: '이메일만' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={async () => {
+                  try {
+                    const updated = await pushApi.updateSettings({ calendarNotifyChannel: opt.id });
+                    setCalendarNotifyChannel(updated.calendarNotifyChannel || opt.id);
+                    setMessage({ type: 'success', text: '기본 알림 수신 방식이 저장되었습니다.' });
+                  } catch (err: any) {
+                    setMessage({ type: 'error', text: err?.message || '설정 변경에 실패했습니다.' });
+                  }
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                  calendarNotifyChannel === opt.id
+                    ? 'bg-[#007AFF] text-white'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

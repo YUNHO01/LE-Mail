@@ -69,3 +69,5 @@ services/haraka/config/tls_cert.pem
 services/imap/certs/imap-key.pem
 services/imap/certs/imap-cert.pem
 tools/license-issuer/keys/license-private.pem
+
+old.source/

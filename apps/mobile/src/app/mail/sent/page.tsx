@@ -53,17 +53,6 @@ export default function MailSentPage() {
     if (!authLoading) {
       loadMails();
     }
-
-    const handleRefresh = () => {
-      loadMails();
-    };
-
-    window.addEventListener('mail:refresh-folders', handleRefresh);
-    window.addEventListener('focus', handleRefresh);
-    return () => {
-      window.removeEventListener('mail:refresh-folders', handleRefresh);
-      window.removeEventListener('focus', handleRefresh);
-    };
   }, [search, user?.email, isAuthenticated, authLoading]);
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {

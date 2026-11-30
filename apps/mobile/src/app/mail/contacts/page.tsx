@@ -47,7 +47,7 @@ function ContactsContent() {
     setLoading(true);
     try {
       const [cRes, uRes, gRes, treeRes] = await Promise.all([
-        contactsApi.getContacts({ limit: 200 }).catch(() => ({ items: [] })),
+        contactsApi.getContacts({ limit: 10000 }).catch(() => ({ items: [] })),
         contactsApi.getCompanyUsers().catch(() => []),
         contactsApi.getGroups().catch(() => []),
         orgApi.getDepartmentTree().catch(() => []),

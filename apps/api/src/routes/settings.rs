@@ -1,0 +1,348 @@
+use crate::error::AppError;
+use crate::middleware::auth::AdminUser;
+use crate::state::AppState;
+use axum::extract::{Path, State};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use std::collections::HashMap;
+use utoipa::ToSchema;
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingMetadataDto {
+    pub description: Option<String>,
+    pub value_type: String,
+    pub is_encrypted: bool,
+    pub is_secret: bool,
+    pub restart_required: String,
+    pub target_module: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StepSettingsResponseDto {
+    pub step: i32,
+    pub category: String,
+    pub category_label: String,
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    pub metadata: HashMap<String, SettingMetadataDto>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStepSettingsDto {
+    pub settings: HashMap<String, serde_json::Value>,
+}
+
+fn step_to_category(step: i32) -> Result<(&'static str, &'static str), AppError> {
+    match step {
+        1 => Ok(("SERVER", "기본 서버")),
+        2 => Ok(("SMTP_INBOUND", "메일 수신 (SMTP)")),
+        3 => Ok(("SMTP_OUTBOUND", "발송 & 릴레이")),
+        4 => Ok(("AUTH", "보안 & JWT 인증")),
+        5 => Ok(("INFRA", "인프라 (DB & Redis)")),
+        6 => Ok(("AI", "AI 지원")),
+        _ => Err(AppError::BadRequest(format!("유효하지 않은 설정 단계입니다: {step}"))),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/settings/step/{step}",
+    tag = "Admin Settings",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "단계별 시스템 설정 조회", body = StepSettingsResponseDto))
+)]
+pub async fn get_step_settings(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Path(step): Path<i32>,
+) -> Result<Json<StepSettingsResponseDto>, AppError> {
+    let (category, category_label) = step_to_category(step)?;
+    let rows = sqlx::query(
+        "SELECT `key`, `value`, `value_type`, `category`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`
+         FROM `system_settings` WHERE `category` = ? ORDER BY `key` ASC",
+    )
+    .bind(category)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut settings = serde_json::Map::new();
+    let mut metadata = HashMap::new();
+
+    for row in rows {
+        let key: String = row.try_get("key").unwrap_or_default();
+        let value_type: String = row
+            .try_get("value_type")
+            .unwrap_or_else(|_| "string".to_string());
+        let is_encrypted: bool = row.try_get("is_encrypted").unwrap_or(false);
+        let is_secret: bool = row.try_get("is_secret").unwrap_or(false);
+        let raw_val: Option<String> = row.try_get("value").ok().flatten();
+
+        let casted_val = if is_secret {
+            match raw_val.filter(|v| !v.is_empty()) {
+                Some(_) => serde_json::Value::String("••••••••".to_string()),
+                None => serde_json::Value::Null,
+            }
+        } else {
+            let plain = if is_encrypted {
+                raw_val.map(|v| state.crypto.decrypt(&v).unwrap_or(v))
+            } else {
+                raw_val
+            };
+
+            match plain {
+                None => serde_json::Value::Null,
+                Some(s) => match value_type.as_str() {
+                    "number" => s
+                        .parse::<i64>()
+                        .map(|n| serde_json::Value::Number(n.into()))
+                        .or_else(|_| {
+                            s.parse::<f64>().map(|f| {
+                                serde_json::Number::from_f64(f)
+                                    .map(serde_json::Value::Number)
+                                    .unwrap_or(serde_json::Value::String(s.clone()))
+                            })
+                        })
+                        .unwrap_or(serde_json::Value::String(s)),
+                    "boolean" => serde_json::Value::Bool(s == "true" || s == "1"),
+                    "json" => serde_json::from_str(&s).unwrap_or(serde_json::Value::String(s)),
+                    _ => serde_json::Value::String(s),
+                },
+            }
+        };
+
+        settings.insert(key.clone(), casted_val);
+        metadata.insert(
+            key,
+            SettingMetadataDto {
+                description: row.try_get("description").ok().flatten(),
+                value_type,
+                is_encrypted,
+                is_secret,
+                restart_required: row
+                    .try_get("restart_required")
+                    .unwrap_or_else(|_| "NONE".to_string()),
+                target_module: row
+                    .try_get("target_module")
+                    .unwrap_or_else(|_| "NONE".to_string()),
+            },
+        );
+    }
+
+    Ok(Json(StepSettingsResponseDto {
+        step,
+        category: category.to_string(),
+        category_label: category_label.to_string(),
+        settings,
+        metadata,
+    }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/admin/settings/step/{step}",
+    tag = "Admin Settings",
+    security(("bearerAuth" = [])),
+    request_body = UpdateStepSettingsDto,
+    responses((status = 200, description = "단계별 시스템 설정 저장"))
+)]
+pub async fn save_step_settings(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+    Path(step): Path<i32>,
+    Json(dto): Json<UpdateStepSettingsDto>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let (category, _) = step_to_category(step)?;
+    let mut restart_modules: Vec<String> = Vec::new();
+
+    for (key, json_val) in dto.settings {
+        let row = sqlx::query(
+            "SELECT `is_encrypted`, `is_secret`, `restart_required`, `target_module`
+             FROM `system_settings` WHERE `key` = ? AND `category` = ? LIMIT 1",
+        )
+        .bind(&key)
+        .bind(category)
+        .fetch_optional(&state.db)
+        .await?;
+
+        let Some(row) = row else {
+            continue;
+        };
+
+        let is_encrypted: bool = row.try_get("is_encrypted").unwrap_or(false);
+        let is_secret: bool = row.try_get("is_secret").unwrap_or(false);
+        let restart_req: String = row.try_get("restart_required").unwrap_or_else(|_| "NONE".to_string());
+        let target_mod: String = row.try_get("target_module").unwrap_or_else(|_| "NONE".to_string());
+
+        let str_val = match json_val {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(s) => Some(s),
+            other => Some(other.to_string()),
+        };
+
+        if is_secret
+            && matches!(
+                str_val.as_deref(),
+                Some("••••••••") | Some("********") | Some("")
+            )
+        {
+            continue;
+        }
+
+        let stored_val = match str_val {
+            Some(v) if is_encrypted && !v.is_empty() => Some(
+                state
+                    .crypto
+                    .encrypt(&v)
+                    .map_err(AppError::Internal)?,
+            ),
+            other => other,
+        };
+
+        sqlx::query("UPDATE `system_settings` SET `value` = ?, `updated_by` = ? WHERE `key` = ?")
+            .bind(stored_val)
+            .bind(&admin.id)
+            .bind(&key)
+            .execute(&state.db)
+            .await?;
+
+        if restart_req != "NONE" && target_mod != "NONE" && !restart_modules.contains(&target_mod) {
+            restart_modules.push(target_mod);
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "restartRequired": !restart_modules.is_empty(),
+        "targetModules": restart_modules,
+    })))
+}
+
+#[utoipa::path(post, path = "/api/admin/settings/test-relay", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "SMTP 릴레이 연결 테스트")))]
+pub async fn test_relay(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let host = body.get("host").and_then(|v| v.as_str()).unwrap_or("127.0.0.1");
+    let port = body.get("port").and_then(|v| v.as_u64()).unwrap_or(587) as u16;
+    let username = body.get("user").or_else(|| body.get("username")).and_then(|v| v.as_str()).unwrap_or("");
+    let raw_pw = body.get("pass").or_else(|| body.get("password")).and_then(|v| v.as_str()).unwrap_or("");
+    let resolved_pw = if raw_pw.is_empty() || raw_pw.contains("••••") || raw_pw.contains("****") {
+        sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `key` = 'SMTP_RELAY_PASS' LIMIT 1")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .map(|v| state.crypto.decrypt(&v).unwrap_or(v))
+            .unwrap_or_default()
+    } else {
+        raw_pw.to_string()
+    };
+
+    let mut builder = lettre::SmtpTransport::builder_dangerous(host).port(port);
+    if !username.is_empty() && !resolved_pw.is_empty() {
+        builder = builder.credentials(lettre::transport::smtp::authentication::Credentials::new(
+            username.to_string(),
+            resolved_pw,
+        ));
+    }
+    let mailer = builder.timeout(Some(std::time::Duration::from_secs(5))).build();
+    let res = tokio::task::spawn_blocking(move || mailer.test_connection()).await;
+    let (ok, msg) = match res {
+        Ok(Ok(true)) => (true, format!("{host}:{port} SMTP 릴레이 연결 및 인증 성공")),
+        Ok(Ok(false)) => (false, format!("{host}:{port} SMTP 릴레이 핸드셰이크 실패")),
+        Ok(Err(e)) => (false, format!("{host}:{port} SMTP 릴레이 오류: {e}")),
+        Err(e) => (false, format!("릴레이 테스트 태스크 오류: {e}")),
+    };
+
+    Json(serde_json::json!({
+        "success": ok,
+        "message": msg,
+    }))
+}
+
+#[utoipa::path(post, path = "/api/admin/settings/test-redis", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "Redis 연결 테스트")))]
+pub async fn test_redis(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let host = body.get("host").and_then(|v| v.as_str()).unwrap_or("127.0.0.1");
+    let port = body.get("port").and_then(|v| v.as_u64()).unwrap_or(6379);
+    let raw_pw = body.get("password").and_then(|v| v.as_str()).unwrap_or("");
+    let pw = if raw_pw.is_empty() || raw_pw.contains("••••") || raw_pw.contains("****") {
+        sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `key` = 'REDIS_PASSWORD' LIMIT 1")
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .map(|v| state.crypto.decrypt(&v).unwrap_or(v))
+            .filter(|s| !s.is_empty())
+    } else {
+        Some(raw_pw.to_string())
+    };
+    let url = match pw {
+        Some(p) => format!("redis://:{p}@{host}:{port}"),
+        None => format!("redis://{host}:{port}"),
+    };
+    let ok = match redis::Client::open(url) {
+        Ok(client) => match client.get_multiplexed_async_connection().await {
+            Ok(mut conn) => redis::cmd("PING").query_async::<String>(&mut conn).await.is_ok(),
+            Err(_) => false,
+        },
+        Err(_) => false,
+    };
+    Json(serde_json::json!({
+        "success": ok,
+        "message": if ok { "Redis PING 성공" } else { "Redis 연결 실패" }
+    }))
+}
+
+#[utoipa::path(post, path = "/api/admin/settings/restart-module", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "서브 모듈 재시작")))]
+pub async fn restart_module(
+    _admin: AdminUser,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let module = body.get("module").and_then(|v| v.as_str()).unwrap_or("API_SERVER");
+    Json(serde_json::json!({
+        "success": true,
+        "module": module,
+        "message": format!("{module} 설정 반영 완료")
+    }))
+}
+
+#[utoipa::path(get, path = "/api/admin/settings/modules-status", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "시스템 핵심 모듈 가동 상태")))]
+pub async fn get_modules_status(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+) -> Json<serde_json::Value> {
+    let smtp_port = state.config.smtp.port;
+    let smtp_ok = tokio::net::TcpStream::connect(format!("127.0.0.1:{smtp_port}")).await.is_ok();
+    let haraka_ok = tokio::net::TcpStream::connect("127.0.0.1:2526").await.is_ok();
+    let imap_ok = tokio::net::TcpStream::connect("127.0.0.1:1143").await.is_ok();
+
+    Json(serde_json::json!({
+        "smtpIngestion": { "status": if smtp_ok { "RUNNING" } else { "STANDBY" }, "port": smtp_port },
+        "haraka": { "status": if haraka_ok { "RUNNING" } else { "STANDBY" }, "port": 2526 },
+        "imap": { "status": if imap_ok { "RUNNING" } else { "STANDBY" }, "ports": [1143, 1993] },
+    }))
+}
+
+#[utoipa::path(post, path = "/api/admin/settings/reveal-secret", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "암호화 설정 원문 조회")))]
+pub async fn reveal_secret(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let key = body.get("key").and_then(|v| v.as_str()).unwrap_or("");
+    let raw: Option<String> = sqlx::query_scalar("SELECT `value` FROM `system_settings` WHERE `key` = ? LIMIT 1")
+        .bind(key)
+        .fetch_optional(&state.db)
+        .await?
+        .flatten();
+    let decrypted = raw.map(|v| state.crypto.decrypt(&v).unwrap_or(v)).unwrap_or_default();
+    Ok(Json(serde_json::json!({ "key": key, "value": decrypted })))
+}

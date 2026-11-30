@@ -30,12 +30,13 @@ export const NotificationSettingsTab: React.FC = () => {
 
   const [pushEnabled, setPushEnabled] = useState(true);
   const [pushPreviewEnabled, setPushPreviewEnabled] = useState(true);
+  const [calendarNotifyChannel, setCalendarNotifyChannel] = useState<'EMAIL' | 'PUSH' | 'BOTH'>('BOTH');
   const [subscriptions, setSubscriptions] = useState<PushSubscriptionItem[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [updatingField, setUpdatingField] = useState<'pushEnabled' | 'pushPreviewEnabled' | null>(null);
+  const [updatingField, setUpdatingField] = useState<'pushEnabled' | 'pushPreviewEnabled' | 'calendarNotifyChannel' | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadState = useCallback(async () => {
@@ -57,6 +58,7 @@ export const NotificationSettingsTab: React.FC = () => {
       setCurrentEndpoint(endpoint);
       setPushEnabled(serverState.pushEnabled);
       setPushPreviewEnabled(serverState.pushPreviewEnabled);
+      setCalendarNotifyChannel(serverState.calendarNotifyChannel || 'BOTH');
       setSubscriptions(serverState.subscriptions);
     } catch (err: any) {
       setMessage({
@@ -151,11 +153,32 @@ export const NotificationSettingsTab: React.FC = () => {
       const updated = await pushApi.updateSettings({ [field]: nextValue });
       setPushEnabled(updated.pushEnabled);
       setPushPreviewEnabled(updated.pushPreviewEnabled);
+      if (updated.calendarNotifyChannel) {
+        setCalendarNotifyChannel(updated.calendarNotifyChannel);
+      }
       setMessage({ type: 'success', text: '알림 설정이 저장되었습니다.' });
     } catch (err: any) {
       setMessage({
         type: 'error',
         text: err?.message || '설정 변경에 실패했습니다.',
+      });
+    } finally {
+      setUpdatingField(null);
+    }
+  };
+
+  const handleChangeChannel = async (nextChannel: 'EMAIL' | 'PUSH' | 'BOTH') => {
+    if (updatingField) return;
+    setMessage(null);
+    setUpdatingField('calendarNotifyChannel');
+    try {
+      const updated = await pushApi.updateSettings({ calendarNotifyChannel: nextChannel });
+      setCalendarNotifyChannel(updated.calendarNotifyChannel || nextChannel);
+      setMessage({ type: 'success', text: '기본 알림 수신 방식이 저장되었습니다.' });
+    } catch (err: any) {
+      setMessage({
+        type: 'error',
+        text: err?.message || '알림 수신 방식 변경에 실패했습니다.',
       });
     } finally {
       setUpdatingField(null);
@@ -336,6 +359,36 @@ export const NotificationSettingsTab: React.FC = () => {
             showStatusText={false}
             className="shrink-0"
           />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/[0.06] bg-[#f5f5f7] p-4">
+          <div>
+            <p className="text-xs font-bold text-[#1d1d1f]">일정 및 기타 기본 알림 수신 방식</p>
+            <p className="mt-0.5 text-[11px] text-[#6e6e73]">
+              새 일정 등록 시 기본으로 사용할 알림 채널(Web Push 직접 수신 / 이메일 / 모두)을 선택합니다.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {([
+              { id: 'BOTH', label: '이메일 + 웹 푸시' },
+              { id: 'PUSH', label: '웹 푸시만' },
+              { id: 'EMAIL', label: '이메일만' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={updatingField !== null}
+                onClick={() => handleChangeChannel(opt.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  calendarNotifyChannel === opt.id
+                    ? 'bg-[#0071e3] text-white shadow-xs'
+                    : 'bg-white text-[#1d1d1f] border border-black/[0.1] hover:bg-black/[0.04]'
+                } disabled:opacity-50`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

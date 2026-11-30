@@ -47,7 +47,7 @@
          │ (SMTP Inbound: 2525)    │ (IMAP: 1143 / 1993)     │ (Web: 9000)             │ (Console: 9100)         │ (Mobile PWA: 9300)
          ▼                         ▼                         ▼                         ▼                         ▼
 ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐
-│  apps/api        │      │ services/imap.v2 │      │  apps/web        │      │  apps/console    │      │  apps/mobile     │
+│  apps/api        │      │ services/imap    │      │  apps/web        │      │  apps/console    │      │  apps/mobile     │
 │  (SMTP Ingestion)│      │ (Rust IMAP4rev1) │      │  (Next.js 15)    │      │ (Admin Console)  │      │  (Next.js 15 PWA)│
 └────────┬─────────┘      └────────┬─────────┘      └────────┬─────────┘      └────────┬─────────┘      └────────┬─────────┘
          │                         │                         │                         │                         │
@@ -88,8 +88,7 @@
 | **App** | `apps/web` | `9000` (HTTP) | 데스크톱 웹메일(메일·주소록·캘린더) 및 PWA 클라이언트 (Next.js 15 / React 19) |
 | **App** | `apps/console` | `9100` (HTTP) | 시스템 관리자(`SYSTEM_ADMIN`) 전용 운영 콘솔 (Next.js 15 / React 19) |
 | **App** | `apps/mobile` | `9300` (HTTP) | 모바일 최적화 웹메일, 주소록·캘린더 및 오프라인 PWA 클라이언트 (Next.js 15 / React 19) |
-| **Service** | `services/imap` | `1143` (TCP/STARTTLS)<br>`1993` (IMAPS) | 경량·고성능 자체 구현 IMAP4rev1 마이크로서비스 (Node.js/TypeScript v1) |
-| **Service** | `services/imap.v2` | `1143` (TCP/STARTTLS)<br>`1993` (IMAPS) | Rust(`tokio` + `tokio-rustls`) 기반 고성능 IMAP4rev1 마이크로서비스 (기본 개발/선택 운영 지원) |
+| **Service** | `services/imap` | `1143` (TCP/STARTTLS)<br>`1993` (IMAPS) | Rust(`tokio` + `tokio-rustls`) 기반 고성능 IMAP4rev1 마이크로서비스 |
 | **Service** | `services/haraka` | `2526` (SMTP) | Haraka 기반 아웃바운드 MTA, 외부 릴레이(Smarthost) 및 라이선스 검증 연동 서비스 |
 | **Package** | `packages/shared-types` | - | 프론트엔드/백엔드/마이크로서비스 간 공유 TypeScript 타입 및 인터페이스 |
 
@@ -142,14 +141,14 @@
   - **엔터프라이즈 라이선스 관리 (`/license`)**: 라이선스 키 검증, 정원·만료일 조회 및 갱신.
 
 ### 6. 엔터프라이즈 라이선스 & TLS 인증서 자동화
-- **전 서비스 라이선스 검증**: 비대칭키 서명 기반 라이선스 발급 도구(`tools/license-issuer`)를 제공하며, `apps/api`, `services/haraka`, `services/imap`, `services/imap.v2` 전반에서 라이선스 유효성 및 사용자 정원을 검증합니다.
+- **전 서비스 라이선스 검증**: 비대칭키 서명 기반 라이선스 발급 도구(`tools/license-issuer`)를 제공하며, `apps/api`, `services/haraka`, `services/imap` 전반에서 라이선스 유효성 및 사용자 정원을 검증합니다.
 - **TLS 인증서 만료 검사 및 자동 갱신 (`scripts/manage-tls-certs.js`)**: Haraka SMTP, IMAP Server, API Inbound SMTP용 SAN X.509 인증서의 만료일을 검사하고 일괄 생성/갱신합니다.
 
 ---
 
 ## 🛠 기술 스택 (Tech Stack)
 
-- **언어 및 런타임**: Node.js (v20+ 권장), TypeScript 5.x, Rust (Edition 2021, `services/imap.v2`)
+- **언어 및 런타임**: Node.js (v20+ 권장), TypeScript 5.x, Rust (Edition 2021, `apps/api`, `services/imap`)
 - **모노레포 빌드 시스템**: Turborepo 2.x, Yarn Workspaces (v1.22+)
 - **백엔드 프레임워크**: NestJS 11.x, TypeORM 1.x, Express, Swagger (OpenAPI 3.0)
 - **프론트엔드 프레임워크**: Next.js 15.x (App Router), React 19, Tailwind CSS, Quill, Lucide Icons, DOMPurify
@@ -169,7 +168,7 @@
 
 - **Node.js**: v20.x 이상
 - **Yarn**: v1.22.x
-- **Rust / Cargo** *(선택 사항)*: `services/imap.v2` 소스 빌드 및 개발 시 필요
+- **Rust / Cargo** *(선택 사항)*: `apps/api`, `services/imap` 소스 빌드 및 개발 시 필요
 - **MySQL**: 8.0 이상 (기본 포트: `3306`)
 - **Redis**: 6.x 이상 (기본 포트: `6379`)
 - **ClamAV** *(선택 사항)*: 실시간 바이러스 검사 사용 시 `3310` 포트 연동 (최소 4GB RAM 권장)
@@ -542,7 +541,7 @@ LE-Mail/
 │   │   │   ├── protocol/         # IMAP 응답 및 상태 상수
 │   │   │   ├── server/           # TCP/TLS 소켓 서버 및 세션 상태 머신
 │   │   │   └── services/         # DB, 라이선스 및 Redis Pub/Sub(IDLE 푸시) 연동
-│   └── imap.v2/                  # IMAP4rev1 독립 마이크로서비스 (Rust v2: tokio + sqlx)
+│   └── imap/                     # IMAP4rev1 독립 마이크로서비스 (Rust: tokio + sqlx)
 │       ├── src/                  # Rust 소스 (handlers, protocol, server, services)
 │       └── scripts/              # 크로스 플랫폼 Cargo 빌드/실행 헬퍼
 ├── packages/

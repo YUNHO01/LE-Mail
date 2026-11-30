@@ -52,17 +52,6 @@ export default function MailTrashPage() {
     if (!authLoading) {
       loadMails();
     }
-
-    const handleRefresh = () => {
-      loadMails();
-    };
-
-    window.addEventListener('mail:refresh-folders', handleRefresh);
-    window.addEventListener('focus', handleRefresh);
-    return () => {
-      window.removeEventListener('mail:refresh-folders', handleRefresh);
-      window.removeEventListener('focus', handleRefresh);
-    };
   }, [search, user?.email, isAuthenticated, authLoading]);
 
   const handleDeletePermanent = async (e: React.MouseEvent, id: string) => {

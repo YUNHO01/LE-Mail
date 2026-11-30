@@ -1,0 +1,649 @@
+pub mod ai;
+pub mod auth;
+pub mod backup;
+pub mod calendar;
+pub mod contacts;
+pub mod domain;
+pub mod health;
+pub mod license;
+pub mod mail;
+pub mod mail_folder;
+pub mod mailbox;
+pub mod mcp;
+pub mod monitoring;
+pub mod org;
+pub mod push;
+pub mod settings;
+pub mod spam;
+pub mod users;
+
+use crate::state::AppState;
+use axum::routing::{get, post, put};
+use axum::Router;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+
+struct SecurityAddon;
+
+impl Modify for SecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "bearerAuth",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("JWT")
+                        .build(),
+                ),
+            );
+        }
+    }
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "LEMail Server REST API",
+        description = "LEMail SMTP 메일 서버 관리자 및 웹메일 사용자용 REST API 명세서 (Rust v2)",
+        version = "2.0.0"
+    ),
+    tags(
+        (name = "Health", description = "서버 및 인프라 상태 확인"),
+        (name = "License", description = "정품 라이선스 및 공개 브랜드 정보"),
+        (name = "Auth", description = "사용자 인증 및 로그인"),
+        (name = "Users", description = "사용자 계정 관리"),
+        (name = "Domains", description = "도메인 관리"),
+        (name = "Admin Settings", description = "시스템 환경설정"),
+        (name = "Org", description = "조직도/부서/직급/직책 관리"),
+        (name = "Mailboxes", description = "사서함 및 도메인 관리"),
+        (name = "MailFolders", description = "편지함 트리 관리"),
+        (name = "Mails", description = "메일 목록/상세 조회 및 첨부파일/EML 다운로드"),
+        (name = "Spam", description = "스팸 규칙 관리"),
+        (name = "Quarantine", description = "격리함 관리"),
+        (name = "Monitoring", description = "메일 큐 현황 및 시스템 자원 모니터링"),
+        (name = "Contacts", description = "주소록 및 그룹 관리"),
+        (name = "Calendar", description = "일정 및 캘린더 관리"),
+        (name = "Holidays", description = "시스템 공휴일 관리"),
+        (name = "MailBackup", description = "메일 ZIP 백업 및 다운로드"),
+        (name = "Push", description = "웹 푸시 알림 구독 및 설정"),
+        (name = "AI", description = "AI 메일 요약 및 설정"),
+        (name = "MCP", description = "Model Context Protocol SSE 서버")
+    ),
+    modifiers(&SecurityAddon),
+    paths(
+        health::get_hello,
+        health::get_health,
+        license::get_public_brand,
+        license::get_admin_license_status,
+        license::post_register_license,
+        auth::login,
+        auth::admin_login,
+        auth::logout,
+        auth::get_profile,
+        auth::exchange_api_key,
+        auth::list_api_keys,
+        auth::create_api_key,
+        auth::toggle_api_key,
+        auth::delete_api_key,
+        auth::webauthn_register_options,
+        auth::webauthn_register_verify,
+        auth::webauthn_list_credentials,
+        auth::webauthn_delete_credential,
+        auth::webauthn_login_options,
+        auth::webauthn_login_verify,
+        users::list_users,
+        users::get_my_storage_usage,
+        users::get_my_signature,
+        users::update_my_signature,
+        users::change_my_password,
+        users::get_user,
+        users::create_user,
+        users::update_user,
+        users::delete_user,
+        domain::list_domains,
+        domain::list_active_domains,
+        domain::get_domain,
+        domain::create_domain,
+        domain::update_domain,
+        domain::delete_domain,
+        domain::generate_dkim,
+        domain::get_dkim,
+        domain::health_check_domain,
+        settings::get_step_settings,
+        settings::save_step_settings,
+        settings::test_relay,
+        settings::test_redis,
+        settings::restart_module,
+        settings::get_modules_status,
+        settings::reveal_secret,
+        org::list_departments,
+        org::get_department_tree,
+        org::create_department,
+        org::update_department,
+        org::move_department,
+        org::delete_department,
+        org::list_ranks,
+        org::create_rank,
+        org::update_rank,
+        org::bulk_delete_ranks,
+        org::preset_ranks,
+        org::list_titles,
+        org::create_title,
+        org::update_title,
+        org::bulk_delete_titles,
+        org::sync_ams,
+        org::list_sync_logs,
+        org::get_sync_settings,
+        org::update_sync_settings,
+        org::pull_sync,
+        mailbox::get_statistics,
+        mailbox::list_mailboxes,
+        mailbox::get_mailbox,
+        mailbox::create_mailbox,
+        mailbox::update_mailbox,
+        mailbox::delete_mailbox,
+        mail_folder::list_folders,
+        mail_folder::create_folder,
+        mail_folder::update_folder,
+        mail_folder::delete_folder,
+        mail::list_mails,
+        mail::get_mail,
+        mail::download_raw,
+        mail::download_attachment,
+        mail::send_mail,
+        mail::save_draft,
+        mail::retry_mail,
+        mail::bulk_retry_mail,
+        mail::report_spam,
+        mail::unreport_spam,
+        mail::mark_read,
+        mail::mark_starred,
+        mail::move_mail,
+        mail::delete_mail,
+        mail::bulk_delete,
+        mail::bulk_move,
+        spam::list_spam_rules,
+        spam::create_spam_rule,
+        spam::delete_spam_rule,
+        spam::get_spam_analytics,
+        spam::get_spam_config,
+        spam::update_spam_config,
+        spam::test_clamav_connection,
+        spam::list_security_incidents,
+        spam::unlock_security_incident,
+        spam::parse_dmarc_report,
+        spam::get_bayesian_stats,
+        spam::spam_report_message,
+        spam::spam_unreport_message,
+        spam::list_quarantine,
+        spam::get_quarantine_stats,
+        spam::purge_expired_quarantine,
+        spam::get_quarantine_detail,
+        spam::release_quarantine,
+        spam::drop_quarantine,
+        monitoring::get_queue_stats,
+        monitoring::get_system_overview,
+        contacts::list_contacts,
+        contacts::list_company_users,
+        contacts::search_contacts,
+        contacts::check_emails,
+        contacts::create_contact,
+        contacts::get_contact,
+        contacts::update_contact,
+        contacts::delete_contact,
+        contacts::toggle_star,
+        contacts::bulk_delete_contacts,
+        contacts::list_groups,
+        contacts::create_group,
+        contacts::update_group,
+        contacts::delete_group,
+        contacts::import_contacts,
+        contacts::export_contacts,
+        calendar::list_calendars,
+        calendar::create_calendar,
+        calendar::update_calendar,
+        calendar::delete_calendar,
+        calendar::list_events,
+        calendar::create_event,
+        calendar::update_event,
+        calendar::delete_event,
+        calendar::export_ics,
+        calendar::import_ics,
+        calendar::list_holidays,
+        calendar::get_holiday_settings,
+        calendar::update_holiday_settings,
+        calendar::sync_holidays,
+        calendar::import_holidays_ics,
+        calendar::create_holiday,
+        calendar::update_holiday,
+        calendar::delete_holiday,
+        backup::list_backups,
+        backup::create_backup,
+        backup::download_backup,
+        push::get_vapid_public_key,
+        push::list_subscriptions,
+        push::register_subscription,
+        push::delete_subscription,
+        push::update_push_settings,
+        push::send_test_push,
+        ai::get_ai_policy,
+        ai::get_ai_settings,
+        ai::update_ai_settings,
+        ai::summarize_mail,
+        ai::test_ai_settings,
+        ai::draft_mail_ai,
+        ai::analyze_image_ai,
+        ai::parse_contacts_ai,
+        ai::parse_calendar_ai,
+        mcp::mcp_health,
+        mcp::mcp_sse,
+        mcp::mcp_messages,
+    ),
+    components(schemas(
+        health::HealthResponse,
+        crate::error::ErrorResponse,
+        crate::services::license::SystemLicenseInfo,
+        license::PublicBrandResponse,
+        license::RegisterLicenseDto,
+        auth::LoginDto,
+        auth::ExchangeApiKeyDto,
+        auth::UserDto,
+        auth::LoginResponseDto,
+        auth::LogoutResponse,
+        auth::ExchangeApiKeyResponse,
+        users::UserItemDto,
+        users::PaginatedUsersResponse,
+        users::CreateUserDto,
+        users::UpdateUserDto,
+        users::StorageUsageDto,
+        users::SignatureDto,
+        users::ChangePasswordDto,
+        domain::DomainDto,
+        domain::CreateDomainDto,
+        domain::UpdateDomainDto,
+        settings::SettingMetadataDto,
+        settings::StepSettingsResponseDto,
+        settings::UpdateStepSettingsDto,
+        org::DepartmentDto,
+        org::CreateDepartmentDto,
+        org::OrgRankDto,
+        org::OrgTitleDto,
+        org::CreateOrgRankDto,
+        org::UpdateOrgRankDto,
+        org::CreateOrgTitleDto,
+        org::UpdateOrgTitleDto,
+        org::BulkIdsDto,
+        mailbox::MailboxDto,
+        mailbox::CreateMailboxDto,
+        mailbox::UpdateMailboxDto,
+        mail_folder::MailFolderDto,
+        mail_folder::CreateMailFolderDto,
+        mail_folder::UpdateMailFolderDto,
+        mail::MailListItemDto,
+        mail::SendMailDto,
+        mail::MarkReadDto,
+        mail::MarkStarDto,
+        mail::MoveMailDto,
+        mail::BulkDeleteDto,
+        mail::BulkMoveDto,
+        spam::SpamRuleDto,
+        spam::CreateSpamRuleDto,
+        contacts::ContactDto,
+        contacts::CreateContactDto,
+        contacts::UpdateContactDto,
+        contacts::CreateContactGroupDto,
+        calendar::CalendarDto,
+        calendar::CreateCalendarDto,
+        calendar::CreateEventDto,
+        backup::CreateBackupDto,
+        push::PushSubscriptionDto,
+        push::PushKeysDto,
+        push::PushSettingsDto,
+        ai::UpdateUserAiSettingsDto,
+        ai::SummarizeMailDto,
+    ))
+)]
+pub struct ApiDoc;
+
+pub fn api_router() -> Router<AppState> {
+    Router::new()
+        // Health
+        .route("/", get(health::get_hello))
+        .route("/health", get(health::get_health))
+        // License
+        .route("/license/public", get(license::get_public_brand))
+        .route("/admin/license/status", get(license::get_admin_license_status))
+        .route("/admin/license/register", post(license::post_register_license))
+        // Auth
+        .route("/auth/login", post(auth::login))
+        .route("/auth/admin/login", post(auth::admin_login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/profile", get(auth::get_profile))
+        .route("/auth/exchange-api-key", post(auth::exchange_api_key))
+        .route(
+            "/auth/api-keys",
+            get(auth::list_api_keys).post(auth::create_api_key),
+        )
+        .route(
+            "/auth/api-keys/{id}/toggle",
+            axum::routing::patch(auth::toggle_api_key),
+        )
+        .route(
+            "/auth/api-keys/{id}",
+            axum::routing::delete(auth::delete_api_key),
+        )
+        .route(
+            "/auth/webauthn/register/options",
+            post(auth::webauthn_register_options),
+        )
+        .route(
+            "/auth/webauthn/register/verify",
+            post(auth::webauthn_register_verify),
+        )
+        .route(
+            "/auth/webauthn/credentials",
+            get(auth::webauthn_list_credentials),
+        )
+        .route(
+            "/auth/webauthn/credentials/{id}",
+            axum::routing::delete(auth::webauthn_delete_credential),
+        )
+        .route(
+            "/auth/webauthn/login/options",
+            post(auth::webauthn_login_options),
+        )
+        .route(
+            "/auth/webauthn/login/verify",
+            post(auth::webauthn_login_verify),
+        )
+        // Users
+        .route("/users", get(users::list_users).post(users::create_user))
+        .route("/users/me/storage-usage", get(users::get_my_storage_usage))
+        .route(
+            "/users/me/signature",
+            get(users::get_my_signature).put(users::update_my_signature),
+        )
+        .route("/users/me/password", put(users::change_my_password))
+        .route(
+            "/users/{id}",
+            get(users::get_user)
+                .patch(users::update_user)
+                .delete(users::delete_user),
+        )
+        // Domains
+        .route("/domains", get(domain::list_domains).post(domain::create_domain))
+        .route("/domains/active", get(domain::list_active_domains))
+        .route(
+            "/domains/{id}",
+            get(domain::get_domain)
+                .patch(domain::update_domain)
+                .delete(domain::delete_domain),
+        )
+        .route("/domains/{id}/generate-dkim", post(domain::generate_dkim))
+        .route("/domains/{id}/dkim", get(domain::get_dkim))
+        .route("/domains/{id}/health-check", get(domain::health_check_domain))
+        // Settings
+        .route(
+            "/admin/settings/step/{step}",
+            get(settings::get_step_settings).put(settings::save_step_settings),
+        )
+        .route("/admin/settings/test-relay", post(settings::test_relay))
+        .route("/admin/settings/test-redis", post(settings::test_redis))
+        .route("/admin/settings/restart-module", post(settings::restart_module))
+        .route("/admin/settings/modules-status", get(settings::get_modules_status))
+        .route("/admin/settings/reveal-secret", post(settings::reveal_secret))
+        // Org
+        .route(
+            "/org/departments",
+            get(org::list_departments).post(org::create_department),
+        )
+        .route("/org/departments/tree", get(org::get_department_tree))
+        .route(
+            "/org/departments/{id}",
+            axum::routing::patch(org::update_department)
+                .delete(org::delete_department),
+        )
+        .route(
+            "/org/departments/{id}/move",
+            axum::routing::patch(org::move_department),
+        )
+        .route(
+            "/org/ranks",
+            get(org::list_ranks).post(org::create_rank),
+        )
+        .route("/org/ranks/bulk-delete", post(org::bulk_delete_ranks))
+        .route("/org/ranks/preset", post(org::preset_ranks))
+        .route("/org/ranks/{id}", axum::routing::patch(org::update_rank))
+        .route(
+            "/org/titles",
+            get(org::list_titles).post(org::create_title),
+        )
+        .route("/org/titles/bulk-delete", post(org::bulk_delete_titles))
+        .route("/org/titles/{id}", axum::routing::patch(org::update_title))
+        .route("/org/sync/ams", post(org::sync_ams))
+        .route("/org/sync/logs", get(org::list_sync_logs))
+        .route(
+            "/org/sync/settings",
+            get(org::get_sync_settings).patch(org::update_sync_settings),
+        )
+        .route("/org/sync/pull", post(org::pull_sync))
+        // Mailboxes
+        .route("/mailboxes/statistics", get(mailbox::get_statistics))
+        .route(
+            "/mailboxes",
+            get(mailbox::list_mailboxes).post(mailbox::create_mailbox),
+        )
+        .route(
+            "/mailboxes/{id}",
+            get(mailbox::get_mailbox)
+                .patch(mailbox::update_mailbox)
+                .delete(mailbox::delete_mailbox),
+        )
+        // Mail Folders
+        .route(
+            "/mail-folders",
+            get(mail_folder::list_folders).post(mail_folder::create_folder),
+        )
+        .route(
+            "/mail-folders/{id}",
+            axum::routing::patch(mail_folder::update_folder)
+                .delete(mail_folder::delete_folder),
+        )
+        // Mails
+        .route("/mails", get(mail::list_mails))
+        .route("/mails/send", post(mail::send_mail))
+        .route("/mails/drafts", post(mail::save_draft))
+        .route("/mails/bulk-delete", post(mail::bulk_delete))
+        .route("/mails/bulk-move", post(mail::bulk_move))
+        .route("/mails/bulk-retry", post(mail::bulk_retry_mail))
+        .route("/mails/{id}/retry", post(mail::retry_mail))
+        .route("/mails/{id}/report-spam", post(mail::report_spam))
+        .route("/mails/{id}/unreport-spam", post(mail::unreport_spam))
+        .route(
+            "/mails/{id}",
+            get(mail::get_mail).delete(mail::delete_mail),
+        )
+        .route("/mails/{id}/raw", get(mail::download_raw))
+        .route(
+            "/mails/{id}/attachments/{attachment_id}",
+            get(mail::download_attachment),
+        )
+        .route("/mails/{id}/read", axum::routing::patch(mail::mark_read))
+        .route("/mails/{id}/star", axum::routing::patch(mail::mark_starred))
+        .route("/mails/{id}/move", axum::routing::patch(mail::move_mail))
+        // Spam & Quarantine
+        .route("/spam/analytics", get(spam::get_spam_analytics))
+        .route(
+            "/spam/config",
+            get(spam::get_spam_config).patch(spam::update_spam_config),
+        )
+        .route(
+            "/spam/clamav/test-connection",
+            post(spam::test_clamav_connection),
+        )
+        .route("/spam/security-incidents", get(spam::list_security_incidents))
+        .route(
+            "/spam/security-incidents/{user_id}/unlock",
+            post(spam::unlock_security_incident),
+        )
+        .route("/spam/dmarc-reports/parse", post(spam::parse_dmarc_report))
+        .route("/spam/bayesian/stats", get(spam::get_bayesian_stats))
+        .route(
+            "/spam/report/{message_id}",
+            post(spam::spam_report_message),
+        )
+        .route(
+            "/spam/unreport/{message_id}",
+            post(spam::spam_unreport_message),
+        )
+        .route(
+            "/spam/rules",
+            get(spam::list_spam_rules).post(spam::create_spam_rule),
+        )
+        .route(
+            "/spam/rules/{id}",
+            axum::routing::delete(spam::delete_spam_rule),
+        )
+        .route("/admin/quarantine", get(spam::list_quarantine))
+        .route("/admin/quarantine/stats", get(spam::get_quarantine_stats))
+        .route(
+            "/admin/quarantine/purge-expired",
+            post(spam::purge_expired_quarantine),
+        )
+        .route(
+            "/admin/quarantine/{id}",
+            get(spam::get_quarantine_detail).delete(spam::drop_quarantine),
+        )
+        .route(
+            "/admin/quarantine/{id}/release",
+            post(spam::release_quarantine),
+        )
+        // Monitoring
+        .route("/admin/monitoring/queue", get(monitoring::get_queue_stats))
+        .route(
+            "/admin/monitoring/overview",
+            get(monitoring::get_system_overview),
+        )
+        // Contacts
+        .route(
+            "/contacts",
+            get(contacts::list_contacts).post(contacts::create_contact),
+        )
+        .route("/contacts/company-users", get(contacts::list_company_users))
+        .route("/contacts/search", get(contacts::search_contacts))
+        .route("/contacts/check-emails", post(contacts::check_emails))
+        .route("/contacts/bulk-delete", post(contacts::bulk_delete_contacts))
+        .route("/contacts/import", post(contacts::import_contacts))
+        .route("/contacts/export", get(contacts::export_contacts))
+        .route(
+            "/contacts/groups",
+            get(contacts::list_groups).post(contacts::create_group),
+        )
+        .route(
+            "/contacts/groups/{id}",
+            axum::routing::patch(contacts::update_group)
+                .delete(contacts::delete_group),
+        )
+        .route(
+            "/contacts/{id}",
+            get(contacts::get_contact)
+                .patch(contacts::update_contact)
+                .delete(contacts::delete_contact),
+        )
+        .route(
+            "/contacts/{id}/star",
+            axum::routing::patch(contacts::toggle_star),
+        )
+        // Calendar & Holidays
+        .route(
+            "/calendar/calendars",
+            get(calendar::list_calendars).post(calendar::create_calendar),
+        )
+        .route(
+            "/calendar/calendars/{id}",
+            axum::routing::patch(calendar::update_calendar)
+                .delete(calendar::delete_calendar),
+        )
+        .route(
+            "/calendar/events",
+            get(calendar::list_events).post(calendar::create_event),
+        )
+        .route(
+            "/calendar/events/{id}",
+            axum::routing::patch(calendar::update_event)
+                .delete(calendar::delete_event),
+        )
+        .route("/calendar/export-ics", get(calendar::export_ics))
+        .route("/calendar/import-ics", post(calendar::import_ics))
+        .route(
+            "/admin/holidays",
+            get(calendar::list_holidays).post(calendar::create_holiday),
+        )
+        .route(
+            "/admin/holidays/settings",
+            get(calendar::get_holiday_settings).patch(calendar::update_holiday_settings),
+        )
+        .route("/admin/holidays/sync", post(calendar::sync_holidays))
+        .route(
+            "/admin/holidays/import-ics",
+            post(calendar::import_holidays_ics),
+        )
+        .route(
+            "/admin/holidays/{id}",
+            axum::routing::patch(calendar::update_holiday)
+                .delete(calendar::delete_holiday),
+        )
+        // Mail Backup
+        .route(
+            "/mail/backup",
+            get(backup::list_backups).post(backup::create_backup),
+        )
+        .route(
+            "/mail/backup/download/{token}",
+            get(backup::download_backup),
+        )
+        // Push
+        .route("/push/vapid-public-key", get(push::get_vapid_public_key))
+        .route(
+            "/push/subscriptions",
+            get(push::list_subscriptions).post(push::register_subscription),
+        )
+        .route(
+            "/push/subscriptions/{id}",
+            axum::routing::delete(push::delete_subscription),
+        )
+        .route(
+            "/push/settings",
+            axum::routing::patch(push::update_push_settings),
+        )
+        .route("/push/test", post(push::send_test_push))
+        // AI
+        .route("/ai/policy", get(ai::get_ai_policy))
+        .route(
+            "/ai/settings",
+            get(ai::get_ai_settings).put(ai::update_ai_settings),
+        )
+        .route("/ai/settings/test", post(ai::test_ai_settings))
+        .route("/ai/mail/summarize", post(ai::summarize_mail))
+        .route("/ai/mail/draft", post(ai::draft_mail_ai))
+        .route("/ai/mail/analyze-image", post(ai::analyze_image_ai))
+        .route("/ai/contacts/parse", post(ai::parse_contacts_ai))
+        .route("/ai/calendar/parse", post(ai::parse_calendar_ai))
+        // MCP
+        .route("/mcp/health", get(mcp::mcp_health))
+        .route("/mcp/sse", get(mcp::mcp_sse))
+        .route("/mcp/messages", post(mcp::mcp_messages))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_openapi_generation() {
+        let doc = ApiDoc::openapi();
+        let json = serde_json::to_string(&doc).expect("OpenAPI serialize failed");
+        assert!(json.contains("LEMail Server REST API"));
+    }
+}

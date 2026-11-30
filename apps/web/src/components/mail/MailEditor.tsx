@@ -24,7 +24,7 @@ const DynamicQuillEditor = dynamic(() => import('./QuillEditor'), {
   ),
 });
 
-export const MailEditor: React.FC<MailEditorProps> = ({
+export const MailEditor: React.FC<MailEditorProps> = React.memo(({
   value,
   onChange,
   placeholder = '메일 내용을 입력하세요...',
@@ -43,6 +43,6 @@ export const MailEditor: React.FC<MailEditorProps> = ({
       />
     </div>
   );
-};
+});
 
 export default MailEditor;

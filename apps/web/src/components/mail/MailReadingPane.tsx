@@ -48,6 +48,7 @@ import {
 
 export interface MailReadingPaneProps {
   mailId: string | null;
+  folderId?: string;
   standalone?: boolean;
   onRefreshList?: () => void;
   onDeleted?: (deletedId: string) => void;
@@ -58,6 +59,7 @@ export interface MailReadingPaneProps {
 
 export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
   mailId,
+  folderId,
   standalone = false,
   onRefreshList,
   onDeleted,
@@ -160,7 +162,10 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
     const loadMail = async () => {
       try {
         setLoading(true);
-        const data = await fetchApi<MailMessageDto>(`/mails/${mailId}`);
+        const detailUrl = folderId
+          ? `/mails/${mailId}?folderId=${encodeURIComponent(folderId)}`
+          : `/mails/${mailId}`;
+        const data = await fetchApi<MailMessageDto>(detailUrl);
         if (cancelled) return;
         setMail(data);
 
@@ -217,7 +222,7 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [mailId, standalone, router]);
+  }, [mailId, folderId, standalone, router]);
 
   useEffect(() => {
     const handleRefreshFolders = async () => {
@@ -295,9 +300,13 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
     setIsMoveOpen(false);
     setMoving(true);
     try {
+      const sourceFolderId = folderId || mail.folderId;
       await fetchApi(`/mails/${mail.id}/move`, {
         method: 'PATCH',
-        body: JSON.stringify({ targetFolderId: targetFolder.id }),
+        body: JSON.stringify({
+          targetFolderId: targetFolder.id,
+          ...(sourceFolderId ? { folderId: sourceFolderId } : {}),
+        }),
       });
       window.dispatchEvent(new CustomEvent('mail:refresh-folders'));
       if (standalone) {
@@ -402,7 +411,11 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
     if (!mail) return;
     if (!confirm('이 메일을 정말 삭제하시겠습니까?')) return;
     try {
-      await fetchApi(`/mails/${mail.id}`, { method: 'DELETE' });
+      const targetFolderId = folderId || mail.folderId;
+      const deleteUrl = targetFolderId
+        ? `/mails/${mail.id}?folderId=${encodeURIComponent(targetFolderId)}`
+        : `/mails/${mail.id}`;
+      await fetchApi(deleteUrl, { method: 'DELETE' });
       window.dispatchEvent(new CustomEvent('mail:refresh-folders'));
       if (standalone) {
         router.push('/mail/inbox');

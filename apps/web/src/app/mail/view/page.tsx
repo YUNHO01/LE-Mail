@@ -340,7 +340,10 @@ function MailMultiViewContent() {
   const handleDelete = async (mail: MailMessageDto) => {
     if (!confirm('이 메일을 정말 삭제하시겠습니까?')) return;
     try {
-      await fetchApi(`/mails/${mail.id}`, { method: 'DELETE' });
+      const deleteUrl = mail.folderId
+        ? `/mails/${mail.id}?folderId=${encodeURIComponent(mail.folderId)}`
+        : `/mails/${mail.id}`;
+      await fetchApi(deleteUrl, { method: 'DELETE' });
       window.dispatchEvent(new CustomEvent('mail:refresh-folders'));
       removeMailFromView(mail.id);
     } catch (err: any) {

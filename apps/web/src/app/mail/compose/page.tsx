@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
@@ -111,41 +111,44 @@ function ComposeMailContent() {
     const [desktopAddressBookOpen, setDesktopAddressBookOpen] = useState(true);
     const [mobileAddressBookOpen, setMobileAddressBookOpen] = useState(false);
 
-    const formatRecipientEntry = (entry: RecipientEntry): string => {
+    const formatRecipientEntry = useCallback((entry: RecipientEntry): string => {
         const cleanEmail = entry.email.trim();
         const cleanName = entry.name?.trim();
         return cleanName ? `${cleanName} <${cleanEmail}>` : cleanEmail;
-    };
+    }, []);
 
-    const getRecipientSetter = (target: RecipientTarget) => {
+    const getRecipientSetter = useCallback((target: RecipientTarget) => {
         if (target === 'to') return setTo;
         if (target === 'cc') return setCc;
         return setBcc;
-    };
+    }, []);
 
-    const toggleRecipientFromBook = (target: RecipientTarget, entry: RecipientEntry) => {
+    const recipientsRef = useRef({ to, cc, bcc });
+    recipientsRef.current = { to, cc, bcc };
+
+    const toggleRecipientFromBook = useCallback((target: RecipientTarget, entry: RecipientEntry) => {
         const pureTarget = entry.email.trim().toLowerCase();
         if (!pureTarget) return;
 
-        const currentList = target === 'to' ? to : target === 'cc' ? cc : bcc;
-        const exists = currentList.some((item) => extractPureEmail(item).toLowerCase() === pureTarget);
         const setter = getRecipientSetter(target);
+        let added = false;
 
-        if (exists) {
-            setter((prev) => prev.filter((item) => extractPureEmail(item).toLowerCase() !== pureTarget));
-        } else {
-            setter((prev) => {
-                if (prev.some((item) => extractPureEmail(item).toLowerCase() === pureTarget)) {
-                    return prev;
-                }
-                return [...prev, formatRecipientEntry(entry)];
-            });
+        setter((prev) => {
+            const exists = prev.some((item) => extractPureEmail(item).toLowerCase() === pureTarget);
+            if (exists) {
+                return prev.filter((item) => extractPureEmail(item).toLowerCase() !== pureTarget);
+            }
+            added = true;
+            return [...prev, formatRecipientEntry(entry)];
+        });
+
+        if (added) {
             if (target === 'cc') setShowCc(true);
             if (target === 'bcc') setShowBcc(true);
         }
-    };
+    }, [formatRecipientEntry, getRecipientSetter]);
 
-    const addRecipientsBulkFromBook = (target: RecipientTarget, entries: RecipientEntry[]) => {
+    const addRecipientsBulkFromBook = useCallback((target: RecipientTarget, entries: RecipientEntry[]) => {
         if (entries.length === 0) return;
 
         const setter = getRecipientSetter(target);
@@ -166,16 +169,17 @@ function ComposeMailContent() {
 
         if (target === 'cc') setShowCc(true);
         if (target === 'bcc') setShowBcc(true);
-    };
+    }, [formatRecipientEntry, getRecipientSetter]);
 
-    const moveRecipient = (
+    const moveRecipient = useCallback((
         sourceField: RecipientFieldType,
         sourceIndex: number,
         targetField: RecipientFieldType,
         targetIndex?: number,
     ) => {
+        const { to: curTo, cc: curCc, bcc: curBcc } = recipientsRef.current;
         const getList = (field: RecipientFieldType) =>
-            field === 'to' ? to : field === 'cc' ? cc : bcc;
+            field === 'to' ? curTo : field === 'cc' ? curCc : curBcc;
 
         const sourceList = [...getList(sourceField)];
         if (sourceIndex < 0 || sourceIndex >= sourceList.length) return;
@@ -209,9 +213,40 @@ function ComposeMailContent() {
 
         if (targetField === 'cc') setShowCc(true);
         if (targetField === 'bcc') setShowBcc(true);
-    };
+    }, [getRecipientSetter]);
 
-    const handleExpandDrop = (e: React.DragEvent<HTMLButtonElement>, targetField: 'cc' | 'bcc') => {
+    const handleToChange = useCallback((next: string[]) => {
+        setTo(next);
+        setHasUserEdited(true);
+    }, []);
+
+    const handleCcChange = useCallback((next: string[]) => {
+        setCc(next);
+        setHasUserEdited(true);
+    }, []);
+
+    const handleBccChange = useCallback((next: string[]) => {
+        setBcc(next);
+        setHasUserEdited(true);
+    }, []);
+
+    const handleBodyChange = useCallback((html: string, text: string) => {
+        setBodyHtml(html);
+        setBodyText(text);
+        if (bodyUserInteractedRef.current) {
+            setHasUserEdited(true);
+        }
+    }, []);
+
+    const handleCloseDesktopAddressBook = useCallback(() => {
+        setDesktopAddressBookOpen(false);
+    }, []);
+
+    const handleCloseMobileAddressBook = useCallback(() => {
+        setMobileAddressBookOpen(false);
+    }, []);
+
+    const handleExpandDrop = useCallback((e: React.DragEvent<HTMLButtonElement>, targetField: 'cc' | 'bcc') => {
         const raw = e.dataTransfer.getData(RECIPIENT_DRAG_MIME);
         if (!raw) return;
         e.preventDefault();
@@ -224,7 +259,92 @@ function ComposeMailContent() {
         } catch {
             // ignore invalid payload
         }
-    };
+    }, [moveRecipient]);
+
+    const toRightAction = useMemo(
+        () =>
+            (!showCc || !showBcc) && (
+                <div className="flex items-center gap-2 text-xs">
+                    {!showCc && (
+                        <button
+                            type="button"
+                            onClick={() => setShowCc(true)}
+                            onDragOver={(e) => {
+                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
+                                    e.preventDefault();
+                                    e.dataTransfer.dropEffect = 'move';
+                                }
+                            }}
+                            onDragEnter={(e) => {
+                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
+                                    setShowCc(true);
+                                }
+                            }}
+                            onDrop={(e) => handleExpandDrop(e, 'cc')}
+                            className="font-medium text-slate-500 hover:text-sky-600 transition px-1 py-0.5 rounded hover:bg-slate-100"
+                        >
+                            참조
+                        </button>
+                    )}
+                    {!showBcc && (
+                        <button
+                            type="button"
+                            onClick={() => setShowBcc(true)}
+                            onDragOver={(e) => {
+                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
+                                    e.preventDefault();
+                                    e.dataTransfer.dropEffect = 'move';
+                                }
+                            }}
+                            onDragEnter={(e) => {
+                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
+                                    setShowBcc(true);
+                                }
+                            }}
+                            onDrop={(e) => handleExpandDrop(e, 'bcc')}
+                            className="font-medium text-slate-500 hover:text-sky-600 transition px-1 py-0.5 rounded hover:bg-slate-100"
+                        >
+                            숨은참조
+                        </button>
+                    )}
+                </div>
+            ),
+        [showCc, showBcc, handleExpandDrop],
+    );
+
+    const ccRightAction = useMemo(
+        () => (
+            <button
+                type="button"
+                onClick={() => {
+                    setShowCc(false);
+                    setCc([]);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition"
+                title="참조 숨기기"
+            >
+                <X className="h-3.5 w-3.5" />
+            </button>
+        ),
+        [],
+    );
+
+    const bccRightAction = useMemo(
+        () => (
+            <button
+                type="button"
+                onClick={() => {
+                    setShowBcc(false);
+                    setBcc([]);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition"
+                title="숨은참조 숨기기"
+            >
+                <X className="h-3.5 w-3.5" />
+            </button>
+        ),
+        [],
+    );
 
     const [sending, setSending] = useState(false);
     const [sendingStep, setSendingStep] = useState<'sending' | 'success'>('sending');
@@ -811,60 +931,10 @@ function ComposeMailContent() {
                         label="받는사람"
                         fieldType="to"
                         recipients={to}
-                        onChange={(next) => {
-                            setTo(next);
-                            setHasUserEdited(true);
-                        }}
+                        onChange={handleToChange}
                         onDropRecipient={moveRecipient}
                         placeholder="수신자 이메일 주소 입력 후 Enter"
-                        rightAction={
-                            (!showCc || !showBcc) && (
-                                <div className="flex items-center gap-2 text-xs">
-                                    {!showCc && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowCc(true)}
-                                            onDragOver={(e) => {
-                                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
-                                                    e.preventDefault();
-                                                    e.dataTransfer.dropEffect = 'move';
-                                                }
-                                            }}
-                                            onDragEnter={(e) => {
-                                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
-                                                    setShowCc(true);
-                                                }
-                                            }}
-                                            onDrop={(e) => handleExpandDrop(e, 'cc')}
-                                            className="font-medium text-slate-500 hover:text-sky-600 transition px-1 py-0.5 rounded hover:bg-slate-100"
-                                        >
-                                            참조
-                                        </button>
-                                    )}
-                                    {!showBcc && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowBcc(true)}
-                                            onDragOver={(e) => {
-                                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
-                                                    e.preventDefault();
-                                                    e.dataTransfer.dropEffect = 'move';
-                                                }
-                                            }}
-                                            onDragEnter={(e) => {
-                                                if (e.dataTransfer.types.includes(RECIPIENT_DRAG_MIME)) {
-                                                    setShowBcc(true);
-                                                }
-                                            }}
-                                            onDrop={(e) => handleExpandDrop(e, 'bcc')}
-                                            className="font-medium text-slate-500 hover:text-sky-600 transition px-1 py-0.5 rounded hover:bg-slate-100"
-                                        >
-                                            숨은참조
-                                        </button>
-                                    )}
-                                </div>
-                            )
-                        }
+                        rightAction={toRightAction}
                     />
 
                     {/* CC */}
@@ -873,25 +943,10 @@ function ComposeMailContent() {
                             label="참조 (Cc)"
                             fieldType="cc"
                             recipients={cc}
-                            onChange={(next) => {
-                                setCc(next);
-                                setHasUserEdited(true);
-                            }}
+                            onChange={handleCcChange}
                             onDropRecipient={moveRecipient}
                             placeholder="참조 이메일 주소 입력 후 Enter"
-                            rightAction={
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setShowCc(false);
-                                        setCc([]);
-                                    }}
-                                    className="text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition"
-                                    title="참조 숨기기"
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
-                            }
+                            rightAction={ccRightAction}
                         />
                     )}
 
@@ -901,25 +956,10 @@ function ComposeMailContent() {
                             label="숨은참조"
                             fieldType="bcc"
                             recipients={bcc}
-                            onChange={(next) => {
-                                setBcc(next);
-                                setHasUserEdited(true);
-                            }}
+                            onChange={handleBccChange}
                             onDropRecipient={moveRecipient}
                             placeholder="숨은참조 이메일 주소 입력 후 Enter"
-                            rightAction={
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setShowBcc(false);
-                                        setBcc([]);
-                                    }}
-                                    className="text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100 transition"
-                                    title="숨은참조 숨기기"
-                                >
-                                    <X className="h-3.5 w-3.5" />
-                                </button>
-                            }
+                            rightAction={bccRightAction}
                         />
                     )}
 
@@ -1097,13 +1137,7 @@ function ComposeMailContent() {
                     )}
                     <MailEditor
                         value={bodyHtml}
-                        onChange={(html, text) => {
-                            setBodyHtml(html);
-                            setBodyText(text);
-                            if (bodyUserInteractedRef.current) {
-                                setHasUserEdited(true);
-                            }
-                        }}
+                        onChange={handleBodyChange}
                         placeholder="메일 본문을 자유롭게 작성하세요..."
                         minHeight="500px"
                     />
@@ -1170,7 +1204,7 @@ function ComposeMailContent() {
                             bcc={bcc}
                             onToggleRecipient={toggleRecipientFromBook}
                             onAddRecipientsBulk={addRecipientsBulkFromBook}
-                            onClose={() => setDesktopAddressBookOpen(false)}
+                            onClose={handleCloseDesktopAddressBook}
                             className="h-full border-none rounded-none shadow-none bg-transparent"
                         />
                     </aside>
@@ -1181,7 +1215,7 @@ function ComposeMailContent() {
             {mobileAddressBookOpen && (
                 <div
                     className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs lg:hidden"
-                    onClick={() => setMobileAddressBookOpen(false)}
+                    onClick={handleCloseMobileAddressBook}
                 >
                     <div
                         className="w-full max-w-sm h-full bg-white shadow-2xl p-4 flex flex-col"
@@ -1193,7 +1227,7 @@ function ComposeMailContent() {
                             bcc={bcc}
                             onToggleRecipient={toggleRecipientFromBook}
                             onAddRecipientsBulk={addRecipientsBulkFromBook}
-                            onClose={() => setMobileAddressBookOpen(false)}
+                            onClose={handleCloseMobileAddressBook}
                             className="h-full border-none shadow-none"
                         />
                     </div>

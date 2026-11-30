@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   FileText,
   Reply,
@@ -78,6 +79,13 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
   onReplyWithDraft,
 }) => {
   const { loaded, canUseAi, canAnalyzeImage, autoSummarizeOnRead } = useAiAssistant();
+  const pathname = usePathname();
+  const isInboxFolder =
+    pathname === '/mail/inbox' ||
+    pathname?.startsWith('/mail/inbox/') ||
+    (typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('folderType') === 'INBOX');
+  const effectiveAutoSummarize = autoSummarizeOnRead && Boolean(isInboxFolder);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [autoSummarizing, setAutoSummarizing] = useState(false);
@@ -164,7 +172,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
 
     setSummaryResult(null);
 
-    if (!loaded || !canUseAi || !autoSummarizeOnRead) return;
+    if (!loaded || !canUseAi || !effectiveAutoSummarize) return;
     if (!bodyHtml?.trim() && !bodyText?.trim()) return;
     if (lastAutoSummarizedMailIdRef.current === mailId) return;
 
@@ -199,7 +207,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [mailId, loaded, canUseAi, autoSummarizeOnRead, subject, senderName, senderEmail, bodyHtml, bodyText]);
+  }, [mailId, loaded, canUseAi, effectiveAutoSummarize, subject, senderName, senderEmail, bodyHtml, bodyText]);
 
   if (!canUseAi) return null;
 
@@ -527,7 +535,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
           <div className="flex items-center justify-between gap-2 pr-6">
             <div className="flex items-center gap-2">
               <p className="font-semibold text-[#1d1d1f]">
-                {autoSummarizeOnRead ? 'AI 자동 요약' : '메일 요약'}
+                {effectiveAutoSummarize ? 'AI 자동 요약' : '메일 요약'}
               </p>
               {summaryResult.cached && (
                 <span className="rounded-md bg-[#f5f5f7] px-1.5 py-0.5 text-[10px] font-medium text-[#86868b]">

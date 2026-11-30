@@ -94,24 +94,24 @@ const obfuscatorOptions = {
 };
 
 function buildImapV2Binaries() {
-  const imapV2Dir = path.join(rootDir, 'services', 'imap.v2');
+  const imapV2Dir = path.join(rootDir, 'services', 'imap');
 
   if (process.platform === 'win32') {
-    console.log('  -> services/imap.v2 Windows 릴리즈 바이너리 빌드 (cargo build --release)...');
-    execSync('node services/imap.v2/scripts/run-cargo.js build', { stdio: 'inherit', cwd: rootDir });
+    console.log('  -> services/imap Windows 릴리즈 바이너리 빌드 (cargo build --release)...');
+    execSync('node services/imap/scripts/run-cargo.js build', { stdio: 'inherit', cwd: rootDir });
 
-    console.log('  -> services/imap.v2 Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...');
+    console.log('  -> services/imap Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...');
     execSync(
-      'docker build -f services/imap.v2/Dockerfile.linux-build --output type=local,dest=services/imap.v2/dist-linux services/imap.v2',
+      'docker build -f services/imap/Dockerfile.linux-build --output type=local,dest=services/imap/dist-linux services/imap',
       { stdio: 'inherit', cwd: rootDir }
     );
   } else if (process.platform === 'linux') {
-    console.log('  -> services/imap.v2 Linux 릴리즈 바이너리 빌드 (cargo build --release)...');
-    execSync('node services/imap.v2/scripts/run-cargo.js build', { stdio: 'inherit', cwd: rootDir });
+    console.log('  -> services/imap Linux 릴리즈 바이너리 빌드 (cargo build --release)...');
+    execSync('node services/imap/scripts/run-cargo.js build', { stdio: 'inherit', cwd: rootDir });
 
-    console.log('  -> services/imap.v2 Windows(x86_64-pc-windows-gnu) 크로스 빌드 시도...');
+    console.log('  -> services/imap Windows(x86_64-pc-windows-gnu) 크로스 빌드 시도...');
     try {
-      execSync('node services/imap.v2/scripts/run-cargo.js build --target x86_64-pc-windows-gnu', {
+      execSync('node services/imap/scripts/run-cargo.js build --target x86_64-pc-windows-gnu', {
         stdio: 'inherit',
         cwd: rootDir,
       });
@@ -119,9 +119,9 @@ function buildImapV2Binaries() {
       console.warn('⚠️ Windows 크로스 빌드 타겟(x86_64-pc-windows-gnu)이 없어 Linux 바이너리만 포함됩니다.');
     }
   } else {
-    console.log('  -> services/imap.v2 Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...');
+    console.log('  -> services/imap Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...');
     execSync(
-      'docker build -f services/imap.v2/Dockerfile.linux-build --output type=local,dest=services/imap.v2/dist-linux services/imap.v2',
+      'docker build -f services/imap/Dockerfile.linux-build --output type=local,dest=services/imap/dist-linux services/imap',
       { stdio: 'inherit', cwd: imapV2Dir }
     );
   }
@@ -139,7 +139,7 @@ async function runPackaging() {
     execSync('yarn --cwd apps/api build:obfuscate', { stdio: 'inherit', cwd: rootDir });
 
     if (useImapV2) {
-      console.log('  -> services/imap.v2 Rust 릴리즈 빌드 (Windows + Linux 네이티브 바이너리, 난독화 불필요)...');
+      console.log('  -> services/imap Rust 릴리즈 빌드 (Windows + Linux 네이티브 바이너리, 난독화 불필요)...');
       buildImapV2Binaries();
     } else {
       console.log('  -> services/imap 난독화 컴파일 (yarn --cwd services/imap build:obfuscate)...');
@@ -150,7 +150,7 @@ async function runPackaging() {
     execSync('yarn --cwd apps/api build', { stdio: 'inherit', cwd: rootDir });
 
     if (useImapV2) {
-      console.log('  -> services/imap.v2 Rust 릴리즈 빌드 (Windows + Linux)...');
+      console.log('  -> services/imap Rust 릴리즈 빌드 (Windows + Linux)...');
       buildImapV2Binaries();
     } else {
       console.log('  -> services/imap 표준 컴파일 (yarn --cwd services/imap build)...');
@@ -329,24 +329,24 @@ async function runPackaging() {
   fs.mkdirSync(imapDest, { recursive: true });
 
   if (useImapV2) {
-    console.log('  -> services/imap.v2 Rust 릴리즈 바이너리 복사 (Windows + Linux)');
+    console.log('  -> services/imap Rust 릴리즈 바이너리 복사 (Windows + Linux)');
     const binDestDir = path.join(imapDest, 'bin');
     fs.mkdirSync(binDestDir, { recursive: true });
 
     const winCandidates = [
-      path.join(rootDir, 'services', 'imap.v2', 'target', 'release', 'lemail-imap.exe'),
-      path.join(rootDir, 'services', 'imap.v2', 'target', 'x86_64-pc-windows-gnu', 'release', 'lemail-imap.exe'),
+      path.join(rootDir, 'services', 'imap', 'target', 'release', 'lemail-imap.exe'),
+      path.join(rootDir, 'services', 'imap', 'target', 'x86_64-pc-windows-gnu', 'release', 'lemail-imap.exe'),
     ];
     const linuxCandidates = [
-      path.join(rootDir, 'services', 'imap.v2', 'dist-linux', 'lemail-imap'),
-      path.join(rootDir, 'services', 'imap.v2', 'target', 'release', 'lemail-imap'),
+      path.join(rootDir, 'services', 'imap', 'dist-linux', 'lemail-imap'),
+      path.join(rootDir, 'services', 'imap', 'target', 'release', 'lemail-imap'),
     ];
 
     const srcWinBin = winCandidates.find((p) => fs.existsSync(p));
     const srcLinuxBin = linuxCandidates.find((p) => fs.existsSync(p));
 
     if (!srcWinBin && !srcLinuxBin) {
-      console.error('❌ services/imap.v2 릴리즈 바이너리(Windows/Linux)를 찾을 수 없습니다.');
+      console.error('❌ services/imap 릴리즈 바이너리(Windows/Linux)를 찾을 수 없습니다.');
       process.exit(1);
     }
 

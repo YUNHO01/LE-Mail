@@ -75,25 +75,21 @@ export default function FolderMailsPage() {
     if (!authLoading) {
       loadData();
     }
-
-    const handleRefresh = () => {
-      loadData();
-    };
-
-    window.addEventListener('mail:refresh-folders', handleRefresh);
-    window.addEventListener('focus', handleRefresh);
-    return () => {
-      window.removeEventListener('mail:refresh-folders', handleRefresh);
-      window.removeEventListener('focus', handleRefresh);
-    };
   }, [folderId, search, isAuthenticated, authLoading]);
+
+  const deleteMailById = (id: string) => {
+    const fId = folderId || mails.find((m) => m.id === id)?.folderId;
+    return fetchApi(fId ? `/mails/${id}?folderId=${encodeURIComponent(fId)}` : `/mails/${id}`, {
+      method: 'DELETE',
+    });
+  };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.preventDefault();
     e.stopPropagation();
     if (!confirm('이 메일을 삭제하시겠습니까?')) return;
     try {
-      await fetchApi(`/mails/${id}`, { method: 'DELETE' });
+      await deleteMailById(id);
       await loadData();
       window.dispatchEvent(new CustomEvent('mail:refresh-folders'));
     } catch (err: any) {
@@ -126,7 +122,7 @@ export default function FolderMailsPage() {
   const handleBulkDelete = async (ids: string[]) => {
     if (!confirm(`선택한 ${ids.length}개의 메일을 삭제하시겠습니까?`)) return;
     try {
-      await Promise.all(ids.map((id) => fetchApi(`/mails/${id}`, { method: 'DELETE' })));
+      await Promise.all(ids.map((id) => deleteMailById(id)));
       await loadData();
       window.dispatchEvent(new CustomEvent('mail:refresh-folders'));
     } catch (err: any) {

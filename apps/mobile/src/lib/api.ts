@@ -17,6 +17,7 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
   };
 
   const response = await fetch(url, {
+    cache: 'no-store',
     ...options,
     credentials: 'include',
     headers: {

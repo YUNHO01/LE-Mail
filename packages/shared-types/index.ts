@@ -938,6 +938,7 @@ export interface CalendarEventDto {
   rrule?: string | null;
   recurrenceEndAt?: string | null;
   reminderMinutesBefore?: number | null;
+  reminderChannel?: NotificationChannel;
   sourceMailId?: string | null;
   attendees?: CalendarAttendeeDto[];
   isRecurringInstance?: boolean;
@@ -1002,6 +1003,7 @@ export interface CreateCalendarEventDto {
   rrule?: string | null;
   recurrenceEndAt?: string | null;
   reminderMinutesBefore?: number | null;
+  reminderChannel?: NotificationChannel;
   sourceMailId?: string | null;
   attendees?: CreateCalendarAttendeeDto[];
 }
@@ -1018,6 +1020,7 @@ export interface UpdateCalendarEventDto {
   rrule?: string | null;
   recurrenceEndAt?: string | null;
   reminderMinutesBefore?: number | null;
+  reminderChannel?: NotificationChannel;
   attendees?: CreateCalendarAttendeeDto[];
 }
 
@@ -1178,14 +1181,18 @@ export interface PushSubscriptionItem {
   createdAt: string;
 }
 
+export type NotificationChannel = 'EMAIL' | 'PUSH' | 'BOTH';
+
 export interface UpdatePushSettingsDto {
   pushEnabled?: boolean;
   pushPreviewEnabled?: boolean;
+  calendarNotifyChannel?: NotificationChannel;
 }
 
 export interface PushSettingsResponse {
   pushEnabled: boolean;
   pushPreviewEnabled: boolean;
+  calendarNotifyChannel?: NotificationChannel;
   subscriptions: PushSubscriptionItem[];
 }
 

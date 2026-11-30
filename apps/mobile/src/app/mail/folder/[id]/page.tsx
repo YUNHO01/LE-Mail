@@ -75,17 +75,6 @@ export default function FolderMailsPage() {
     if (!authLoading) {
       loadData();
     }
-
-    const handleRefresh = () => {
-      loadData();
-    };
-
-    window.addEventListener('mail:refresh-folders', handleRefresh);
-    window.addEventListener('focus', handleRefresh);
-    return () => {
-      window.removeEventListener('mail:refresh-folders', handleRefresh);
-      window.removeEventListener('focus', handleRefresh);
-    };
   }, [folderId, search, isAuthenticated, authLoading]);
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {

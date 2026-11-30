@@ -12,35 +12,30 @@
  *   - 부팅 시 자동실행: pm2 startup && pm2 save
  */
 
-const fs = require('fs');
-const path = require('path');
-
-const useImapV2 = process.env.USE_IMAP_V2 === 'true';
+const apiV2BinName =
+  process.platform === 'win32' ? 'lemail-api.exe' : 'lemail-api';
 const imapV2BinName =
   process.platform === 'win32' ? 'lemail-imap.exe' : 'lemail-imap';
-const packagedImapV2 = fs.existsSync(
-  path.join(__dirname, 'services', 'imap', 'bin', imapV2BinName),
-);
-const imapV2Binary = `target/release/${imapV2BinName}`;
 
 module.exports = {
   apps: [
     {
       name: 'lemail-api',
       cwd: './apps/api',
-      script: 'dist/index.js',
+      script: `target/release/${apiV2BinName}`,
+      interpreter: 'none',
       instances: 1,
       exec_mode: 'fork',
-      node_args: '--max-old-space-size=4096',
       autorestart: true,
       max_restarts: 10,
       restart_delay: 5000,
       watch: false,
-      max_memory_restart: '4G',
+      max_memory_restart: '1G',
       time: true,
       env: {
         NODE_ENV: 'production',
         PORT: 9200,
+        RUST_LOG: 'info',
       },
     },
     {
@@ -97,41 +92,23 @@ module.exports = {
         PORT: 9300,
       },
     },
-    packagedImapV2 || useImapV2
-      ? {
-          name: 'lemail-imap',
-          cwd: packagedImapV2 ? './services/imap' : './services/imap.v2',
-          script: packagedImapV2 ? `bin/${imapV2BinName}` : imapV2Binary,
-          interpreter: 'none',
-          instances: 1,
-          exec_mode: 'fork',
-          autorestart: true,
-          max_restarts: 10,
-          restart_delay: 5000,
-          watch: false,
-          max_memory_restart: '512M',
-          time: true,
-          env: {
-            RUST_LOG: 'info',
-          },
-        }
-      : {
-          name: 'lemail-imap',
-          cwd: './services/imap',
-          script: 'dist/index.js',
-          instances: 1,
-          exec_mode: 'fork',
-          node_args: '--max-old-space-size=2048',
-          autorestart: true,
-          max_restarts: 10,
-          restart_delay: 5000,
-          watch: false,
-          max_memory_restart: '2G',
-          time: true,
-          env: {
-            NODE_ENV: 'production',
-          },
-        },
+    {
+      name: 'lemail-imap',
+      cwd: './services/imap',
+      script: `target/release/${imapV2BinName}`,
+      interpreter: 'none',
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: true,
+      max_restarts: 10,
+      restart_delay: 5000,
+      watch: false,
+      max_memory_restart: '512M',
+      time: true,
+      env: {
+        RUST_LOG: 'info',
+      },
+    },
     {
       name: 'lemail-haraka',
       cwd: './services/haraka',

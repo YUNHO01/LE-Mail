@@ -1,0 +1,1040 @@
+use crate::error::AppError;
+use crate::middleware::auth::{AdminUser, AuthUser};
+use crate::state::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::Json;
+use chrono::{DateTime, NaiveDateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use utoipa::ToSchema;
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarDto {
+    pub id: String,
+    pub user_id: String,
+    pub owner_name: Option<String>,
+    pub name: String,
+    pub color: String,
+    #[serde(rename = "type")]
+    pub cal_type: String,
+    pub is_default: bool,
+    pub is_visible: bool,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCalendarDto {
+    pub name: String,
+    pub color: Option<String>,
+    #[serde(rename = "type")]
+    pub cal_type: Option<String>,
+    pub is_visible: Option<bool>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateEventDto {
+    pub calendar_id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub start_at: String,
+    pub end_at: String,
+    pub is_all_day: Option<bool>,
+    pub timezone: Option<String>,
+    pub rrule: Option<String>,
+    pub recurrence_end_at: Option<String>,
+    pub reminder_minutes_before: Option<i32>,
+    pub reminder_channel: Option<String>,
+    pub source_mail_id: Option<String>,
+    pub attendees: Option<Vec<serde_json::Value>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventQuery {
+    pub start: Option<String>,
+    pub end: Option<String>,
+}
+
+fn dt_to_iso(dt: Option<NaiveDateTime>) -> String {
+    dt.map(|n| DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339())
+        .unwrap_or_else(|| Utc::now().to_rfc3339())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/calendar/calendars",
+    tag = "Calendar",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "캘린더 목록 조회", body = Vec<CalendarDto>))
+)]
+pub async fn list_calendars(
+    user: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<CalendarDto>>, AppError> {
+    let own_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `calendar` WHERE `user_id` = ?")
+        .bind(&user.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+
+    if own_count == 0 {
+        let cal_id = uuid::Uuid::new_v4().to_string();
+        let _ = sqlx::query(
+            "INSERT INTO `calendar` (`id`, `user_id`, `name`, `color`, `type`, `is_default`, `is_visible`, `sort_order`)
+             VALUES (?, ?, '내 일정', '#0284c7', 'PERSONAL', TRUE, TRUE, 0)",
+        )
+        .bind(&cal_id)
+        .bind(&user.id)
+        .execute(&state.db)
+        .await;
+    }
+
+    let rows = sqlx::query(
+        "SELECT c.`id`, c.`user_id`, c.`name`, c.`color`, c.`type`, c.`is_default`, c.`is_visible`, c.`sort_order`, u.`name` AS `owner_name`
+         FROM `calendar` c
+         LEFT JOIN `user` u ON u.`id` = c.`user_id`
+         WHERE c.`user_id` = ? OR c.`type` = 'SHARED'
+         ORDER BY (c.`user_id` = ?) DESC, c.`is_default` DESC, c.`sort_order` ASC, c.`created_at` ASC",
+    )
+    .bind(&user.id)
+    .bind(&user.id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| {
+            let uid: String = r.try_get("user_id").unwrap_or_else(|_| user.id.clone());
+            let owner_name = if uid == user.id {
+                None
+            } else {
+                r.try_get::<Option<String>, _>("owner_name").ok().flatten()
+            };
+            CalendarDto {
+                id: r.try_get("id").unwrap_or_default(),
+                user_id: uid,
+                owner_name,
+                name: r.try_get("name").unwrap_or_default(),
+                color: r.try_get("color").unwrap_or_else(|_| "#0284c7".to_string()),
+                cal_type: r.try_get("type").unwrap_or_else(|_| "PERSONAL".to_string()),
+                is_default: r.try_get("is_default").unwrap_or(false),
+                is_visible: r.try_get("is_visible").unwrap_or(true),
+                sort_order: r.try_get("sort_order").unwrap_or(0),
+            }
+        })
+        .collect();
+    Ok(Json(items))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/calendar/calendars",
+    tag = "Calendar",
+    security(("bearerAuth" = [])),
+    request_body = CreateCalendarDto,
+    responses((status = 201, description = "캘린더 생성", body = CalendarDto))
+)]
+pub async fn create_calendar(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(dto): Json<CreateCalendarDto>,
+) -> Result<(StatusCode, Json<CalendarDto>), AppError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let color = dto.color.unwrap_or_else(|| "#0284c7".to_string());
+    let cal_type = dto.cal_type.unwrap_or_else(|| "PERSONAL".to_string());
+    let is_visible = dto.is_visible.unwrap_or(true);
+    let sort_order = dto.sort_order.unwrap_or(1);
+    sqlx::query(
+        "INSERT INTO `calendar` (`id`, `user_id`, `name`, `color`, `type`, `is_visible`, `sort_order`) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&user.id)
+    .bind(dto.name.trim())
+    .bind(&color)
+    .bind(&cal_type)
+    .bind(is_visible)
+    .bind(sort_order)
+    .execute(&state.db)
+    .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(CalendarDto {
+            id,
+            user_id: user.id,
+            owner_name: None,
+            name: dto.name,
+            color,
+            cal_type,
+            is_default: false,
+            is_visible,
+            sort_order,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/calendar/calendars/{id}",
+    tag = "Calendar",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "캘린더 삭제"))
+)]
+pub async fn delete_calendar(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let row = sqlx::query("SELECT `is_default`, `type` FROM `calendar` WHERE `id` = ? AND `user_id` = ? LIMIT 1")
+        .bind(&id)
+        .bind(&user.id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("캘린더를 찾을 수 없습니다.".to_string()))?;
+    if row.try_get::<bool, _>("is_default").unwrap_or(false)
+        || row.try_get::<String, _>("type").unwrap_or_default() == "HOLIDAY"
+    {
+        return Err(AppError::BadRequest(
+            "기본 캘린더 또는 공휴일 캘린더는 삭제할 수 없습니다.".to_string(),
+        ));
+    }
+    sqlx::query("DELETE FROM `calendar` WHERE `id` = ? AND `user_id` = ?")
+        .bind(&id)
+        .bind(&user.id)
+        .execute(&state.db)
+        .await?;
+    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/calendar/events",
+    tag = "Calendar",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "일정 목록 조회"))
+)]
+pub async fn list_events(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Query(q): Query<EventQuery>,
+) -> Result<Json<Vec<serde_json::Value>>, AppError> {
+    let start_dt = q
+        .start
+        .as_deref()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.naive_utc());
+    let end_dt = q
+        .end
+        .as_deref()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.naive_utc());
+
+    let rows = sqlx::query(
+        "SELECT e.*, c.`color` AS `calendar_color`, c.`name` AS `calendar_name`, c.`type` AS `calendar_type`
+         FROM `calendar_event` e
+         LEFT JOIN `calendar` c ON c.`id` = e.`calendar_id`
+         WHERE (e.`user_id` = ? OR c.`type` = 'SHARED')
+           AND (? IS NULL OR e.`end_at` >= ?)
+           AND (? IS NULL OR e.`start_at` <= ?)
+         ORDER BY e.`start_at` ASC",
+    )
+    .bind(&user.id)
+    .bind(start_dt)
+    .bind(start_dt)
+    .bind(end_dt)
+    .bind(end_dt)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut items: Vec<serde_json::Value> = Vec::new();
+    let range_end = end_dt.unwrap_or_else(|| Utc::now().naive_utc() + chrono::Duration::days(365));
+    let range_start = start_dt.unwrap_or_else(|| Utc::now().naive_utc() - chrono::Duration::days(30));
+
+    for r in rows {
+        let eid: String = r.try_get("id").unwrap_or_default();
+        let ev_user_id: String = r.try_get("user_id").unwrap_or_default();
+        let cal_id: String = r.try_get("calendar_id").unwrap_or_default();
+        let cal_color: Option<String> = r.try_get("calendar_color").ok().flatten();
+        let cal_name: Option<String> = r.try_get("calendar_name").ok().flatten();
+        let cal_type: String = r
+            .try_get::<Option<String>, _>("calendar_type")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let is_read_only = cal_type == "HOLIDAY" || ev_user_id != user.id;
+        let title: String = r.try_get("title").unwrap_or_default();
+        let desc: Option<String> = r.try_get("description").ok().flatten();
+        let loc: Option<String> = r.try_get("location").ok().flatten();
+        let s_at: Option<NaiveDateTime> = r.try_get("start_at").ok().flatten();
+        let e_at: Option<NaiveDateTime> = r.try_get("end_at").ok().flatten();
+        let is_all_day: bool = r.try_get("is_all_day").unwrap_or(false);
+        let tz: String = r.try_get("timezone").unwrap_or_else(|_| "Asia/Seoul".to_string());
+        let rrule_opt: Option<String> = r.try_get("rrule").ok().flatten();
+        let rec_end: Option<NaiveDateTime> = r.try_get("recurrence_end_at").ok().flatten();
+        let rem_mins: Option<i32> = r.try_get("reminder_minutes_before").ok().flatten();
+        let rem_chan: String = r
+            .try_get::<Option<String>, _>("reminder_channel")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "BOTH".to_string());
+
+        if let (Some(s0), Some(e0), Some(ref rr)) = (s_at, e_at, &rrule_opt) {
+            if !rr.trim().is_empty() {
+                let mut freq = "DAILY";
+                let mut interval: i64 = 1;
+                let mut count_limit: usize = 500;
+                for part in rr.split(';') {
+                    if let Some((k, v)) = part.split_once('=') {
+                        match k.trim().to_uppercase().as_str() {
+                            "FREQ" => match v.trim().to_uppercase().as_str() {
+                                "WEEKLY" => freq = "WEEKLY",
+                                "MONTHLY" => freq = "MONTHLY",
+                                "YEARLY" => freq = "YEARLY",
+                                _ => freq = "DAILY",
+                            },
+                            "INTERVAL" => {
+                                interval = v.trim().parse::<i64>().unwrap_or(1).max(1);
+                            }
+                            "COUNT" => {
+                                count_limit = v.trim().parse::<usize>().unwrap_or(500).min(500);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                let duration = e0 - s0;
+                let until = rec_end.map(|u| u.min(range_end)).unwrap_or(range_end);
+                let mut cur = s0;
+                let mut occ = 0usize;
+                while cur <= until && occ < count_limit {
+                    if cur + duration >= range_start && cur <= range_end {
+                        items.push(serde_json::json!({
+                            "id": if occ == 0 { eid.clone() } else { format!("{eid}_{occ}") },
+                            "calendarId": cal_id,
+                            "calendarColor": cal_color,
+                            "calendarName": cal_name,
+                            "userId": ev_user_id,
+                            "isReadOnly": is_read_only,
+                            "title": title,
+                            "description": desc,
+                            "location": loc,
+                            "startAt": dt_to_iso(Some(cur)),
+                            "endAt": dt_to_iso(Some(cur + duration)),
+                            "isAllDay": is_all_day,
+                            "timezone": tz,
+                            "rrule": rr,
+                            "reminderMinutesBefore": rem_mins,
+                            "reminderChannel": rem_chan,
+                            "isRecurringInstance": occ > 0,
+                        }));
+                    }
+                    occ += 1;
+                    cur = match freq {
+                        "WEEKLY" => cur + chrono::Duration::weeks(interval),
+                        "MONTHLY" => cur + chrono::Duration::days(30 * interval),
+                        "YEARLY" => cur + chrono::Duration::days(365 * interval),
+                        _ => cur + chrono::Duration::days(interval),
+                    };
+                }
+                continue;
+            }
+        }
+
+        items.push(serde_json::json!({
+            "id": eid,
+            "calendarId": cal_id,
+            "calendarColor": cal_color,
+            "calendarName": cal_name,
+            "userId": ev_user_id,
+            "isReadOnly": is_read_only,
+            "title": title,
+            "description": desc,
+            "location": loc,
+            "startAt": dt_to_iso(s_at),
+            "endAt": dt_to_iso(e_at),
+            "isAllDay": is_all_day,
+            "timezone": tz,
+            "rrule": rrule_opt,
+            "reminderMinutesBefore": rem_mins,
+            "reminderChannel": rem_chan,
+            "isRecurringInstance": false,
+        }));
+    }
+
+    // Include active system holidays in range
+    let start_str = range_start.format("%Y-%m-%d").to_string();
+    let end_str = range_end.format("%Y-%m-%d").to_string();
+    if let Ok(holidays) = sqlx::query(
+        "SELECT `holiday_date`, `name` FROM `system_holiday` WHERE `is_active` = TRUE AND `holiday_date` >= ? AND `holiday_date` <= ? ORDER BY `holiday_date` ASC",
+    )
+    .bind(&start_str)
+    .bind(&end_str)
+    .fetch_all(&state.db)
+    .await
+    {
+        for h in holidays {
+            let hd: String = h.try_get("holiday_date").unwrap_or_default();
+            let hname: String = h.try_get("name").unwrap_or_default();
+            items.push(serde_json::json!({
+                "id": format!("holiday-{hd}"),
+                "calendarId": "holiday",
+                "title": hname,
+                "startAt": format!("{hd}T00:00:00Z"),
+                "endAt": format!("{hd}T23:59:59Z"),
+                "isAllDay": true,
+                "isReadOnly": true,
+                "isHoliday": true,
+            }));
+        }
+    }
+
+    Ok(Json(items))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/calendar/events",
+    tag = "Calendar",
+    security(("bearerAuth" = [])),
+    request_body = CreateEventDto,
+    responses((status = 201, description = "일정 생성"))
+)]
+pub async fn create_event(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(dto): Json<CreateEventDto>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let start_at = DateTime::parse_from_rfc3339(&dto.start_at)
+        .map_err(|_| AppError::BadRequest("유효한 startAt(ISO8601) 형식이 아닙니다.".to_string()))?
+        .naive_utc();
+    let end_at = DateTime::parse_from_rfc3339(&dto.end_at)
+        .map_err(|_| AppError::BadRequest("유효한 endAt(ISO8601) 형식이 아닙니다.".to_string()))?
+        .naive_utc();
+    if end_at < start_at {
+        return Err(AppError::BadRequest(
+            "종료 시각은 시작 시각보다 이후여야 합니다.".to_string(),
+        ));
+    }
+    let recurrence_end_at = match dto.recurrence_end_at.as_deref() {
+        Some(s) if !s.trim().is_empty() => Some(
+            DateTime::parse_from_rfc3339(s)
+                .map_err(|_| AppError::BadRequest("유효한 recurrenceEndAt(ISO8601) 형식이 아닙니다.".to_string()))?
+                .naive_utc(),
+        ),
+        _ => None,
+    };
+
+    let reminder_channel = match dto.reminder_channel.as_deref() {
+        Some("EMAIL") => "EMAIL".to_string(),
+        Some("PUSH") => "PUSH".to_string(),
+        Some("BOTH") => "BOTH".to_string(),
+        _ => sqlx::query_scalar::<_, String>(
+            "SELECT `calendar_notify_channel` FROM `user` WHERE `id` = ? LIMIT 1",
+        )
+        .bind(&user.id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "BOTH".to_string()),
+    };
+
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `calendar_event` (`id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `rrule`, `recurrence_end_at`, `reminder_minutes_before`, `reminder_channel`, `source_mail_id`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&dto.calendar_id)
+    .bind(&user.id)
+    .bind(dto.title.trim())
+    .bind(&dto.description)
+    .bind(&dto.location)
+    .bind(start_at)
+    .bind(end_at)
+    .bind(dto.is_all_day.unwrap_or(false))
+    .bind(dto.timezone.as_deref().unwrap_or("Asia/Seoul"))
+    .bind(&dto.rrule)
+    .bind(recurrence_end_at)
+    .bind(dto.reminder_minutes_before)
+    .bind(&reminder_channel)
+    .bind(&dto.source_mail_id)
+    .execute(&state.db)
+    .await?;
+
+    if let Some(attendees) = &dto.attendees {
+        for att in attendees {
+            let email = att
+                .get("email")
+                .and_then(|v| v.as_str())
+                .or_else(|| att.as_str())
+                .unwrap_or("")
+                .trim();
+            if email.is_empty() {
+                continue;
+            }
+            let name = att.get("name").and_then(|v| v.as_str()).map(|s| s.trim());
+            let rsvp = att
+                .get("rsvpStatus")
+                .and_then(|v| v.as_str())
+                .unwrap_or("PENDING");
+            let att_id = uuid::Uuid::new_v4().to_string();
+            let _ = sqlx::query(
+                "INSERT INTO `calendar_event_attendee` (`id`, `event_id`, `email`, `name`, `rsvp_status`) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(att_id)
+            .bind(&id)
+            .bind(email)
+            .bind(name)
+            .bind(rsvp)
+            .execute(&state.db)
+            .await;
+        }
+    }
+
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "id": id,
+            "calendarId": dto.calendar_id,
+            "title": dto.title,
+            "startAt": dto.start_at,
+            "endAt": dto.end_at,
+        })),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/calendar/events/{id}",
+    tag = "Calendar",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "일정 삭제"))
+)]
+pub async fn delete_event(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let res = sqlx::query("DELETE FROM `calendar_event` WHERE `id` = ? AND `user_id` = ?")
+        .bind(&id)
+        .bind(&user.id)
+        .execute(&state.db)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("일정을 찾을 수 없습니다.".to_string()));
+    }
+    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/holidays",
+    tag = "Holidays",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "시스템 공휴일 목록"))
+)]
+pub async fn list_holidays(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Vec<serde_json::Value>>, AppError> {
+    let year_filter = q.get("year").and_then(|v| v.parse::<i32>().ok());
+    let rows = if let Some(y) = year_filter {
+        sqlx::query(
+            "SELECT `id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`, `is_active`
+             FROM `system_holiday` WHERE `year` = ? ORDER BY `holiday_date` ASC",
+        )
+        .bind(y)
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT `id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`, `is_active`
+             FROM `system_holiday` ORDER BY `holiday_date` ASC",
+        )
+        .fetch_all(&state.db)
+        .await?
+    };
+
+    let items = rows
+        .into_iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.try_get::<String, _>("id").unwrap_or_default(),
+                "holidayDate": r.try_get::<String, _>("holiday_date").unwrap_or_default(),
+                "year": r.try_get::<i32, _>("year").unwrap_or(2026),
+                "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                "isSubstitute": r.try_get::<bool, _>("is_substitute").unwrap_or(false),
+                "source": r.try_get::<String, _>("source").unwrap_or_else(|_| "SEED".to_string()),
+                "isActive": r.try_get::<bool, _>("is_active").unwrap_or(true),
+            })
+        })
+        .collect();
+    Ok(Json(items))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/admin/holidays/{id}",
+    tag = "Holidays",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "공휴일 삭제"))
+)]
+pub async fn delete_holiday(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let res = sqlx::query("DELETE FROM `system_holiday` WHERE `id` = ?")
+        .bind(&id)
+        .execute(&state.db)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("공휴일을 찾을 수 없습니다.".to_string()));
+    }
+    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}
+
+#[utoipa::path(patch, path = "/api/calendar/calendars/{id}", tag = "Calendar", security(("bearerAuth" = [])), responses((status = 200, description = "캘린더 수정")))]
+pub async fn update_calendar(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let name = body.get("name").and_then(|v| v.as_str());
+    let color = body.get("color").and_then(|v| v.as_str());
+    let is_visible = body.get("isVisible").and_then(|v| v.as_bool());
+    let cal_type = body
+        .get("type")
+        .and_then(|v| v.as_str())
+        .filter(|s| matches!(*s, "PERSONAL" | "SHARED"));
+    sqlx::query(
+        "UPDATE `calendar` SET
+            `name` = COALESCE(?, `name`),
+            `color` = COALESCE(?, `color`),
+            `is_visible` = COALESCE(?, `is_visible`),
+            `type` = CASE WHEN `is_default` = FALSE AND `type` != 'HOLIDAY' AND ? IS NOT NULL THEN ? ELSE `type` END
+         WHERE `id` = ? AND `user_id` = ?",
+    )
+    .bind(name)
+    .bind(color)
+    .bind(is_visible)
+    .bind(cal_type)
+    .bind(cal_type)
+    .bind(&id)
+    .bind(&user.id)
+    .execute(&state.db)
+    .await?;
+    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}
+
+#[utoipa::path(patch, path = "/api/calendar/events/{id}", tag = "Calendar", security(("bearerAuth" = [])), responses((status = 200, description = "일정 수정")))]
+pub async fn update_event(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let calendar_id = body
+        .get("calendarId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty());
+    let title = body.get("title").and_then(|v| v.as_str());
+    let description = body.get("description").and_then(|v| v.as_str());
+    let location = body.get("location").and_then(|v| v.as_str());
+    let is_all_day = body.get("isAllDay").and_then(|v| v.as_bool());
+    let rrule = body.get("rrule").and_then(|v| v.as_str());
+    let reminder_minutes = body.get("reminderMinutesBefore").and_then(|v| v.as_i64()).map(|n| n as i32);
+    let clear_reminder = body.get("reminderMinutesBefore").is_some_and(|v| v.is_null());
+    let reminder_channel = body
+        .get("reminderChannel")
+        .and_then(|v| v.as_str())
+        .filter(|s| matches!(*s, "EMAIL" | "PUSH" | "BOTH"));
+    let start_at = body
+        .get("startAt")
+        .and_then(|v| v.as_str())
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.naive_utc());
+    let end_at = body
+        .get("endAt")
+        .and_then(|v| v.as_str())
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.naive_utc());
+
+    let res = sqlx::query(
+        "UPDATE `calendar_event` SET
+            `calendar_id` = COALESCE(?, `calendar_id`),
+            `title` = COALESCE(?, `title`),
+            `description` = COALESCE(?, `description`),
+            `location` = COALESCE(?, `location`),
+            `start_at` = COALESCE(?, `start_at`),
+            `end_at` = COALESCE(?, `end_at`),
+            `is_all_day` = COALESCE(?, `is_all_day`),
+            `rrule` = COALESCE(?, `rrule`),
+            `reminder_minutes_before` = CASE WHEN ? THEN NULL ELSE COALESCE(?, `reminder_minutes_before`) END,
+            `reminder_channel` = COALESCE(?, `reminder_channel`),
+            `reminder_sent_at` = CASE WHEN ? IS NOT NULL OR ? IS NOT NULL OR ? THEN NULL ELSE `reminder_sent_at` END
+         WHERE `id` = ? AND `user_id` = ?",
+    )
+    .bind(calendar_id)
+    .bind(title)
+    .bind(description)
+    .bind(location)
+    .bind(start_at)
+    .bind(end_at)
+    .bind(is_all_day)
+    .bind(rrule)
+    .bind(clear_reminder)
+    .bind(reminder_minutes)
+    .bind(reminder_channel)
+    .bind(start_at)
+    .bind(reminder_minutes)
+    .bind(clear_reminder)
+    .bind(&id)
+    .bind(&user.id)
+    .execute(&state.db)
+    .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound("일정을 찾을 수 없습니다.".to_string()));
+    }
+    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}
+
+#[utoipa::path(get, path = "/api/calendar/export-ics", tag = "Calendar", security(("bearerAuth" = [])), responses((status = 200, description = "일정 ICS 내보내기")))]
+pub async fn export_ics(user: AuthUser, State(state): State<AppState>) -> Result<axum::response::Response, AppError> {
+    let rows = sqlx::query("SELECT `id`, `title`, `description`, `location`, `start_at`, `end_at`, `rrule` FROM `calendar_event` WHERE `user_id` = ?")
+        .bind(&user.id).fetch_all(&state.db).await?;
+    let mut ics = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//LEMail//Calendar//KO\r\n");
+    for r in rows {
+        let eid: String = r.try_get("id").unwrap_or_default();
+        let title: String = r.try_get("title").unwrap_or_default();
+        let desc: Option<String> = r.try_get("description").ok().flatten();
+        let loc: Option<String> = r.try_get("location").ok().flatten();
+        let start_at: Option<NaiveDateTime> = r.try_get("start_at").ok().flatten();
+        let end_at: Option<NaiveDateTime> = r.try_get("end_at").ok().flatten();
+        let rrule: Option<String> = r.try_get("rrule").ok().flatten();
+        ics.push_str(&format!("BEGIN:VEVENT\r\nUID:{eid}\r\nSUMMARY:{title}\r\n"));
+        if let Some(s) = start_at {
+            ics.push_str(&format!("DTSTART:{}Z\r\n", s.format("%Y%m%dT%H%M%S")));
+        }
+        if let Some(e) = end_at {
+            ics.push_str(&format!("DTEND:{}Z\r\n", e.format("%Y%m%dT%H%M%S")));
+        }
+        if let Some(d) = desc.filter(|s| !s.is_empty()) {
+            ics.push_str(&format!("DESCRIPTION:{}\r\n", d.replace('\n', "\\n")));
+        }
+        if let Some(l) = loc.filter(|s| !s.is_empty()) {
+            ics.push_str(&format!("LOCATION:{l}\r\n"));
+        }
+        if let Some(rr) = rrule.filter(|s| !s.is_empty()) {
+            ics.push_str(&format!("RRULE:{rr}\r\n"));
+        }
+        ics.push_str("END:VEVENT\r\n");
+    }
+    ics.push_str("END:VCALENDAR\r\n");
+    let resp = axum::response::Response::builder()
+        .status(StatusCode::OK)
+        .header(axum::http::header::CONTENT_TYPE, "text/calendar; charset=utf-8")
+        .header(axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"calendar.ics\"")
+        .body(axum::body::Body::from(ics))
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(resp)
+}
+
+fn parse_ics_dt(raw: &str) -> Option<NaiveDateTime> {
+    let val = raw.split(':').last().unwrap_or(raw).trim().trim_end_matches('Z');
+    if let Ok(dt) = NaiveDateTime::parse_from_str(val, "%Y%m%dT%H%M%S") {
+        return Some(dt);
+    }
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(val, "%Y%m%d") {
+        return d.and_hms_opt(0, 0, 0);
+    }
+    None
+}
+
+#[utoipa::path(post, path = "/api/calendar/import-ics", tag = "Calendar", security(("bearerAuth" = [])), responses((status = 200, description = "일정 ICS 가져오기")))]
+pub async fn import_ics(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let ics = body
+        .get("icsContent")
+        .or_else(|| body.get("content"))
+        .or_else(|| body.get("ics"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if ics.trim().is_empty() {
+        return Ok(Json(serde_json::json!({ "success": true, "imported": 0 })));
+    }
+
+    let cal_id: String = if let Some(cid) = body.get("calendarId").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        cid.to_string()
+    } else {
+        sqlx::query_scalar::<_, String>("SELECT `id` FROM `calendar` WHERE `user_id` = ? ORDER BY `is_default` DESC LIMIT 1")
+            .bind(&user.id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("캘린더를 찾을 수 없습니다.".to_string()))?
+    };
+
+    let mut imported = 0i32;
+    for block in ics.split("BEGIN:VEVENT").skip(1) {
+        let end_block = block.split("END:VEVENT").next().unwrap_or("");
+        let mut summary = String::new();
+        let mut desc: Option<String> = None;
+        let mut loc: Option<String> = None;
+        let mut dt_start: Option<NaiveDateTime> = None;
+        let mut dt_end: Option<NaiveDateTime> = None;
+        let mut rrule: Option<String> = None;
+        for line in end_block.lines() {
+            let l = line.trim();
+            if let Some(v) = l.strip_prefix("SUMMARY:") {
+                summary = v.trim().to_string();
+            } else if let Some(v) = l.strip_prefix("DESCRIPTION:") {
+                desc = Some(v.trim().replace("\\n", "\n"));
+            } else if let Some(v) = l.strip_prefix("LOCATION:") {
+                loc = Some(v.trim().to_string());
+            } else if l.starts_with("DTSTART") {
+                dt_start = parse_ics_dt(l);
+            } else if l.starts_with("DTEND") {
+                dt_end = parse_ics_dt(l);
+            } else if let Some(v) = l.strip_prefix("RRULE:") {
+                rrule = Some(v.trim().to_string());
+            }
+        }
+        if summary.is_empty() {
+            continue;
+        }
+        let s = dt_start.unwrap_or_else(|| Utc::now().naive_utc());
+        let e = dt_end.unwrap_or_else(|| s + chrono::Duration::hours(1));
+        if sqlx::query(
+            "INSERT INTO `calendar_event` (`id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `rrule`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&cal_id)
+        .bind(&user.id)
+        .bind(&summary)
+        .bind(&desc)
+        .bind(&loc)
+        .bind(s)
+        .bind(e)
+        .bind(&rrule)
+        .execute(&state.db)
+        .await
+        .is_ok()
+        {
+            imported += 1;
+        }
+    }
+    Ok(Json(serde_json::json!({ "success": true, "imported": imported })))
+}
+
+#[utoipa::path(get, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 조회")))]
+pub async fn get_holiday_settings(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+) -> Json<serde_json::Value> {
+    let rows = sqlx::query(
+        "SELECT `key`, `value` FROM `system_settings` WHERE `key` IN ('HOLIDAY_KASI_API_KEY', 'HOLIDAY_AUTO_SYNC', 'HOLIDAY_ICS_URL')",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let mut map = std::collections::HashMap::<String, String>::new();
+    for r in rows {
+        let k: String = r.try_get("key").unwrap_or_default();
+        if let Ok(Some(v)) = r.try_get::<Option<String>, _>("value") {
+            map.insert(k, v);
+        }
+    }
+    let has_key = map.get("HOLIDAY_KASI_API_KEY").is_some_and(|v| !v.is_empty());
+    let auto_sync = map.get("HOLIDAY_AUTO_SYNC").is_some_and(|v| v == "true" || v == "1");
+    let ics_url = map.get("HOLIDAY_ICS_URL").cloned().unwrap_or_default();
+    Json(serde_json::json!({
+        "kasiApiEnabled": has_key,
+        "hasKasiApiKey": has_key,
+        "autoSync": auto_sync,
+        "icsUrl": ics_url,
+    }))
+}
+
+#[utoipa::path(patch, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 저장")))]
+pub async fn update_holiday_settings(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let pairs: [(&str, Option<String>); 3] = [
+        ("HOLIDAY_KASI_API_KEY", body.get("kasiApiKey").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && !s.contains("••••")).map(|s| s.to_string())),
+        ("HOLIDAY_AUTO_SYNC", body.get("autoSync").and_then(|v| v.as_bool()).map(|b| b.to_string())),
+        ("HOLIDAY_ICS_URL", body.get("icsUrl").and_then(|v| v.as_str()).map(|s| s.to_string())),
+    ];
+    for (k, v_opt) in pairs {
+        if let Some(v) = v_opt {
+            let _ = sqlx::query(
+                "INSERT INTO `system_settings` (`id`, `key`, `value`, `category`, `value_type`) VALUES (?, ?, ?, 'SERVER', 'string') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(k)
+            .bind(v)
+            .execute(&state.db)
+            .await;
+        }
+    }
+    Ok(Json(serde_json::json!({ "success": true, "settings": body })))
+}
+
+#[utoipa::path(post, path = "/api/admin/holidays/sync", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화")))]
+pub async fn sync_holidays(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    raw_body: String,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let body = serde_json::from_str::<serde_json::Value>(&raw_body).ok();
+    let target_year = body
+        .as_ref()
+        .and_then(|b| b.get("year"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or_else(|| chrono::Datelike::year(&Utc::now()) as i64) as i32;
+
+    let ics_url: Option<String> = sqlx::query_scalar(
+        "SELECT `value` FROM `system_settings` WHERE `key` = 'HOLIDAY_ICS_URL' LIMIT 1",
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .filter(|s: &String| !s.trim().is_empty());
+
+    let mut synced = 0i32;
+    if let Some(url) = ics_url {
+        if let Ok(resp) = reqwest::Client::new().get(&url).send().await {
+            if let Ok(ics_text) = resp.text().await {
+                for block in ics_text.split("BEGIN:VEVENT").skip(1) {
+                    let end_block = block.split("END:VEVENT").next().unwrap_or("");
+                    let mut summary = String::new();
+                    let mut dt_opt: Option<NaiveDateTime> = None;
+                    for line in end_block.lines() {
+                        let l = line.trim();
+                        if let Some(v) = l.strip_prefix("SUMMARY:") {
+                            summary = v.trim().to_string();
+                        } else if l.starts_with("DTSTART") {
+                            dt_opt = parse_ics_dt(l);
+                        }
+                    }
+                    if !summary.is_empty() {
+                        if let Some(dt) = dt_opt {
+                            let y = chrono::Datelike::year(&dt);
+                            if y == target_year {
+                                let hd = dt.format("%Y-%m-%d").to_string();
+                                let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `system_holiday` WHERE `holiday_date` = ? AND `name` = ?")
+                                    .bind(&hd)
+                                    .bind(&summary)
+                                    .fetch_one(&state.db)
+                                    .await
+                                    .unwrap_or(0);
+                                if exists == 0 {
+                                    let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, 'ICS_IMPORT')")
+                                        .bind(uuid::Uuid::new_v4().to_string())
+                                        .bind(&hd)
+                                        .bind(y)
+                                        .bind(&summary)
+                                        .bind(summary.contains("대체"))
+                                        .execute(&state.db)
+                                        .await;
+                                    synced += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(Json(serde_json::json!({ "success": true, "year": target_year, "synced": synced })))
+}
+
+#[utoipa::path(post, path = "/api/admin/holidays/import-ics", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 ICS 가져오기")))]
+pub async fn import_holidays_ics(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let ics = body
+        .get("icsContent")
+        .or_else(|| body.get("content"))
+        .or_else(|| body.get("ics"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let mut imported = 0i32;
+    for block in ics.split("BEGIN:VEVENT").skip(1) {
+        let end_block = block.split("END:VEVENT").next().unwrap_or("");
+        let mut summary = String::new();
+        let mut dt_opt: Option<NaiveDateTime> = None;
+        for line in end_block.lines() {
+            let l = line.trim();
+            if let Some(v) = l.strip_prefix("SUMMARY:") {
+                summary = v.trim().to_string();
+            } else if l.starts_with("DTSTART") {
+                dt_opt = parse_ics_dt(l);
+            }
+        }
+        if !summary.is_empty() {
+            if let Some(dt) = dt_opt {
+                let hd = dt.format("%Y-%m-%d").to_string();
+                let y = chrono::Datelike::year(&dt);
+                let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, 'ICS_IMPORT')")
+                    .bind(uuid::Uuid::new_v4().to_string())
+                    .bind(&hd)
+                    .bind(y)
+                    .bind(&summary)
+                    .bind(summary.contains("대체"))
+                    .execute(&state.db)
+                    .await;
+                imported += 1;
+            }
+        }
+    }
+    Ok(Json(serde_json::json!({ "success": true, "imported": imported })))
+}
+
+#[utoipa::path(post, path = "/api/admin/holidays", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 201, description = "공휴일 추가")))]
+pub async fn create_holiday(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let holiday_date = body.get("holidayDate").and_then(|v| v.as_str()).unwrap_or("2026-01-01");
+    let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("공휴일");
+    let year = body.get("year").and_then(|v| v.as_i64()).unwrap_or(2026) as i32;
+    let is_sub = body.get("isSubstitute").and_then(|v| v.as_bool()).unwrap_or(false);
+    sqlx::query("INSERT INTO `system_holiday` (`id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, 'ADMIN_MANUAL')")
+        .bind(&id).bind(holiday_date).bind(year).bind(name).bind(is_sub)
+        .execute(&state.db).await?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id, "holidayDate": holiday_date, "name": name, "year": year }))))
+}
+
+#[utoipa::path(patch, path = "/api/admin/holidays/{id}", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 수정")))]
+pub async fn update_holiday(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let name = body.get("name").and_then(|v| v.as_str());
+    let is_active = body.get("isActive").and_then(|v| v.as_bool());
+    sqlx::query("UPDATE `system_holiday` SET `name` = COALESCE(?, `name`), `is_active` = COALESCE(?, `is_active`) WHERE `id` = ?")
+        .bind(name).bind(is_active).bind(&id)
+        .execute(&state.db).await?;
+    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}

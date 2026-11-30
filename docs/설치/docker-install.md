@@ -219,7 +219,7 @@ services:
     image: lemail/imap:latest
     build:
       context: .
-      dockerfile: services/imap.v2/Dockerfile
+      dockerfile: services/imap/Dockerfile
     container_name: lemail-imap
     restart: always
     depends_on:

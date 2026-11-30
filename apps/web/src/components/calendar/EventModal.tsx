@@ -21,7 +21,7 @@ import {
     CreateCalendarAttendeeDto,
     ContactSearchResultDto,
 } from '@lemail/shared-types';
-import { contactsApi } from '../../lib/api';
+import { contactsApi, pushApi } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { DatePicker, TimePicker, SelectDropdown, ToggleSwitch } from '../common';
 import { formatDateInputValue, formatTimeInputValue } from './dateUtils';
@@ -67,6 +67,12 @@ const REMINDER_OPTIONS = [
     { value: '1440', label: '1일 전' },
 ];
 
+const REMINDER_CHANNEL_OPTIONS = [
+    { value: 'BOTH', label: '이메일 + 웹 푸시' },
+    { value: 'PUSH', label: '웹 푸시만' },
+    { value: 'EMAIL', label: '이메일만' },
+];
+
 export const EventModal: React.FC<EventModalProps> = ({
     isOpen,
     onClose,
@@ -95,6 +101,7 @@ export const EventModal: React.FC<EventModalProps> = ({
     const [rrule, setRrule] = useState('');
     const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
     const [reminderMinutes, setReminderMinutes] = useState('');
+    const [reminderChannel, setReminderChannel] = useState<'EMAIL' | 'PUSH' | 'BOTH'>('BOTH');
     const [location, setLocation] = useState('');
     const [description, setDescription] = useState('');
     const [attendees, setAttendees] = useState<CreateCalendarAttendeeDto[]>([]);
@@ -136,6 +143,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                     ? String(initialEvent.reminderMinutesBefore)
                     : '',
             );
+            setReminderChannel(initialEvent.reminderChannel || 'BOTH');
             setLocation(initialEvent.location || '');
             setDescription(initialEvent.description || '');
             setAttendees(
@@ -151,8 +159,10 @@ export const EventModal: React.FC<EventModalProps> = ({
                 !defaultDate ||
                 (base.getHours() === 0 && base.getMinutes() === 0 && !defaultIsAllDay)
             ) {
-                base.setHours(9, 0, 0, 0);
-                endBase.setHours(10, 0, 0, 0);
+                const now = new Date();
+                base.setHours(now.getHours() + 1, 0, 0, 0);
+                endBase.setTime(base.getTime());
+                endBase.setHours(base.getHours() + 1);
             } else {
                 endBase.setHours(base.getHours() + 1);
             }
@@ -166,6 +176,15 @@ export const EventModal: React.FC<EventModalProps> = ({
             setRrule('');
             setRecurrenceEndDate('');
             setReminderMinutes('10');
+            setReminderChannel('BOTH');
+            pushApi
+                .getSettingsAndSubscriptions()
+                .then((res) => {
+                    if (res?.calendarNotifyChannel) {
+                        setReminderChannel(res.calendarNotifyChannel);
+                    }
+                })
+                .catch(() => {});
             setLocation(initialDraft?.location || '');
             setDescription(initialDraft?.description || '');
             setAttendees(initialDraft?.attendees || []);
@@ -243,6 +262,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                             : null,
                     reminderMinutesBefore:
                         reminderMinutes !== '' ? Number(reminderMinutes) : null,
+                    reminderChannel: reminderMinutes !== '' ? reminderChannel : undefined,
                     sourceMailId: initialDraft?.sourceMailId || undefined,
                     attendees,
                 },
@@ -464,7 +484,7 @@ export const EventModal: React.FC<EventModalProps> = ({
                             <div>
                                 <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
                                     <Bell className="h-3.5 w-3.5 text-[#86868b]" />
-                                    <span>이메일 알림</span>
+                                    <span>일정 알림</span>
                                 </label>
                                 <SelectDropdown
                                     options={REMINDER_OPTIONS}
@@ -474,6 +494,20 @@ export const EventModal: React.FC<EventModalProps> = ({
                                     size="md"
                                     fullWidth
                                 />
+                                {reminderMinutes !== '' && (
+                                    <div className="mt-1.5">
+                                        <SelectDropdown
+                                            options={REMINDER_CHANNEL_OPTIONS}
+                                            value={reminderChannel}
+                                            onChange={(val) =>
+                                                setReminderChannel((val as 'EMAIL' | 'PUSH' | 'BOTH') || 'BOTH')
+                                            }
+                                            disabled={isReadOnly}
+                                            size="sm"
+                                            fullWidth
+                                        />
+                                    </div>
+                                )}
                             </div>
                         </div>
 
