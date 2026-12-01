@@ -40,7 +40,14 @@ function copyDirSync(src, dest, ignoreList = []) {
       continue;
     }
 
-    if (entry.isDirectory()) {
+    let stat;
+    try {
+      stat = fs.statSync(srcPath);
+    } catch {
+      continue;
+    }
+
+    if (stat.isDirectory()) {
       copyDirSync(srcPath, destPath, ignoreList);
     } else {
       fs.copyFileSync(srcPath, destPath);
