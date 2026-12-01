@@ -65,6 +65,7 @@ interface MailAiAssistantPanelProps {
   bodyHtml?: string;
   bodyText?: string;
   attachments?: AttachmentItem[];
+  folderType?: string;
   onReplyWithDraft?: (draftBody: string) => void;
 }
 
@@ -76,15 +77,17 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
   bodyHtml,
   bodyText,
   attachments = [],
+  folderType,
   onReplyWithDraft,
 }) => {
   const { loaded, canUseAi, canAnalyzeImage, autoSummarizeOnRead } = useAiAssistant();
   const pathname = usePathname();
-  const isInboxFolder =
-    pathname === '/mail/inbox' ||
-    pathname?.startsWith('/mail/inbox/') ||
-    (typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('folderType') === 'INBOX');
+  const isInboxFolder = folderType
+    ? folderType === 'INBOX'
+    : pathname === '/mail/inbox' ||
+      pathname?.startsWith('/mail/inbox/') ||
+      (typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('folderType') === 'INBOX');
   const effectiveAutoSummarize = autoSummarizeOnRead && Boolean(isInboxFolder);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -172,37 +175,55 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
 
     setSummaryResult(null);
 
-    if (!loaded || !canUseAi || !effectiveAutoSummarize) return;
-    if (!bodyHtml?.trim() && !bodyText?.trim()) return;
-    if (lastAutoSummarizedMailIdRef.current === mailId) return;
+    if (!loaded || !canUseAi) return;
 
     let cancelled = false;
-    lastAutoSummarizedMailIdRef.current = mailId;
-    setAutoSummarizing(true);
 
-    fetchApi<AiMailSummaryResultDto>('/ai/mail/summarize', {
-      method: 'POST',
-      body: JSON.stringify({
-        mailId,
-        subject,
-        sender: senderName ? `${senderName} <${senderEmail || ''}>` : senderEmail,
-        bodyHtml,
-        bodyText,
-      }),
-    })
-      .then((res) => {
+    const loadSummary = async () => {
+      try {
+        const cachedRes = await fetchApi<AiMailSummaryResultDto | null>(
+          `/ai/mail/summarize/${encodeURIComponent(mailId)}`,
+        );
+        if (cancelled) return;
+        if (cachedRes && cachedRes.summary) {
+          summaryClientCache.set(mailId, cachedRes);
+          setSummaryResult(cachedRes);
+          return;
+        }
+      } catch {
+        // 저장된 요약 조회 실패 시 무시하고 자동 요약 조건 확인
+      }
+
+      if (!effectiveAutoSummarize) return;
+      if (!bodyHtml?.trim() && !bodyText?.trim()) return;
+      if (lastAutoSummarizedMailIdRef.current === mailId) return;
+
+      lastAutoSummarizedMailIdRef.current = mailId;
+      setAutoSummarizing(true);
+      try {
+        const res = await fetchApi<AiMailSummaryResultDto>('/ai/mail/summarize', {
+          method: 'POST',
+          body: JSON.stringify({
+            mailId,
+            subject,
+            sender: senderName ? `${senderName} <${senderEmail || ''}>` : senderEmail,
+            bodyHtml,
+            bodyText,
+          }),
+        });
         if (cancelled) return;
         summaryClientCache.set(mailId, res);
         setSummaryResult(res);
-      })
-      .catch(() => {
+      } catch {
         // 자동 요약 실패 시 메일 읽기를 방해하지 않도록 조용히 무시
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) {
           setAutoSummarizing(false);
         }
-      });
+      }
+    };
+
+    void loadSummary();
 
     return () => {
       cancelled = true;

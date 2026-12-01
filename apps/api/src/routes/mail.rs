@@ -339,11 +339,12 @@ pub async fn get_mail(
 
     let row = if let Some(ref fid) = folder_filter {
         sqlx::query(
-            "SELECT um.`id` AS user_mail_id, um.`folder_id`, um.`is_read`, um.`is_starred`,
+            "SELECT um.`id` AS user_mail_id, um.`folder_id`, mf.`type` AS folder_type, um.`is_read`, um.`is_starred`,
                     mm.`id`, mm.`direction`, mm.`message_id`, mm.`sender`, mm.`subject`, mm.`raw_file_path`,
                     mm.`spf_result`, mm.`dkim_result`, mm.`dmarc_result`, mm.`status`, mm.`is_important`, mm.`is_secure`, mm.`created_at`
              FROM `user_mail` um
              INNER JOIN `mail_message` mm ON mm.`id` = um.`message_id`
+             LEFT JOIN `mail_folder` mf ON mf.`id` = um.`folder_id`
              WHERE um.`user_id` = ? AND um.`folder_id` = ? AND (mm.`id` = ? OR um.`id` = ?) LIMIT 1",
         )
         .bind(&user.id)
@@ -354,11 +355,12 @@ pub async fn get_mail(
         .await?
     } else {
         sqlx::query(
-            "SELECT um.`id` AS user_mail_id, um.`folder_id`, um.`is_read`, um.`is_starred`,
+            "SELECT um.`id` AS user_mail_id, um.`folder_id`, mf.`type` AS folder_type, um.`is_read`, um.`is_starred`,
                     mm.`id`, mm.`direction`, mm.`message_id`, mm.`sender`, mm.`subject`, mm.`raw_file_path`,
                     mm.`spf_result`, mm.`dkim_result`, mm.`dmarc_result`, mm.`status`, mm.`is_important`, mm.`is_secure`, mm.`created_at`
              FROM `user_mail` um
              INNER JOIN `mail_message` mm ON mm.`id` = um.`message_id`
+             LEFT JOIN `mail_folder` mf ON mf.`id` = um.`folder_id`
              WHERE um.`user_id` = ? AND (mm.`id` = ? OR um.`id` = ?) LIMIT 1",
         )
         .bind(&user.id)
@@ -473,6 +475,7 @@ pub async fn get_mail(
     Ok(Json(serde_json::json!({
         "id": msg_id,
         "folderId": row.try_get::<String, _>("folder_id").unwrap_or_default(),
+        "folderType": row.try_get::<Option<String>, _>("folder_type").ok().flatten(),
         "direction": row.try_get::<String, _>("direction").unwrap_or_else(|_| "INBOUND".to_string()),
         "messageId": row.try_get::<Option<String>, _>("message_id").ok().flatten(),
         "sender": bare_sender,
@@ -1006,7 +1009,7 @@ pub async fn send_mail(
                 let push_payload = serde_json::json!({
                     "title": format!("새 메일: {}", user.name),
                     "body": dto.subject,
-                    "url": format!("/mail/view/{msg_id}"),
+                    "url": format!("/mail/{msg_id}"),
                 });
                 tokio::spawn(async move {
                     let enabled: bool = sqlx::query_scalar::<_, bool>(

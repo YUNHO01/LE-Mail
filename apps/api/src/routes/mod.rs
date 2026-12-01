@@ -230,6 +230,7 @@ impl Modify for SecurityAddon {
         ai::get_ai_policy,
         ai::get_ai_settings,
         ai::update_ai_settings,
+        ai::get_mail_summary,
         ai::summarize_mail,
         ai::test_ai_settings,
         ai::draft_mail_ai,
@@ -626,6 +627,7 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/ai/settings/test", post(ai::test_ai_settings))
         .route("/ai/mail/summarize", post(ai::summarize_mail))
+        .route("/ai/mail/summarize/{mail_id}", get(ai::get_mail_summary))
         .route("/ai/mail/draft", post(ai::draft_mail_ai))
         .route("/ai/mail/analyze-image", post(ai::analyze_image_ai))
         .route("/ai/contacts/parse", post(ai::parse_contacts_ai))

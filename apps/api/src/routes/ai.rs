@@ -1,7 +1,7 @@
 use crate::error::AppError;
 use crate::middleware::auth::AuthUser;
 use crate::state::AppState;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::Json;
 use serde::Deserialize;
 use sqlx::Row;
@@ -366,6 +366,78 @@ pub async fn update_ai_settings(
     get_ai_settings(user, State(state)).await
 }
 
+fn clean_summary_md(s: &str) -> String {
+    s.lines()
+        .map(|l| {
+            let t = l.trim();
+            let t = t.strip_prefix("* ").or_else(|| t.strip_prefix("- ")).unwrap_or(t);
+            t.replace("**", "").replace('*', "")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+async fn find_cached_summary(
+    db: &sqlx::MySqlPool,
+    user_id: &str,
+    msg_id: &str,
+) -> Option<serde_json::Value> {
+    let cached = sqlx::query(
+        "SELECT `summary`, `action_items_json`, `key_dates_json` FROM `user_mail_ai_summaries` WHERE `user_id` = ? AND `message_id` = ? LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(msg_id)
+    .fetch_optional(db)
+    .await
+    .ok()??;
+
+    let summary = clean_summary_md(&cached.try_get::<String, _>("summary").unwrap_or_default());
+    let actions_str: Option<String> = cached.try_get("action_items_json").ok().flatten();
+    let dates_str: Option<String> = cached.try_get("key_dates_json").ok().flatten();
+    let action_items: serde_json::Value = actions_str
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!([]));
+    let key_dates: serde_json::Value = dates_str
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!([]));
+
+    Some(serde_json::json!({
+        "summary": summary,
+        "actionItems": action_items,
+        "keyDates": key_dates,
+        "cached": true,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/ai/mail/summarize/{mail_id}",
+    tag = "AI",
+    security(("bearerAuth" = [])),
+    params(("mail_id" = String, Path, description = "메일 ID")),
+    responses((status = 200, description = "저장된 AI 메일 요약 조회 (없으면 null)"))
+)]
+pub async fn get_mail_summary(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(mail_id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let resolved_mid = sqlx::query_scalar::<_, String>(
+        "SELECT `message_id` FROM `user_mail` WHERE `user_id` = ? AND (`message_id` = ? OR `id` = ?) LIMIT 1",
+    )
+    .bind(&user.id)
+    .bind(&mail_id)
+    .bind(&mail_id)
+    .fetch_optional(&state.db)
+    .await?
+    .unwrap_or(mail_id);
+
+    let cached = find_cached_summary(&state.db, &user.id, &resolved_mid).await;
+    Ok(Json(cached.unwrap_or(serde_json::Value::Null)))
+}
+
 #[utoipa::path(
     post,
     path = "/api/ai/mail/summarize",
@@ -414,44 +486,12 @@ pub async fn summarize_mail(
     let msg_id = dto.mail_id.clone().or(dto.message_id.clone());
     let force_refresh = dto.force_refresh.unwrap_or(false);
 
-    let clean_md = |s: &str| -> String {
-        s.lines()
-            .map(|l| {
-                let t = l.trim();
-                let t = t.strip_prefix("* ").or_else(|| t.strip_prefix("- ")).unwrap_or(t);
-                t.replace("**", "").replace('*', "")
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-            .trim()
-            .to_string()
-    };
+    let clean_md = clean_summary_md;
 
     if let Some(ref mid) = msg_id {
         if !force_refresh {
-            if let Ok(Some(cached)) = sqlx::query(
-                "SELECT `summary`, `action_items_json`, `key_dates_json`, `updated_at` FROM `user_mail_ai_summaries` WHERE `user_id` = ? AND `message_id` = ? LIMIT 1",
-            )
-            .bind(&user.id)
-            .bind(mid)
-            .fetch_optional(&state.db)
-            .await
-            {
-                let summary = clean_md(&cached.try_get::<String, _>("summary").unwrap_or_default());
-                let actions_str: Option<String> = cached.try_get("action_items_json").ok().flatten();
-                let dates_str: Option<String> = cached.try_get("key_dates_json").ok().flatten();
-                let action_items: serde_json::Value = actions_str
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or_else(|| serde_json::json!([]));
-                let key_dates: serde_json::Value = dates_str
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or_else(|| serde_json::json!([]));
-                return Ok(Json(serde_json::json!({
-                    "summary": summary,
-                    "actionItems": action_items,
-                    "keyDates": key_dates,
-                    "cached": true,
-                })));
+            if let Some(cached) = find_cached_summary(&state.db, &user.id, mid).await {
+                return Ok(Json(cached));
             }
         }
     }

@@ -405,7 +405,10 @@ async function runPackaging() {
     fs.copyFileSync(path.join(rootDir, 'swagger.json'), path.join(stagingDir, 'swagger.json'));
   }
   if (fs.existsSync(path.join(rootDir, 'ecosystem.config.js'))) {
-    fs.copyFileSync(path.join(rootDir, 'ecosystem.config.js'), path.join(stagingDir, 'ecosystem.config.js'));
+    const ecoContent = fs
+      .readFileSync(path.join(rootDir, 'ecosystem.config.js'), 'utf8')
+      .replace(/target\/release\//g, 'bin/');
+    fs.writeFileSync(path.join(stagingDir, 'ecosystem.config.js'), ecoContent, 'utf8');
   }
 
   // (8) docs 가이드 복사 (존재하는 경우)

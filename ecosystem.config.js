@@ -12,9 +12,9 @@
  *   - 부팅 시 자동실행: pm2 startup && pm2 save
  */
 
-const apiV2BinName =
+const apiBinName =
   process.platform === 'win32' ? 'lemail-api.exe' : 'lemail-api';
-const imapV2BinName =
+const imapBinName =
   process.platform === 'win32' ? 'lemail-imap.exe' : 'lemail-imap';
 
 module.exports = {
@@ -22,7 +22,7 @@ module.exports = {
     {
       name: 'lemail-api',
       cwd: './apps/api',
-      script: `target/release/${apiV2BinName}`,
+      script: `target/release/${apiBinName}`,
       interpreter: 'none',
       instances: 1,
       exec_mode: 'fork',
@@ -95,7 +95,7 @@ module.exports = {
     {
       name: 'lemail-imap',
       cwd: './services/imap',
-      script: `target/release/${imapV2BinName}`,
+      script: `target/release/${imapBinName}`,
       interpreter: 'none',
       instances: 1,
       exec_mode: 'fork',

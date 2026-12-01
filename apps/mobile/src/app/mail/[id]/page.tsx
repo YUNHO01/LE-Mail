@@ -486,6 +486,7 @@ export default function MailDetailPage() {
           bodyHtml={mail.body?.html || undefined}
           bodyText={mail.body?.text || undefined}
           attachments={mail.attachments as any}
+          folderType={mail.folderType || folders.find((f) => f.id === mail.folderId)?.type}
           onReplyWithDraft={(draftBody) => {
             if (typeof window !== 'undefined') {
               sessionStorage.setItem('ai_reply_draft', draftBody);

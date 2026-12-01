@@ -1,0 +1,6 @@
+target
+dist-linux
+mail-spool
+mail-archive
+node_modules
+.env

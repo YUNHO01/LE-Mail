@@ -71,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
         cfg.clone(),
         db_pool.clone(),
         redis_conn.clone(),
+        crypto.clone(),
         fallback_rx,
     );
 

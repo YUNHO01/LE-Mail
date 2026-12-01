@@ -1,4 +1,5 @@
 use crate::config::AppConfig;
+use crate::crypto::CryptoService;
 use crate::services::smtp_ingestion::{InboundMailJob, INBOUND_QUEUE_KEY};
 use mail_parser::MimeHeaders;
 use redis::aio::ConnectionManager;
@@ -14,6 +15,7 @@ pub const STATS_FAILED_KEY: &str = "lemail:stats:failed";
 async fn process_inbound_job(
     pool: &MySqlPool,
     redis_mgr: &Option<ConnectionManager>,
+    crypto: &Arc<CryptoService>,
     archive_dir: &PathBuf,
     spool_cleanup: bool,
     job: InboundMailJob,
@@ -58,6 +60,17 @@ async fn process_inbound_job(
         .as_ref()
         .and_then(|m| m.message_id())
         .map(|s| s.chars().take(255).collect::<String>());
+    let sender_display = parsed
+        .as_ref()
+        .and_then(|m| m.from())
+        .and_then(|addrs| addrs.first())
+        .and_then(|addr| {
+            addr.name()
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .or_else(|| addr.address().map(|a| a.to_string()))
+        })
+        .unwrap_or_else(|| job.sender.clone());
 
     // Check global/sender blacklist
     let is_blacklisted: i64 = sqlx::query_scalar(
@@ -168,6 +181,72 @@ async fn process_inbound_job(
                 .bind(&folder_id)
                 .execute(pool)
                 .await;
+
+            if target_folder_type == "INBOX" {
+                if let Some(mut conn) = redis_mgr.clone() {
+                    let evt = serde_json::json!({
+                        "type": "NEW_MAIL",
+                        "mailId": job.message_id,
+                        "subject": subject,
+                        "sender": job.sender,
+                    });
+                    let _: Result<(), _> = redis::cmd("PUBLISH")
+                        .arg(format!("mailbox:events:{user_id}"))
+                        .arg(evt.to_string())
+                        .query_async(&mut conn)
+                        .await;
+                }
+
+                let push_db = pool.clone();
+                let push_crypto = crypto.clone();
+                let push_uid = user_id.clone();
+                let sender_for_push = sender_display.clone();
+                let subject_for_push = subject.clone();
+                let msg_id_for_push = job.message_id.clone();
+                let folder_id_for_push = folder_id.clone();
+                tokio::spawn(async move {
+                    let prefs = sqlx::query(
+                        "SELECT `push_enabled`, `push_preview_enabled` FROM `user` WHERE `id` = ? LIMIT 1",
+                    )
+                    .bind(&push_uid)
+                    .fetch_optional(&push_db)
+                    .await
+                    .ok()
+                    .flatten();
+                    let enabled: bool = prefs
+                        .as_ref()
+                        .map(|r| r.try_get("push_enabled").unwrap_or(true))
+                        .unwrap_or(true);
+                    if !enabled {
+                        return;
+                    }
+                    let preview_enabled: bool = prefs
+                        .as_ref()
+                        .map(|r| r.try_get("push_preview_enabled").unwrap_or(true))
+                        .unwrap_or(true);
+                    let (push_title, push_body) = if preview_enabled {
+                        (format!("새 메일: {}", sender_for_push), subject_for_push)
+                    } else {
+                        ("새 메일 도착".to_string(), "새로운 메일이 도착했습니다.".to_string())
+                    };
+                    let push_payload = serde_json::json!({
+                        "type": "NEW_MAIL",
+                        "title": push_title,
+                        "body": push_body,
+                        "messageId": msg_id_for_push,
+                        "folderId": folder_id_for_push,
+                        "url": format!("/mail/{}", msg_id_for_push),
+                        "tag": format!("mail-{}", msg_id_for_push),
+                    });
+                    let _ = crate::services::webpush::send_web_push_to_user(
+                        &push_db,
+                        &push_crypto,
+                        &push_uid,
+                        &push_payload,
+                    )
+                    .await;
+                });
+            }
         }
     }
 
@@ -183,6 +262,7 @@ pub fn start_worker_pool(
     cfg: AppConfig,
     pool: MySqlPool,
     redis_mgr: Option<ConnectionManager>,
+    crypto: Arc<CryptoService>,
     fallback_rx: mpsc::Receiver<InboundMailJob>,
 ) {
     let concurrency = cfg.worker_concurrency.max(1);
@@ -195,6 +275,7 @@ pub fn start_worker_pool(
     for worker_idx in 0..concurrency {
         let pool_c = pool.clone();
         let redis_c = redis_mgr.clone();
+        let crypto_c = crypto.clone();
         let rx_c = shared_rx.clone();
         let archive_c = archive_dir.clone();
 
@@ -208,8 +289,15 @@ pub fn start_worker_pool(
                         .await;
                     if let Ok(Some(payload)) = res {
                         if let Ok(job) = serde_json::from_str::<InboundMailJob>(&payload) {
-                            process_inbound_job(&pool_c, &redis_c, &archive_c, spool_cleanup, job)
-                                .await;
+                            process_inbound_job(
+                                &pool_c,
+                                &redis_c,
+                                &crypto_c,
+                                &archive_c,
+                                spool_cleanup,
+                                job,
+                            )
+                            .await;
                         }
                         continue;
                     }
@@ -224,7 +312,15 @@ pub fn start_worker_pool(
                         .flatten()
                 };
                 if let Some(job) = maybe_job {
-                    process_inbound_job(&pool_c, &redis_c, &archive_c, spool_cleanup, job).await;
+                    process_inbound_job(
+                        &pool_c,
+                        &redis_c,
+                        &crypto_c,
+                        &archive_c,
+                        spool_cleanup,
+                        job,
+                    )
+                    .await;
                 }
             }
         });

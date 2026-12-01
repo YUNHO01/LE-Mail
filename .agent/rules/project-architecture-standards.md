@@ -16,7 +16,7 @@ trigger: always_on
 - 사용자 메일 및 협업 라우트(`/mail/inbox`, `sent`, `drafts`, `spam`, `trash`, `folder`, `compose`, `view/[id]`, `contacts`, `calendar`, `settings`)는 `apps/web`과 `apps/mobile` 양쪽에 모두 구현되어 있습니다.
 - 사용자용 메일·주소록·캘린더·개인설정 기능을 추가하거나 API 연동을 변경할 때는 **특별한 사유가 없는 한 `apps/web`과 `apps/mobile` 양쪽 모두에 동일하게 반영**합니다.
 - 관리자 콘솔(`apps/console`, 포트 9100: `/dashboard`, `/domains`, `/holidays`, `/license`, `/logs`, `/mailboxes`, `/org`, `/quarantine`, `/settings`, `/spam-rules`, `/users`)은 `apps/web`과 분리된 독립 웹 서비스로 유지하며, `SYSTEM_ADMIN` 권한 계정만 `POST /api/auth/admin/login`을 통해 로그인할 수 있습니다.
-- `apps/web`과 `apps/mobile`은 `Next.js 15` / `React 19` 및 PWA(`manifest.ts`, `offline`) 구성을 유지하며, `apps/console`은 `Next.js 15` / `React 19` 기반의 관리자 전용 웹 서비스로 유지합니다.
+- `apps/web`과 `apps/mobile`은 `Next.js 16` / `React 19` 및 PWA(`manifest.ts`, `offline`) 구성을 유지하며, `apps/console`은 `Next.js 16` / `React 19` 기반의 관리자 전용 웹 서비스로 유지합니다.
 
 ## 3. 부트스트랩 환경 변수(`.env`)와 동적 DB 시스템 설정 분리
 - 루트 `.env` 및 `.env.example`에는 초기 기동 및 인프라 연결에 필수적인 부트스트랩 설정(MySQL, Redis, ClamAV, IMAP 포트/TLS, 초기 관리자, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, 공유 디스크 경로, `LICENSE_FILE_PATH`)만 둡니다.

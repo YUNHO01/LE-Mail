@@ -779,6 +779,7 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
               bodyHtml={mail.body?.html || undefined}
               bodyText={mail.body?.text || undefined}
               attachments={mail.attachments as any}
+              folderType={mail.folderType || flattenedFolders.find((f) => f.id === mail.folderId)?.type}
               onReplyWithDraft={(draftBody) => {
                 if (typeof window !== 'undefined') {
                   sessionStorage.setItem('ai_reply_draft', draftBody);

@@ -709,6 +709,7 @@ function MailMultiViewContent() {
                         bodyHtml={mail.body?.html || undefined}
                         bodyText={mail.body?.text || undefined}
                         attachments={mail.attachments as any}
+                        folderType={mail.folderType}
                         onReplyWithDraft={(draftBody) => {
                           if (typeof window !== 'undefined') {
                             sessionStorage.setItem('ai_reply_draft', draftBody);

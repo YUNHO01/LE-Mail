@@ -352,6 +352,7 @@ export interface MailMessageDto {
   failureReason?: string | null;
   createdAt: string;
   folderId?: string;
+  folderType?: FolderType;
   uid?: number;
   isRead?: boolean;
   isSeen?: boolean;
