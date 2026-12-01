@@ -1,5 +1,5 @@
 use crate::error::AppError;
-use crate::middleware::auth::{AdminUser, AuthUser};
+use crate::middleware::auth::{is_tenant_admin_role, AdminUser, AuthUser};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -49,12 +49,14 @@ pub async fn list_spam_rules(
     user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<SpamRuleDto>>, AppError> {
-    let rows = if user.role == "SYSTEM_ADMIN" {
-        sqlx::query("SELECT * FROM `spam_rules` ORDER BY `created_at` DESC")
+    let rows = if is_tenant_admin_role(&user.role) {
+        sqlx::query("SELECT * FROM `spam_rules` WHERE `tenant_id` = ? ORDER BY `created_at` DESC")
+            .bind(&user.tenant_id)
             .fetch_all(&state.db)
             .await?
     } else {
-        sqlx::query("SELECT * FROM `spam_rules` WHERE `user_id` = ? OR `user_id` IS NULL ORDER BY `created_at` DESC")
+        sqlx::query("SELECT * FROM `spam_rules` WHERE `tenant_id` = ? AND (`user_id` = ? OR `user_id` IS NULL) ORDER BY `created_at` DESC")
+            .bind(&user.tenant_id)
             .bind(&user.id)
             .fetch_all(&state.db)
             .await?
@@ -91,7 +93,7 @@ pub async fn create_spam_rule(
     if pattern.is_empty() {
         return Err(AppError::BadRequest("패턴을 입력해 주세요.".to_string()));
     }
-    let uid = if user.role == "SYSTEM_ADMIN" {
+    let uid = if is_tenant_admin_role(&user.role) {
         None
     } else {
         Some(user.id)
@@ -99,8 +101,9 @@ pub async fn create_spam_rule(
 
     let dup: i64 = if let Some(ref u) = uid {
         sqlx::query_scalar(
-            "SELECT COUNT(*) FROM `spam_rules` WHERE `user_id` = ? AND `type` = ? AND LOWER(`pattern`) = ?",
+            "SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` = ? AND `type` = ? AND LOWER(`pattern`) = ?",
         )
+        .bind(&user.tenant_id)
         .bind(u)
         .bind(&dto.rule_type)
         .bind(&pattern)
@@ -109,8 +112,9 @@ pub async fn create_spam_rule(
         .unwrap_or(0)
     } else {
         sqlx::query_scalar(
-            "SELECT COUNT(*) FROM `spam_rules` WHERE `user_id` IS NULL AND `type` = ? AND LOWER(`pattern`) = ?",
+            "SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` IS NULL AND `type` = ? AND LOWER(`pattern`) = ?",
         )
+        .bind(&user.tenant_id)
         .bind(&dto.rule_type)
         .bind(&pattern)
         .fetch_one(&state.db)
@@ -123,9 +127,10 @@ pub async fn create_spam_rule(
 
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO `spam_rules` (`id`, `user_id`, `type`, `target_type`, `pattern`, `reason`) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `spam_rules` (`id`, `tenant_id`, `user_id`, `type`, `target_type`, `pattern`, `reason`) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(&user.tenant_id)
     .bind(&uid)
     .bind(&dto.rule_type)
     .bind(&dto.target_type)
@@ -159,14 +164,16 @@ pub async fn delete_spam_rule(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let res = if user.role == "SYSTEM_ADMIN" {
-        sqlx::query("DELETE FROM `spam_rules` WHERE `id` = ?")
+    let res = if is_tenant_admin_role(&user.role) {
+        sqlx::query("DELETE FROM `spam_rules` WHERE `id` = ? AND `tenant_id` = ?")
             .bind(&id)
+            .bind(&user.tenant_id)
             .execute(&state.db)
             .await?
     } else {
-        sqlx::query("DELETE FROM `spam_rules` WHERE `id` = ? AND `user_id` = ?")
+        sqlx::query("DELETE FROM `spam_rules` WHERE `id` = ? AND `tenant_id` = ? AND `user_id` = ?")
             .bind(&id)
+            .bind(&user.tenant_id)
             .bind(&user.id)
             .execute(&state.db)
             .await?
@@ -185,7 +192,7 @@ pub async fn delete_spam_rule(
     responses((status = 200, description = "격리함 메일 목록"))
 )]
 pub async fn list_quarantine(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Query(query): Query<QuarantineQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
@@ -200,8 +207,9 @@ pub async fn list_quarantine(
         .map(|s| format!("%{s}%"));
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `mail_message` WHERE `status` = 'QUARANTINED' AND (? IS NULL OR `sender` LIKE ? OR `subject` LIKE ?)",
+        "SELECT COUNT(*) FROM `mail_message` WHERE `tenant_id` = ? AND `status` = 'QUARANTINED' AND (? IS NULL OR `sender` LIKE ? OR `subject` LIKE ?)",
     )
+    .bind(&admin.tenant_id)
     .bind(search.as_deref())
     .bind(search.as_deref())
     .bind(search.as_deref())
@@ -211,9 +219,10 @@ pub async fn list_quarantine(
     let rows = sqlx::query(
         "SELECT `id`, `sender`, `subject`, `spam_score`, `spam_reasons`, `spf_result`, `dkim_result`, `dmarc_result`, `status`, `created_at`
          FROM `mail_message`
-         WHERE `status` = 'QUARANTINED' AND (? IS NULL OR `sender` LIKE ? OR `subject` LIKE ?)
+         WHERE `tenant_id` = ? AND `status` = 'QUARANTINED' AND (? IS NULL OR `sender` LIKE ? OR `subject` LIKE ?)
          ORDER BY `created_at` DESC LIMIT ? OFFSET ?",
     )
+    .bind(&admin.tenant_id)
     .bind(search.as_deref())
     .bind(search.as_deref())
     .bind(search.as_deref())
@@ -273,22 +282,24 @@ pub async fn list_quarantine(
     responses((status = 200, description = "격리 메일 영구 삭제"))
 )]
 pub async fn drop_quarantine(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let raw_path: Option<String> = sqlx::query_scalar(
-        "SELECT `raw_file_path` FROM `mail_message` WHERE `id` = ? AND `status` = 'QUARANTINED' LIMIT 1",
+        "SELECT `raw_file_path` FROM `mail_message` WHERE `id` = ? AND `tenant_id` = ? AND `status` = 'QUARANTINED' LIMIT 1",
     )
     .bind(&id)
+    .bind(&admin.tenant_id)
     .fetch_optional(&state.db)
     .await?;
     let Some(rp) = raw_path else {
         return Err(AppError::NotFound("격리 메일을 찾을 수 없습니다.".to_string()));
     };
 
-    let res = sqlx::query("DELETE FROM `mail_message` WHERE `id` = ? AND `status` = 'QUARANTINED'")
+    let res = sqlx::query("DELETE FROM `mail_message` WHERE `id` = ? AND `tenant_id` = ? AND `status` = 'QUARANTINED'")
         .bind(&id)
+        .bind(&admin.tenant_id)
         .execute(&state.db)
         .await?;
     if res.rows_affected() > 0 {
@@ -306,7 +317,7 @@ pub async fn drop_quarantine(
     responses((status = 200, description = "스팸 방어 및 보안 통계"))
 )]
 pub async fn get_spam_analytics(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
@@ -318,24 +329,27 @@ pub async fn get_spam_analytics(
     };
 
     let total_inbound: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `mail_message` WHERE `direction` = 'INBOUND' AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
+        "SELECT COUNT(*) FROM `mail_message` WHERE `tenant_id` = ? AND `direction` = 'INBOUND' AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
     )
+    .bind(&user.tenant_id)
     .bind(days)
     .fetch_one(&state.db)
     .await
     .unwrap_or(0);
 
     let quarantined_mails: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `mail_message` WHERE `direction` = 'INBOUND' AND `status` = 'QUARANTINED' AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
+        "SELECT COUNT(*) FROM `mail_message` WHERE `tenant_id` = ? AND `direction` = 'INBOUND' AND `status` = 'QUARANTINED' AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
     )
+    .bind(&user.tenant_id)
     .bind(days)
     .fetch_one(&state.db)
     .await
     .unwrap_or(0);
 
     let spam_mails: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `mail_message` WHERE `direction` = 'INBOUND' AND (`status` = 'QUARANTINED' OR `spam_score` >= 5.0) AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
+        "SELECT COUNT(*) FROM `mail_message` WHERE `tenant_id` = ? AND `direction` = 'INBOUND' AND (`status` = 'QUARANTINED' OR `spam_score` >= 5.0) AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)",
     )
+    .bind(&user.tenant_id)
     .bind(days)
     .fetch_one(&state.db)
     .await
@@ -349,12 +363,14 @@ pub async fn get_spam_analytics(
     };
 
     let whitelist_cnt: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `type` = 'WHITELIST'")
+        sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `type` = 'WHITELIST'")
+            .bind(&user.tenant_id)
             .fetch_one(&state.db)
             .await
             .unwrap_or(0);
     let blacklist_cnt: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `type` = 'BLACKLIST'")
+        sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `type` = 'BLACKLIST'")
+            .bind(&user.tenant_id)
             .fetch_one(&state.db)
             .await
             .unwrap_or(0);
@@ -365,9 +381,10 @@ pub async fn get_spam_analytics(
                 SUM(CASE WHEN `status` = 'QUARANTINED' THEN 1 ELSE 0 END) AS quarantined,
                 SUM(CASE WHEN `status` = 'QUARANTINED' OR `spam_score` >= 5.0 THEN 1 ELSE 0 END) AS spam
          FROM `mail_message`
-         WHERE `direction` = 'INBOUND' AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+         WHERE `tenant_id` = ? AND `direction` = 'INBOUND' AND `created_at` >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
          GROUP BY d ORDER BY d ASC",
     )
+    .bind(&user.tenant_id)
     .bind(days)
     .fetch_all(&state.db)
     .await
@@ -483,17 +500,19 @@ pub async fn get_spam_config(
     responses((status = 200, description = "격리함 통계"))
 )]
 pub async fn get_quarantine_stats(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let total_quarantined: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM `mail_message` WHERE `status` = 'QUARANTINED'")
+        sqlx::query_scalar("SELECT COUNT(*) FROM `mail_message` WHERE `tenant_id` = ? AND `status` = 'QUARANTINED'")
+            .bind(&admin.tenant_id)
             .fetch_one(&state.db)
             .await
             .unwrap_or(0);
     let high_risk_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `mail_message` WHERE `status` = 'QUARANTINED' AND `spam_score` >= 12.0",
+        "SELECT COUNT(*) FROM `mail_message` WHERE `tenant_id` = ? AND `status` = 'QUARANTINED' AND `spam_score` >= 12.0",
     )
+    .bind(&admin.tenant_id)
     .fetch_one(&state.db)
     .await
     .unwrap_or(0);
@@ -654,20 +673,22 @@ pub async fn spam_unreport_message(
 
 #[utoipa::path(post, path = "/api/admin/quarantine/purge-expired", tag = "Quarantine", security(("bearerAuth" = [])), responses((status = 200, description = "만료 격리 메일 정리")))]
 pub async fn purge_expired_quarantine(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     raw_body: String,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let body = serde_json::from_str::<serde_json::Value>(&raw_body).ok();
     let days = body.as_ref().and_then(|b| b.get("retentionDays")).and_then(|v| v.as_i64()).unwrap_or(30);
     let paths: Vec<String> = sqlx::query_scalar(
-        "SELECT `raw_file_path` FROM `mail_message` WHERE `status` = 'QUARANTINED' AND `created_at` < DATE_SUB(NOW(), INTERVAL ? DAY)",
+        "SELECT `raw_file_path` FROM `mail_message` WHERE `tenant_id` = ? AND `status` = 'QUARANTINED' AND `created_at` < DATE_SUB(NOW(), INTERVAL ? DAY)",
     )
+    .bind(&admin.tenant_id)
     .bind(days)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
-    let res = sqlx::query("DELETE FROM `mail_message` WHERE `status` = 'QUARANTINED' AND `created_at` < DATE_SUB(NOW(), INTERVAL ? DAY)")
+    let res = sqlx::query("DELETE FROM `mail_message` WHERE `tenant_id` = ? AND `status` = 'QUARANTINED' AND `created_at` < DATE_SUB(NOW(), INTERVAL ? DAY)")
+        .bind(&admin.tenant_id)
         .bind(days)
         .execute(&state.db)
         .await?;
@@ -680,12 +701,13 @@ pub async fn purge_expired_quarantine(
 
 #[utoipa::path(get, path = "/api/admin/quarantine/{id}", tag = "Quarantine", security(("bearerAuth" = [])), responses((status = 200, description = "격리 메일 상세")))]
 pub async fn get_quarantine_detail(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let row = sqlx::query("SELECT `id`, `sender`, `subject`, `spam_score`, `spam_reasons`, `created_at` FROM `mail_message` WHERE `id` = ? AND `status` = 'QUARANTINED' LIMIT 1")
+    let row = sqlx::query("SELECT `id`, `sender`, `subject`, `spam_score`, `spam_reasons`, `created_at` FROM `mail_message` WHERE `id` = ? AND `tenant_id` = ? AND `status` = 'QUARANTINED' LIMIT 1")
         .bind(&id)
+        .bind(&admin.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("격리 메일을 찾을 수 없습니다.".to_string()))?;
@@ -701,7 +723,7 @@ pub async fn get_quarantine_detail(
 
 #[utoipa::path(post, path = "/api/admin/quarantine/{id}/release", tag = "Quarantine", security(("bearerAuth" = [])), responses((status = 200, description = "격리 메일 해제")))]
 pub async fn release_quarantine(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     raw_body: String,
@@ -719,9 +741,10 @@ pub async fn release_quarantine(
         .unwrap_or(false);
 
     let msg_row = sqlx::query(
-        "SELECT `sender`, `subject` FROM `mail_message` WHERE `id` = ? AND `status` = 'QUARANTINED' LIMIT 1",
+        "SELECT `sender`, `subject` FROM `mail_message` WHERE `id` = ? AND `tenant_id` = ? AND `status` = 'QUARANTINED' LIMIT 1",
     )
     .bind(&id)
+    .bind(&admin.tenant_id)
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::NotFound("격리 메일을 찾을 수 없습니다.".to_string()))?;
@@ -740,8 +763,9 @@ pub async fn release_quarantine(
     for addr in rcpt_addrs {
         let lower = addr.trim().to_lowercase();
         if let Ok(Some(uid)) = sqlx::query_scalar::<_, String>(
-            "SELECT `id` FROM `user` WHERE LOWER(`email`) = ? AND `is_active` = TRUE LIMIT 1",
+            "SELECT `id` FROM `user` WHERE `tenant_id` = ? AND LOWER(`email`) = ? AND `is_active` = TRUE LIMIT 1",
         )
+        .bind(&admin.tenant_id)
         .bind(&lower)
         .fetch_optional(&state.db)
         .await
@@ -770,9 +794,10 @@ pub async fn release_quarantine(
                 .unwrap_or(0);
                 if um_exists == 0 {
                     let _ = sqlx::query(
-                        "INSERT INTO `user_mail` (`id`, `user_id`, `folder_id`, `message_id`, `uid`) VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO `user_mail` (`id`, `tenant_id`, `user_id`, `folder_id`, `message_id`, `uid`) VALUES (?, ?, ?, ?, ?, ?)",
                     )
                     .bind(uuid::Uuid::new_v4().to_string())
+                    .bind(&admin.tenant_id)
                     .bind(&uid)
                     .bind(&fid)
                     .bind(&id)
@@ -805,25 +830,28 @@ pub async fn release_quarantine(
     if add_to_whitelist && !sender.trim().is_empty() {
         let pat = sender.trim().to_lowercase();
         let dup: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM `spam_rules` WHERE `user_id` IS NULL AND `type` = 'WHITELIST' AND LOWER(`pattern`) = ?",
+            "SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` IS NULL AND `type` = 'WHITELIST' AND LOWER(`pattern`) = ?",
         )
+        .bind(&admin.tenant_id)
         .bind(&pat)
         .fetch_one(&state.db)
         .await
         .unwrap_or(0);
         if dup == 0 {
             let _ = sqlx::query(
-                "INSERT INTO `spam_rules` (`id`, `user_id`, `type`, `target_type`, `pattern`, `reason`) VALUES (?, NULL, 'WHITELIST', 'EMAIL', ?, '격리 해제 시 화이트리스트 추가')",
+                "INSERT INTO `spam_rules` (`id`, `tenant_id`, `user_id`, `type`, `target_type`, `pattern`, `reason`) VALUES (?, ?, NULL, 'WHITELIST', 'EMAIL', ?, '격리 해제 시 화이트리스트 추가')",
             )
             .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&admin.tenant_id)
             .bind(&pat)
             .execute(&state.db)
             .await;
         }
     }
 
-    sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED' WHERE `id` = ? AND `status` = 'QUARANTINED'")
+    sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED' WHERE `id` = ? AND `tenant_id` = ? AND `status` = 'QUARANTINED'")
         .bind(&id)
+        .bind(&admin.tenant_id)
         .execute(&state.db)
         .await?;
     Ok(Json(serde_json::json!({ "success": true, "id": id })))

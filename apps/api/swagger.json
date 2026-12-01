@@ -29,6 +29,57 @@
         }
       }
     },
+    "/api/admin/ai-settings": {
+      "get": {
+        "tags": [
+          "Admin AI Settings"
+        ],
+        "operationId": "get_ai_admin_settings",
+        "responses": {
+          "200": {
+            "description": "테넌트 AI 지원 및 MCP 정책 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepSettingsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Admin AI Settings"
+        ],
+        "operationId": "save_ai_admin_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStepSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 AI 지원 및 MCP 정책 저장"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/holidays": {
       "get": {
         "tags": [
@@ -237,7 +288,7 @@
         },
         "responses": {
           "201": {
-            "description": "라이선스 등록 성공",
+            "description": "라이선스 등록 성공 (플랫폼 운영자 전용)",
             "content": {
               "application/json": {
                 "schema": {
@@ -287,7 +338,7 @@
         "operationId": "get_system_overview",
         "responses": {
           "200": {
-            "description": "시스템 리소스 및 메일 통계 통합 개요"
+            "description": "테넌트별 메일 및 사서함 모니터링 통계"
           }
         },
         "security": [
@@ -305,7 +356,7 @@
         "operationId": "get_queue_stats",
         "responses": {
           "200": {
-            "description": "메일 큐 작업 현황"
+            "description": "메일 큐 작업 현황 (PLATFORM_ADMIN 전용)"
           }
         },
         "security": [
@@ -442,201 +493,6 @@
         "responses": {
           "200": {
             "description": "격리 메일 해제"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/admin/settings/modules-status": {
-      "get": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "get_modules_status",
-        "responses": {
-          "200": {
-            "description": "시스템 핵심 모듈 가동 상태"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/admin/settings/restart-module": {
-      "post": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "restart_module",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "서브 모듈 재시작"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/admin/settings/reveal-secret": {
-      "post": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "reveal_secret",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "암호화 설정 원문 조회"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/admin/settings/step/{step}": {
-      "get": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "get_step_settings",
-        "parameters": [
-          {
-            "name": "step",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "단계별 시스템 설정 조회",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StepSettingsResponseDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      },
-      "put": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "save_step_settings",
-        "parameters": [
-          {
-            "name": "step",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateStepSettingsDto"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "단계별 시스템 설정 저장"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/admin/settings/test-redis": {
-      "post": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "test_redis",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Redis 연결 테스트"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/admin/settings/test-relay": {
-      "post": {
-        "tags": [
-          "Admin Settings"
-        ],
-        "operationId": "test_relay",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "SMTP 릴레이 연결 테스트"
           }
         },
         "security": [
@@ -1103,6 +959,36 @@
         }
       }
     },
+    "/api/auth/platform/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "platform_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "플랫폼 운영자 로그인 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/profile": {
       "get": {
         "tags": [
@@ -1119,6 +1005,36 @@
             "bearerAuth": []
           }
         ]
+      }
+    },
+    "/api/auth/saas/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "saas_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaasRegisterDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "SaaS 셀프 회원가입 (테넌트 및 무료 서브도메인 자동 생성)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponseDto"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/auth/webauthn/credentials": {
@@ -1236,6 +1152,47 @@
         "responses": {
           "200": {
             "description": "Passkey 등록 검증"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/billing/plans": {
+      "get": {
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "list_public_plans",
+        "responses": {
+          "200": {
+            "description": "공개 요금제 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformPlanDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/billing/subscription": {
+      "get": {
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_my_subscription",
+        "responses": {
+          "200": {
+            "description": "현재 테넌트 구독 및 사용량 조회"
           }
         },
         "security": [
@@ -3668,6 +3625,603 @@
         ]
       }
     },
+    "/api/platform/license/register": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "post_platform_register_license",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterLicenseDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "플랫폼 전역 라이선스 등록 성공 (PLATFORM_ADMIN 전용)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemLicenseInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/license/status": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_license_status",
+        "responses": {
+          "200": {
+            "description": "플랫폼 전역 라이선스 상태 조회 (PLATFORM_ADMIN 전용)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemLicenseInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/monitoring/errors": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "list_platform_monitoring_errors",
+        "responses": {
+          "200": {
+            "description": "최근 15일간 API 오류 로그 목록 조회"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/monitoring/errors/{id}": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_monitoring_error_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "API 오류 단건 상세 조회"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/monitoring/infra": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_infra_overview",
+        "responses": {
+          "200": {
+            "description": "플랫폼 공용 인프라 실시간 모니터링 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/monitoring/traffic": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_monitoring_traffic",
+        "responses": {
+          "200": {
+            "description": "API 트래픽 및 시스템 리소스 시계열 메트릭 (Redis 기반, 최대 3일)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/monitoring/usage": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_monitoring_usage",
+        "responses": {
+          "200": {
+            "description": "엔드포인트별 API 호출 사용량 및 오류율 Top N (Redis 기반, 최대 3일)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/overview": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_overview",
+        "responses": {
+          "200": {
+            "description": "플랫폼 전체 통계 요약"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/plans": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "list_platform_plans",
+        "responses": {
+          "200": {
+            "description": "플랫폼 요금제 마스터 목록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlatformPlanDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/plans/{id}": {
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "update_platform_plan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "요금제 설정 수정"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/settings/modules-status": {
+      "get": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "get_modules_status",
+        "responses": {
+          "200": {
+            "description": "시스템 핵심 모듈 가동 상태 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/settings/restart-module": {
+      "post": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "restart_module",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "서브 모듈 재시작 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/settings/reveal-secret": {
+      "post": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "reveal_secret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "암호화 설정 원문 조회 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/settings/step/{step}": {
+      "get": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "get_step_settings",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "플랫폼 단계별 시스템 설정 조회 (Step 1~5, PLATFORM_ADMIN 전용)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepSettingsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "save_step_settings",
+        "parameters": [
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStepSettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "플랫폼 단계별 시스템 설정 저장 (Step 1~5, PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/settings/test-redis": {
+      "post": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "test_redis",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Redis 연결 테스트 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/settings/test-relay": {
+      "post": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "test_relay",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "SMTP 릴레이 연결 테스트 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/tenants": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "list_tenants",
+        "responses": {
+          "200": {
+            "description": "전체 테넌트 목록 조회"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "create_tenant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlatformTenantDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "플랫폼 운영자에 의한 테넌트 생성"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/tenants/{id}": {
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "update_tenant",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformTenantDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 정보 및 구독 수정"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/tenants/{id}/status": {
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "update_tenant_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantStatusDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 상태 변경"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/tenants/{id}/subscription": {
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "update_tenant_subscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantSubscriptionDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 구독/플랜 변경"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/push/settings": {
       "patch": {
         "tags": [
@@ -5013,6 +5567,48 @@
           }
         }
       },
+      "CreatePlatformTenantDto": {
+        "type": "object",
+        "required": [
+          "slug",
+          "name",
+          "adminEmail",
+          "adminPassword"
+        ],
+        "properties": {
+          "adminEmail": {
+            "type": "string"
+          },
+          "adminName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "adminPassword": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "planCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seatCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
       "CreateSpamRuleDto": {
         "type": "object",
         "required": [
@@ -5636,6 +6232,116 @@
           }
         }
       },
+      "PlatformPlanDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "mcpMonthlyLimit",
+          "features",
+          "isPublic"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "features": {},
+          "id": {
+            "type": "string"
+          },
+          "isPublic": {
+            "type": "boolean"
+          },
+          "maxUsers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "mcpMonthlyLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storageLimitPerUserBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageLimitTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "PlatformTenantDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "status",
+          "deploymentMode",
+          "planCode",
+          "planName",
+          "seatCount",
+          "activeUsers",
+          "storageUsedBytes",
+          "mcpCallCount",
+          "createdAt"
+        ],
+        "properties": {
+          "activeUsers": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deploymentMode": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcpCallCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "planCode": {
+            "type": "string"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "seatCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "storageUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PublicBrandResponse": {
         "type": "object",
         "required": [
@@ -5723,6 +6429,35 @@
         ],
         "properties": {
           "licenseContent": {
+            "type": "string"
+          }
+        }
+      },
+      "SaasRegisterDto": {
+        "type": "object",
+        "required": [
+          "companyName",
+          "slug",
+          "adminLocalPart",
+          "password"
+        ],
+        "properties": {
+          "adminLocalPart": {
+            "type": "string"
+          },
+          "adminName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "slug": {
             "type": "string"
           }
         }
@@ -6117,6 +6852,62 @@
           }
         }
       },
+      "TenantEntitlement": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "planCode",
+          "planName",
+          "mcpMonthlyLimit",
+          "features",
+          "isExpired",
+          "isSuspended"
+        ],
+        "properties": {
+          "features": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "isExpired": {
+            "type": "boolean"
+          },
+          "isSuspended": {
+            "type": "boolean"
+          },
+          "maxUsers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "mcpMonthlyLimit": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "planCode": {
+            "type": "string"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "storageLimitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "tenantId": {
+            "type": "string"
+          }
+        }
+      },
       "UpdateContactDto": {
         "type": "object",
         "properties": {
@@ -6336,6 +7127,73 @@
           }
         }
       },
+      "UpdatePlanDto": {
+        "type": "object",
+        "properties": {
+          "isPublic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "maxUsers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "mcpMonthlyLimit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdatePlatformTenantDto": {
+        "type": "object",
+        "properties": {
+          "adminPassword": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "planCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seatCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "UpdateStepSettingsDto": {
         "type": "object",
         "required": [
@@ -6348,6 +7206,41 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "UpdateTenantStatusDto": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateTenantSubscriptionDto": {
+        "type": "object",
+        "required": [
+          "planCode"
+        ],
+        "properties": {
+          "planCode": {
+            "type": "string"
+          },
+          "seatCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -6504,6 +7397,7 @@
         "type": "object",
         "required": [
           "id",
+          "tenantId",
           "email",
           "name",
           "role",
@@ -6558,6 +7452,9 @@
             "type": "string"
           },
           "role": {
+            "type": "string"
+          },
+          "tenantId": {
             "type": "string"
           },
           "timezone": {
@@ -6721,8 +7618,12 @@
       "description": "도메인 관리"
     },
     {
-      "name": "Admin Settings",
-      "description": "시스템 환경설정"
+      "name": "Platform Settings",
+      "description": "플랫폼 전역 시스템 환경설정 (PLATFORM_ADMIN 전용)"
+    },
+    {
+      "name": "Admin AI Settings",
+      "description": "테넌트 AI 지원 및 MCP 정책 설정"
     },
     {
       "name": "Org",
@@ -6779,6 +7680,14 @@
     {
       "name": "MCP",
       "description": "Model Context Protocol SSE 서버"
+    },
+    {
+      "name": "Platform",
+      "description": "SaaS 플랫폼 전체 테넌트·요금제 관리"
+    },
+    {
+      "name": "Billing",
+      "description": "테넌트 구독 및 사용량 조회"
     }
   ]
 }

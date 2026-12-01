@@ -575,10 +575,11 @@ impl FolderHandler {
             .unwrap_or(1);
 
         let res = sqlx::query(
-            "INSERT INTO mail_folder (id, user_id, parent_id, name, `type`, sort_order, is_system, uidvalidity, uidnext, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, 'CUSTOM', 10, 0, ?, 1, NOW(), NOW())",
+            "INSERT INTO mail_folder (id, tenant_id, user_id, parent_id, name, `type`, sort_order, is_system, uidvalidity, uidnext, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, 'CUSTOM', 10, 0, ?, 1, NOW(), NOW())",
         )
         .bind(&folder_id)
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(&parent_id)
         .bind(&leaf_name)

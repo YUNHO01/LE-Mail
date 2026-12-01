@@ -6,6 +6,14 @@ import { formatBrandName, SystemLicenseInfo, UserDto, UserRole } from '@lemail/s
 
 const CONSOLE_USER_STORAGE_KEY = 'lemail_console_user';
 
+function isConsoleAdminRole(role?: UserRole | string | null): boolean {
+  return (
+    role === UserRole.SYSTEM_ADMIN ||
+    role === UserRole.TENANT_ADMIN ||
+    role === UserRole.PLATFORM_ADMIN
+  );
+}
+
 interface AuthContextType {
   user: UserDto | null;
   token: string | null;
@@ -43,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLicenseLoading(true);
       try {
         const role = opts?.role ?? user?.role;
-        const isAdminUser = role === UserRole.SYSTEM_ADMIN;
+        const isAdminUser = isConsoleAdminRole(role);
 
         if (isAdminUser) {
           const res = await fetch(`${API_BASE_URL}/api/admin/license/status`, {
@@ -94,7 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (storedUser) {
       try {
         const candidate: UserDto = JSON.parse(storedUser);
-        if (candidate?.role === UserRole.SYSTEM_ADMIN) {
+        if (isConsoleAdminRole(candidate?.role)) {
           parsedUser = candidate;
           setUser(parsedUser);
         } else {
@@ -130,7 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         const profile: UserDto = await res.json();
-        if (profile?.role !== UserRole.SYSTEM_ADMIN) {
+        if (!isConsoleAdminRole(profile?.role)) {
           // 동일 호스트 쿠키 공유 등으로 일반 사용자 세션이 감지된 경우 관리자 콘솔 접근 차단
           localStorage.removeItem(CONSOLE_USER_STORAGE_KEY);
           setUser(null);
@@ -182,8 +190,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      // 프론트엔드 이중 방어: SYSTEM_ADMIN 역할 확인
-      if (data.user?.role !== UserRole.SYSTEM_ADMIN) {
+      // 프론트엔드 이중 방어: 관리자 역할(SYSTEM_ADMIN / TENANT_ADMIN / PLATFORM_ADMIN) 확인
+      if (!isConsoleAdminRole(data.user?.role)) {
         return {
           success: false,
           message: '관리자 권한이 있는 계정만 로그인할 수 있습니다.',
@@ -215,7 +223,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push('/login');
   };
 
-  const isAdmin = user?.role === UserRole.SYSTEM_ADMIN;
+  const isAdmin = isConsoleAdminRole(user?.role);
 
   return (
     <AuthContext.Provider

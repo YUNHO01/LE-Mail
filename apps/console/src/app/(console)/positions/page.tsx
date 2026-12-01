@@ -585,7 +585,7 @@ export default function PositionsPage() {
 
       {/* 직급 등록/수정 모달 */}
       {rankModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <h3 className="text-base font-bold text-slate-900">
@@ -682,7 +682,7 @@ export default function PositionsPage() {
 
       {/* 직책 등록/수정 모달 */}
       {titleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <h3 className="text-base font-bold text-slate-900">

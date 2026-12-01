@@ -1,3 +1,4 @@
+use crate::db::DEFAULT_TENANT_ID;
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::FromRequestParts;
@@ -9,9 +10,24 @@ use sqlx::Row;
 
 pub const AUTH_COOKIE_NAME: &str = "lemail_token";
 
+fn default_tenant_id() -> String {
+    DEFAULT_TENANT_ID.to_string()
+}
+
+pub fn is_tenant_admin_role(role: &str) -> bool {
+    matches!(role, "SYSTEM_ADMIN" | "TENANT_ADMIN" | "PLATFORM_ADMIN")
+}
+
+#[allow(dead_code)]
+pub fn is_platform_admin_role(role: &str) -> bool {
+    role == "PLATFORM_ADMIN"
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JwtClaims {
     pub sub: String,
+    #[serde(default = "default_tenant_id")]
+    pub tenant_id: String,
     pub email: String,
     pub role: String,
     pub exp: usize,
@@ -21,6 +37,7 @@ pub struct JwtClaims {
 #[serde(rename_all = "camelCase")]
 pub struct AuthUser {
     pub id: String,
+    pub tenant_id: String,
     pub email: String,
     pub name: String,
     pub role: String,
@@ -29,6 +46,10 @@ pub struct AuthUser {
 
 #[derive(Debug, Clone)]
 pub struct AdminUser(pub AuthUser);
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct PlatformAdminUser(pub AuthUser);
 
 fn extract_token_from_parts(parts: &Parts) -> Option<String> {
     if let Some(cookie_hdr) = parts.headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
@@ -74,10 +95,15 @@ impl FromRequestParts<AppState> for AuthUser {
         )
         .map_err(|_| AppError::Unauthorized("인증 토큰이 만료되었거나 유효하지 않습니다.".to_string()))?;
 
-        let row = sqlx::query("SELECT `id`, `email`, `name`, `role`, `is_active` FROM `user` WHERE `id` = ? LIMIT 1")
-            .bind(&decoded.claims.sub)
-            .fetch_optional(&state.db)
-            .await?;
+        let row = sqlx::query(
+            "SELECT u.`id`, u.`tenant_id`, u.`email`, u.`name`, u.`role`, u.`is_active`, t.`status` AS `tenant_status`
+             FROM `user` u
+             LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
+             WHERE u.`id` = ? LIMIT 1",
+        )
+        .bind(&decoded.claims.sub)
+        .fetch_optional(&state.db)
+        .await?;
 
         let Some(row) = row else {
             return Err(AppError::Unauthorized("계정이 존재하지 않거나 비활성화되었습니다.".to_string()));
@@ -88,11 +114,20 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(AppError::Unauthorized("계정이 존재하지 않거나 비활성화되었습니다.".to_string()));
         }
 
+        let role: String = row.try_get("role").unwrap_or_else(|_| "USER".to_string());
+        let tenant_status: Option<String> = row.try_get("tenant_status").ok().flatten();
+        if role != "PLATFORM_ADMIN" && matches!(tenant_status.as_deref(), Some("SUSPENDED") | Some("DELETED")) {
+            return Err(AppError::Forbidden("소속 조직(테넌트)이 정지되었거나 비활성화되었습니다.".to_string()));
+        }
+
         Ok(AuthUser {
             id: row.try_get("id").unwrap_or_default(),
+            tenant_id: row
+                .try_get::<String, _>("tenant_id")
+                .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string()),
             email: row.try_get("email").unwrap_or_default(),
             name: row.try_get("name").unwrap_or_default(),
-            role: row.try_get("role").unwrap_or_else(|_| "USER".to_string()),
+            role,
             is_active,
         })
     }
@@ -103,9 +138,21 @@ impl FromRequestParts<AppState> for AdminUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
         let user = AuthUser::from_request_parts(parts, state).await?;
-        if user.role != "SYSTEM_ADMIN" {
+        if !is_tenant_admin_role(&user.role) {
             return Err(AppError::Forbidden("관리자 권한이 필요합니다.".to_string()));
         }
         Ok(AdminUser(user))
+    }
+}
+
+impl FromRequestParts<AppState> for PlatformAdminUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state).await?;
+        if !is_platform_admin_role(&user.role) {
+            return Err(AppError::Forbidden("플랫폼 운영자 권한이 필요합니다.".to_string()));
+        }
+        Ok(PlatformAdminUser(user))
     }
 }

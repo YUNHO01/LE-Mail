@@ -1,8 +1,67 @@
 export const UserRole = {
+  PLATFORM_ADMIN: 'PLATFORM_ADMIN',
+  TENANT_ADMIN: 'TENANT_ADMIN',
   SYSTEM_ADMIN: 'SYSTEM_ADMIN',
   USER: 'USER',
 } as const;
 export type UserRole = (typeof UserRole)[keyof typeof UserRole];
+
+export const DeploymentMode = {
+  ONPREM: 'ONPREM',
+  SAAS: 'SAAS',
+} as const;
+export type DeploymentMode = (typeof DeploymentMode)[keyof typeof DeploymentMode];
+
+export const TenantStatus = {
+  ACTIVE: 'ACTIVE',
+  SUSPENDED: 'SUSPENDED',
+  PENDING: 'PENDING',
+  DELETED: 'DELETED',
+} as const;
+export type TenantStatus = (typeof TenantStatus)[keyof typeof TenantStatus];
+
+export interface TenantDto {
+  id: string;
+  slug: string;
+  name: string;
+  status: TenantStatus;
+  deploymentMode: DeploymentMode;
+  ownerUserId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlanDto {
+  id: string;
+  code: string;
+  name: string;
+  maxUsers: number | null;
+  storageLimitTotalBytes: number | null;
+  storageLimitPerUserBytes: number | null;
+  mcpMonthlyLimit: number;
+  features: Record<string, boolean>;
+  isPublic: boolean;
+}
+
+export interface TenantSubscriptionDto {
+  id: string;
+  tenantId: string;
+  planId: string;
+  status: 'ACTIVE' | 'TRIAL' | 'PAST_DUE' | 'CANCELED' | 'EXPIRED';
+  billingCycle: 'FREE' | 'MONTHLY' | 'ANNUAL' | 'CUSTOM';
+  seatCount: number;
+  startedAt?: string | null;
+  expiresAt?: string | null;
+}
+
+export interface TenantUsageCounterDto {
+  tenantId: string;
+  activeUserCount: number;
+  storageUsedBytes: number;
+  mcpMonthKey: string;
+  mcpCallCount: number;
+  updatedAt: string;
+}
 
 export const Direction = {
   INBOUND: 'INBOUND',

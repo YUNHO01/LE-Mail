@@ -11,10 +11,16 @@ use tokio::sync::{mpsc, Semaphore};
 
 pub const INBOUND_QUEUE_KEY: &str = "lemail:inbound:queue";
 
+fn default_tenant_id() -> String {
+    crate::db::DEFAULT_TENANT_ID.to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboundMailJob {
     pub message_id: String,
+    #[serde(default = "default_tenant_id")]
+    pub tenant_id: String,
     pub spool_path: String,
     pub sender: String,
     pub recipients: Vec<String>,
@@ -31,15 +37,24 @@ fn extract_email_addr(arg: &str) -> String {
     trimmed.to_lowercase()
 }
 
-async fn is_valid_local_mailbox(pool: &MySqlPool, email: &str) -> bool {
-    sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM `mailbox` WHERE `email` = ? AND `is_active` = TRUE",
+async fn resolve_local_mailbox_tenant(pool: &MySqlPool, email: &str) -> Option<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT m.`tenant_id`
+         FROM `mailbox` m
+         LEFT JOIN `tenants` t ON t.`id` = m.`tenant_id`
+         WHERE m.`email` = ? AND m.`is_active` = TRUE
+           AND (t.`status` IS NULL OR t.`status` = 'ACTIVE')
+         LIMIT 1",
     )
     .bind(email)
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await
-    .unwrap_or(0)
-        > 0
+    .ok()
+    .flatten()
+}
+
+async fn is_valid_local_mailbox(pool: &MySqlPool, email: &str) -> bool {
+    resolve_local_mailbox_tenant(pool, email).await.is_some()
 }
 
 async fn enqueue_job(
@@ -96,20 +111,31 @@ async fn handle_smtp_client(
                 } else {
                     let sender = mail_from.clone().unwrap_or_default();
                     let spool_str = spool_file.to_string_lossy().to_string();
+                    let tenant_id = match rcpt_to.first() {
+                        Some(first_rcpt) => resolve_local_mailbox_tenant(&pool, first_rcpt)
+                            .await
+                            .unwrap_or_else(|| crate::db::DEFAULT_TENANT_ID.to_string()),
+                        None => crate::db::DEFAULT_TENANT_ID.to_string(),
+                    };
 
                     let _ = sqlx::query(
-                        "INSERT INTO `mail_message` (`id`, `direction`, `sender`, `raw_file_path`, `status`) VALUES (?, 'INBOUND', ?, ?, 'QUEUED')",
+                        "INSERT INTO `mail_message` (`id`, `tenant_id`, `direction`, `sender`, `raw_file_path`, `status`) VALUES (?, ?, 'INBOUND', ?, ?, 'QUEUED')",
                     )
                     .bind(&msg_id)
+                    .bind(&tenant_id)
                     .bind(&sender)
                     .bind(&spool_str)
                     .execute(&pool)
                     .await;
 
                     for rcpt in &rcpt_to {
+                        let rcpt_tenant = resolve_local_mailbox_tenant(&pool, rcpt)
+                            .await
+                            .unwrap_or_else(|| tenant_id.clone());
                         let _ = sqlx::query(
-                            "INSERT INTO `mail_recipient` (`message_id`, `type`, `address`) VALUES (?, 'TO', ?)",
+                            "INSERT INTO `mail_recipient` (`tenant_id`, `message_id`, `type`, `address`) VALUES (?, ?, 'TO', ?)",
                         )
+                        .bind(&rcpt_tenant)
                         .bind(&msg_id)
                         .bind(rcpt)
                         .execute(&pool)
@@ -121,6 +147,7 @@ async fn handle_smtp_client(
                         &fallback_tx,
                         InboundMailJob {
                             message_id: msg_id.clone(),
+                            tenant_id,
                             spool_path: spool_str,
                             sender,
                             recipients: rcpt_to.clone(),

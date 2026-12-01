@@ -2,23 +2,80 @@ use sqlx::mysql::MySqlPoolOptions;
 use sqlx::{MySqlPool, Row};
 use std::time::Duration;
 
+pub const DEFAULT_TENANT_ID: &str = "00000000-0000-0000-0000-000000000001";
+#[allow(dead_code)]
+pub const PLATFORM_TENANT_ID: &str = "PLATFORM";
+
 const SCHEMA_STATEMENTS: &[&str] = &[
+    r#"CREATE TABLE IF NOT EXISTS `tenants` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `slug` VARCHAR(64) NOT NULL UNIQUE,
+    `name` VARCHAR(120) NOT NULL,
+    `status` ENUM('ACTIVE', 'SUSPENDED', 'PENDING', 'DELETED') NOT NULL DEFAULT 'ACTIVE',
+    `deployment_mode` ENUM('ONPREM', 'SAAS') NOT NULL DEFAULT 'ONPREM',
+    `owner_user_id` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_tenants_status` (`status`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `plans` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `code` VARCHAR(50) NOT NULL UNIQUE,
+    `name` VARCHAR(100) NOT NULL,
+    `max_users` INT NULL,
+    `storage_limit_total_bytes` BIGINT NULL,
+    `storage_limit_per_user_bytes` BIGINT NULL,
+    `mcp_monthly_limit` INT NOT NULL DEFAULT 100,
+    `features_json` JSON NOT NULL,
+    `is_public` BOOLEAN NOT NULL DEFAULT TRUE,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `tenant_subscriptions` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `plan_id` VARCHAR(36) NOT NULL,
+    `status` ENUM('ACTIVE', 'TRIAL', 'PAST_DUE', 'CANCELED', 'EXPIRED') NOT NULL DEFAULT 'ACTIVE',
+    `billing_cycle` ENUM('FREE', 'MONTHLY', 'ANNUAL', 'CUSTOM') NOT NULL DEFAULT 'FREE',
+    `seat_count` INT NOT NULL DEFAULT 10,
+    `started_at` DATETIME NULL,
+    `expires_at` DATETIME NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_ts_tenant` (`tenant_id`),
+    INDEX `idx_ts_plan` (`plan_id`),
+    CONSTRAINT `fk_ts_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ts_plan` FOREIGN KEY (`plan_id`) REFERENCES `plans`(`id`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `tenant_usage_counters` (
+    `tenant_id` VARCHAR(36) PRIMARY KEY,
+    `active_user_count` INT NOT NULL DEFAULT 0,
+    `storage_used_bytes` BIGINT NOT NULL DEFAULT 0,
+    `mcp_month_key` VARCHAR(7) NOT NULL DEFAULT '2026-01',
+    `mcp_call_count` INT NOT NULL DEFAULT 0,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_tuc_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `domain` (
     `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
     `name` VARCHAR(255) NOT NULL UNIQUE,
     `is_active` BOOLEAN DEFAULT TRUE,
     `is_default` BOOLEAN DEFAULT FALSE,
     `description` VARCHAR(255) NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX `idx_domain_name` (`name`)
+    INDEX `idx_domain_name` (`name`),
+    INDEX `idx_domain_tenant` (`tenant_id`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `mailbox` (
     `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
     `email` VARCHAR(255) NOT NULL UNIQUE,
     `domain` VARCHAR(255) NOT NULL,
     `is_active` BOOLEAN DEFAULT TRUE,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_mailbox_tenant` (`tenant_id`)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `department` (
     `id` VARCHAR(36) PRIMARY KEY,
@@ -77,10 +134,11 @@ const SCHEMA_STATEMENTS: &[&str] = &[
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `user` (
     `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
     `email` VARCHAR(255) NOT NULL UNIQUE,
     `password_hash` VARCHAR(255) NOT NULL,
     `name` VARCHAR(100) NOT NULL,
-    `role` ENUM('SYSTEM_ADMIN', 'USER') NOT NULL DEFAULT 'USER',
+    `role` ENUM('PLATFORM_ADMIN', 'TENANT_ADMIN', 'SYSTEM_ADMIN', 'USER') NOT NULL DEFAULT 'USER',
     `is_active` BOOLEAN DEFAULT TRUE,
     `mailbox_quota_mb` INT NOT NULL DEFAULT 512,
     `preferred_language` VARCHAR(20) NOT NULL DEFAULT 'ko',
@@ -417,6 +475,23 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     UNIQUE INDEX `uq_ps_endpoint_hash` (`endpoint_hash`),
     CONSTRAINT `fk_ps_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `api_error_logs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `request_id` VARCHAR(36) NOT NULL,
+    `method` VARCHAR(16) NOT NULL,
+    `route_pattern` VARCHAR(255) NOT NULL,
+    `request_path` VARCHAR(512) NOT NULL,
+    `status_code` SMALLINT UNSIGNED NOT NULL,
+    `error_type` VARCHAR(100) NOT NULL,
+    `error_message` TEXT NOT NULL,
+    `latency_ms` INT UNSIGNED NOT NULL DEFAULT 0,
+    `client_ip` VARCHAR(64) NULL,
+    `user_agent` VARCHAR(255) NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_ael_created_at` (`created_at`),
+    INDEX `idx_ael_status_created` (`status_code`, `created_at`),
+    INDEX `idx_ael_route_created` (`route_pattern`, `created_at`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
 ];
 
 const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
@@ -481,6 +556,60 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     // system_settings & user_ai_settings
     "ALTER TABLE `system_settings` MODIFY COLUMN `category` ENUM('SERVER', 'SMTP_INBOUND', 'SMTP_OUTBOUND', 'AUTH', 'INFRA', 'AI') NOT NULL DEFAULT 'SERVER';",
     "ALTER TABLE `user_ai_settings` ADD COLUMN `auto_summarize_on_read` BOOLEAN NOT NULL DEFAULT FALSE AFTER `preferred_language`;",
+    // Multi-tenant Phase 1: role expansion & tenant_id on all tenant-scoped tables
+    "ALTER TABLE `user` MODIFY COLUMN `role` ENUM('PLATFORM_ADMIN', 'TENANT_ADMIN', 'SYSTEM_ADMIN', 'USER') NOT NULL DEFAULT 'USER';",
+    "ALTER TABLE `domain` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `domain` ADD INDEX `idx_domain_tenant` (`tenant_id`);",
+    "ALTER TABLE `mailbox` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `mailbox` ADD INDEX `idx_mailbox_tenant` (`tenant_id`);",
+    "ALTER TABLE `department` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `department` ADD INDEX `idx_dept_tenant` (`tenant_id`);",
+    "ALTER TABLE `org_ranks` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `org_ranks` ADD INDEX `idx_org_ranks_tenant` (`tenant_id`);",
+    "ALTER TABLE `org_titles` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `org_titles` ADD INDEX `idx_org_titles_tenant` (`tenant_id`);",
+    "ALTER TABLE `org_sync_log` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `org_sync_log` ADD INDEX `idx_org_sync_tenant` (`tenant_id`);",
+    "ALTER TABLE `user` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `user` ADD INDEX `idx_user_tenant` (`tenant_id`, `is_active`);",
+    "ALTER TABLE `mail_message` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `mail_message` ADD INDEX `idx_mail_msg_tenant` (`tenant_id`, `created_at`);",
+    "ALTER TABLE `mail_recipient` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `mail_recipient` ADD INDEX `idx_mail_rcpt_tenant` (`tenant_id`);",
+    "ALTER TABLE `mail_attachment` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `mail_attachment` ADD INDEX `idx_mail_att_tenant` (`tenant_id`);",
+    "ALTER TABLE `mail_folder` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `mail_folder` ADD INDEX `idx_mail_folder_tenant` (`tenant_id`, `user_id`);",
+    "ALTER TABLE `user_mail` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `user_mail` ADD INDEX `idx_user_mail_tenant` (`tenant_id`, `user_id`, `folder_id`);",
+    "ALTER TABLE `system_settings` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `system_settings` ADD INDEX `idx_settings_tenant` (`tenant_id`);",
+    "ALTER TABLE `user_ai_settings` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `user_ai_settings` ADD INDEX `idx_user_ai_tenant` (`tenant_id`);",
+    "ALTER TABLE `user_mail_ai_summaries` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `user_mail_ai_summaries` ADD INDEX `idx_user_ai_sum_tenant` (`tenant_id`);",
+    "ALTER TABLE `mail_backup` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `mail_backup` ADD INDEX `idx_backup_tenant` (`tenant_id`);",
+    "ALTER TABLE `contact_group` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `contact_group` ADD INDEX `idx_cg_tenant` (`tenant_id`);",
+    "ALTER TABLE `contact` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `contact` ADD INDEX `idx_c_tenant` (`tenant_id`);",
+    "ALTER TABLE `calendar` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `calendar` ADD INDEX `idx_cal_tenant` (`tenant_id`);",
+    "ALTER TABLE `calendar_event` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `calendar_event` ADD INDEX `idx_ce_tenant` (`tenant_id`);",
+    "ALTER TABLE `calendar_event_attendee` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `calendar_event_attendee` ADD INDEX `idx_cea_tenant` (`tenant_id`);",
+    "ALTER TABLE `system_holiday` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `system_holiday` ADD INDEX `idx_sh_tenant` (`tenant_id`, `year`);",
+    "ALTER TABLE `user_passkey` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `user_passkey` ADD INDEX `idx_up_tenant` (`tenant_id`);",
+    "ALTER TABLE `integration_api_key` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `integration_api_key` ADD INDEX `idx_iak_tenant` (`tenant_id`);",
+    "ALTER TABLE `push_subscription` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `push_subscription` ADD INDEX `idx_ps_tenant` (`tenant_id`);",
+    "ALTER TABLE `spam_rules` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
+    "ALTER TABLE `spam_rules` ADD INDEX `idx_sr_tenant` (`tenant_id`);",
 ];
 
 pub async fn create_pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {
@@ -575,6 +704,139 @@ pub async fn sync_schema(pool: &MySqlPool) -> Result<(), sqlx::Error> {
         .execute(pool)
         .await;
 
+    // Clean up deprecated AMS sync settings from system_settings (both ams.* and AMS_*)
+    let _ = sqlx::query(
+        "DELETE FROM `system_settings` WHERE LOWER(`key`) LIKE 'ams.%' OR LOWER(`key`) LIKE 'ams\\_%';",
+    )
+    .execute(pool)
+    .await;
+
+    // Seed default tenant & baseline plans (idempotent)
+    seed_tenant_baseline(pool).await;
+
+    // Migrate single-tenant unique indexes to composite (tenant_id, ...) indexes
+    migrate_tenant_composite_indexes(pool).await;
+
     tracing::info!("Database schema synchronization completed.");
     Ok(())
+}
+
+async fn seed_tenant_baseline(pool: &MySqlPool) {
+    let _ = sqlx::query(
+        "INSERT IGNORE INTO `tenants` (`id`, `slug`, `name`, `status`, `deployment_mode`) VALUES (?, 'default', 'Default Organization', 'ACTIVE', 'ONPREM')",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .execute(pool)
+    .await;
+
+    let _ = sqlx::query(
+        "INSERT IGNORE INTO `tenant_usage_counters` (`tenant_id`, `active_user_count`, `storage_used_bytes`, `mcp_month_key`, `mcp_call_count`) VALUES (?, 0, 0, DATE_FORMAT(NOW(), '%Y-%m'), 0)",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .execute(pool)
+    .await;
+
+    let plans = [
+        (
+            "00000000-0000-0000-0000-000000000101",
+            "FREE",
+            "Free",
+            Some(10_i32),
+            Some(10_i64 * 1024 * 1024 * 1024),
+            None::<i64>,
+            100_i32,
+            r#"{"dashboard":true,"mail":true,"calendar":true,"contacts":true,"drive":true,"kanban":false,"meeting_notes":false,"leave":false,"approval":false,"docs":false}"#,
+            true,
+        ),
+        (
+            "00000000-0000-0000-0000-000000000102",
+            "STANDARD_30G",
+            "30GB 요금제",
+            None::<i32>,
+            None::<i64>,
+            Some(30_i64 * 1024 * 1024 * 1024),
+            1000_i32,
+            r#"{"dashboard":true,"mail":true,"calendar":true,"contacts":true,"drive":true,"kanban":true,"meeting_notes":true,"leave":true,"approval":true,"docs":true}"#,
+            true,
+        ),
+        (
+            "00000000-0000-0000-0000-000000000103",
+            "ENTERPRISE_1T",
+            "1TB 요금제",
+            None::<i32>,
+            None::<i64>,
+            Some(1024_i64 * 1024 * 1024 * 1024),
+            10000_i32,
+            r#"{"dashboard":true,"mail":true,"calendar":true,"contacts":true,"drive":true,"kanban":true,"meeting_notes":true,"leave":true,"approval":true,"docs":true}"#,
+            true,
+        ),
+        (
+            "00000000-0000-0000-0000-000000000104",
+            "PARTNER",
+            "파트너 요금제",
+            None::<i32>,
+            None::<i64>,
+            None::<i64>,
+            10000_i32,
+            r#"{"dashboard":true,"mail":true,"calendar":true,"contacts":true,"drive":true,"kanban":true,"meeting_notes":true,"leave":true,"approval":true,"docs":true}"#,
+            false,
+        ),
+    ];
+
+    for (id, code, name, max_users, total_bytes, per_user_bytes, mcp_limit, features, is_public) in plans {
+        let _ = sqlx::query(
+            "INSERT IGNORE INTO `plans` (`id`, `code`, `name`, `max_users`, `storage_limit_total_bytes`, `storage_limit_per_user_bytes`, `mcp_monthly_limit`, `features_json`, `is_public`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(code)
+        .bind(name)
+        .bind(max_users)
+        .bind(total_bytes)
+        .bind(per_user_bytes)
+        .bind(mcp_limit)
+        .bind(features)
+        .bind(is_public)
+        .execute(pool)
+        .await;
+    }
+
+    let _ = sqlx::query(
+        "INSERT IGNORE INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `started_at`) VALUES ('00000000-0000-0000-0000-000000000201', ?, '00000000-0000-0000-0000-000000000103', 'ACTIVE', 'CUSTOM', 200, NOW())",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .execute(pool)
+    .await;
+}
+
+async fn migrate_tenant_composite_indexes(pool: &MySqlPool) {
+    let composite_migrations = [
+        ("department", "uq_dept_code", "uq_dept_tenant_code", "(`tenant_id`, `code`)"),
+        ("org_ranks", "uq_org_ranks_code", "uq_org_ranks_tenant_code", "(`tenant_id`, `code`)"),
+        ("system_settings", "key", "uq_settings_tenant_key", "(`tenant_id`, `key`)"),
+        ("system_holiday", "idx_sh_date_name", "uq_sh_tenant_date_name", "(`tenant_id`, `holiday_date`, `name`)"),
+    ];
+
+    for (table, old_idx, new_idx, cols) in composite_migrations {
+        let new_exists = sqlx::query(&format!("SHOW INDEX FROM `{table}` WHERE Key_name = '{new_idx}';"))
+            .fetch_all(pool)
+            .await
+            .map(|r| !r.is_empty())
+            .unwrap_or(false);
+
+        if !new_exists {
+            let _ = sqlx::query(&format!("ALTER TABLE `{table}` DROP INDEX `{old_idx}`;"))
+                .execute(pool)
+                .await;
+            if let Err(err) = sqlx::query(&format!(
+                "ALTER TABLE `{table}` ADD UNIQUE INDEX `{new_idx}` {cols};"
+            ))
+            .execute(pool)
+            .await
+            {
+                if !is_ignorable_ddl_error(&err) {
+                    tracing::warn!("Composite index migration note for `{table}.{new_idx}`: {err}");
+                }
+            }
+        }
+    }
 }

@@ -12,6 +12,7 @@ pub mod mailbox;
 pub mod mcp;
 pub mod monitoring;
 pub mod org;
+pub mod platform;
 pub mod push;
 pub mod settings;
 pub mod spam;
@@ -54,7 +55,8 @@ impl Modify for SecurityAddon {
         (name = "Auth", description = "사용자 인증 및 로그인"),
         (name = "Users", description = "사용자 계정 관리"),
         (name = "Domains", description = "도메인 관리"),
-        (name = "Admin Settings", description = "시스템 환경설정"),
+        (name = "Platform Settings", description = "플랫폼 전역 시스템 환경설정 (PLATFORM_ADMIN 전용)"),
+        (name = "Admin AI Settings", description = "테넌트 AI 지원 및 MCP 정책 설정"),
         (name = "Org", description = "조직도/부서/직급/직책 관리"),
         (name = "Mailboxes", description = "사서함 및 도메인 관리"),
         (name = "MailFolders", description = "편지함 트리 관리"),
@@ -68,7 +70,9 @@ impl Modify for SecurityAddon {
         (name = "MailBackup", description = "메일 ZIP 백업 및 다운로드"),
         (name = "Push", description = "웹 푸시 알림 구독 및 설정"),
         (name = "AI", description = "AI 메일 요약 및 설정"),
-        (name = "MCP", description = "Model Context Protocol SSE 서버")
+        (name = "MCP", description = "Model Context Protocol SSE 서버"),
+        (name = "Platform", description = "SaaS 플랫폼 전체 테넌트·요금제 관리"),
+        (name = "Billing", description = "테넌트 구독 및 사용량 조회")
     ),
     modifiers(&SecurityAddon),
     paths(
@@ -77,8 +81,12 @@ impl Modify for SecurityAddon {
         license::get_public_brand,
         license::get_admin_license_status,
         license::post_register_license,
+        license::get_platform_license_status,
+        license::post_platform_register_license,
         auth::login,
         auth::admin_login,
+        auth::platform_login,
+        auth::saas_register,
         auth::logout,
         auth::get_profile,
         auth::exchange_api_key,
@@ -112,6 +120,8 @@ impl Modify for SecurityAddon {
         domain::health_check_domain,
         settings::get_step_settings,
         settings::save_step_settings,
+        settings::get_ai_admin_settings,
+        settings::save_ai_admin_settings,
         settings::test_relay,
         settings::test_redis,
         settings::restart_module,
@@ -184,6 +194,11 @@ impl Modify for SecurityAddon {
         spam::drop_quarantine,
         monitoring::get_queue_stats,
         monitoring::get_system_overview,
+        monitoring::get_platform_infra_overview,
+        monitoring::get_platform_monitoring_traffic,
+        monitoring::get_platform_monitoring_usage,
+        monitoring::list_platform_monitoring_errors,
+        monitoring::get_platform_monitoring_error_detail,
         contacts::list_contacts,
         contacts::list_company_users,
         contacts::search_contacts,
@@ -240,6 +255,16 @@ impl Modify for SecurityAddon {
         mcp::mcp_health,
         mcp::mcp_sse,
         mcp::mcp_messages,
+        platform::get_platform_overview,
+        platform::list_tenants,
+        platform::create_tenant,
+        platform::update_tenant,
+        platform::update_tenant_status,
+        platform::update_tenant_subscription,
+        platform::list_platform_plans,
+        platform::update_platform_plan,
+        platform::get_my_subscription,
+        platform::list_public_plans,
     ),
     components(schemas(
         health::HealthResponse,
@@ -248,6 +273,7 @@ impl Modify for SecurityAddon {
         license::PublicBrandResponse,
         license::RegisterLicenseDto,
         auth::LoginDto,
+        auth::SaasRegisterDto,
         auth::ExchangeApiKeyDto,
         auth::UserDto,
         auth::LoginResponseDto,
@@ -303,6 +329,14 @@ impl Modify for SecurityAddon {
         push::PushSettingsDto,
         ai::UpdateUserAiSettingsDto,
         ai::SummarizeMailDto,
+        crate::services::entitlement::TenantEntitlement,
+        platform::PlatformTenantDto,
+        platform::PlatformPlanDto,
+        platform::CreatePlatformTenantDto,
+        platform::UpdatePlatformTenantDto,
+        platform::UpdateTenantStatusDto,
+        platform::UpdateTenantSubscriptionDto,
+        platform::UpdatePlanDto,
     ))
 )]
 pub struct ApiDoc;
@@ -316,6 +350,8 @@ pub fn api_router() -> Router<AppState> {
         .route("/license/public", get(license::get_public_brand))
         .route("/admin/license/status", get(license::get_admin_license_status))
         .route("/admin/license/register", post(license::post_register_license))
+        .route("/platform/license/status", get(license::get_platform_license_status))
+        .route("/platform/license/register", post(license::post_platform_register_license))
         // Auth
         .route("/auth/login", post(auth::login))
         .route("/auth/admin/login", post(auth::admin_login))
@@ -384,16 +420,21 @@ pub fn api_router() -> Router<AppState> {
         .route("/domains/{id}/generate-dkim", post(domain::generate_dkim))
         .route("/domains/{id}/dkim", get(domain::get_dkim))
         .route("/domains/{id}/health-check", get(domain::health_check_domain))
-        // Settings
+        // Platform Global Settings (PLATFORM_ADMIN)
         .route(
-            "/admin/settings/step/{step}",
+            "/platform/settings/step/{step}",
             get(settings::get_step_settings).put(settings::save_step_settings),
         )
-        .route("/admin/settings/test-relay", post(settings::test_relay))
-        .route("/admin/settings/test-redis", post(settings::test_redis))
-        .route("/admin/settings/restart-module", post(settings::restart_module))
-        .route("/admin/settings/modules-status", get(settings::get_modules_status))
-        .route("/admin/settings/reveal-secret", post(settings::reveal_secret))
+        .route("/platform/settings/test-relay", post(settings::test_relay))
+        .route("/platform/settings/test-redis", post(settings::test_redis))
+        .route("/platform/settings/restart-module", post(settings::restart_module))
+        .route("/platform/settings/modules-status", get(settings::get_modules_status))
+        .route("/platform/settings/reveal-secret", post(settings::reveal_secret))
+        // Tenant AI Policy Settings (AdminUser)
+        .route(
+            "/admin/ai-settings",
+            get(settings::get_ai_admin_settings).put(settings::save_ai_admin_settings),
+        )
         // Org
         .route(
             "/org/departments",
@@ -636,6 +677,38 @@ pub fn api_router() -> Router<AppState> {
         .route("/mcp/health", get(mcp::mcp_health))
         .route("/mcp/sse", get(mcp::mcp_sse))
         .route("/mcp/messages", post(mcp::mcp_messages))
+        // Platform & Billing
+        .route("/platform/overview", get(platform::get_platform_overview))
+        .route("/platform/monitoring/infra", get(monitoring::get_platform_infra_overview))
+        .route("/platform/monitoring/traffic", get(monitoring::get_platform_monitoring_traffic))
+        .route("/platform/monitoring/usage", get(monitoring::get_platform_monitoring_usage))
+        .route("/platform/monitoring/errors", get(monitoring::list_platform_monitoring_errors))
+        .route("/platform/monitoring/errors/{id}", get(monitoring::get_platform_monitoring_error_detail))
+        .route(
+            "/platform/tenants",
+            get(platform::list_tenants).post(platform::create_tenant),
+        )
+        .route(
+            "/platform/tenants/{id}",
+            axum::routing::patch(platform::update_tenant),
+        )
+        .route(
+            "/platform/tenants/{id}/status",
+            axum::routing::patch(platform::update_tenant_status),
+        )
+        .route(
+            "/platform/tenants/{id}/subscription",
+            axum::routing::patch(platform::update_tenant_subscription),
+        )
+        .route("/platform/plans", get(platform::list_platform_plans))
+        .route(
+            "/platform/plans/{id}",
+            axum::routing::patch(platform::update_platform_plan),
+        )
+        .route("/billing/subscription", get(platform::get_my_subscription))
+        .route("/billing/plans", get(platform::list_public_plans))
+        .route("/auth/platform/login", post(auth::platform_login))
+        .route("/auth/saas/register", post(auth::saas_register))
 }
 
 #[cfg(test)]

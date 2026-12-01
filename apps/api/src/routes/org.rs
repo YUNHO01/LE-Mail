@@ -110,19 +110,20 @@ pub struct BulkIdsDto {
     responses((status = 200, description = "부서 목록 조회", body = Vec<DepartmentDto>))
 )]
 pub async fn list_departments(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Vec<DepartmentDto>>, AppError> {
     let include_inactive = q.get("includeInactive").is_some_and(|v| v == "true" || v == "1");
     let sql = if include_inactive {
         "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-         FROM `department` ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC"
+         FROM `department` WHERE `tenant_id` = ? ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC"
     } else {
         "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-         FROM `department` WHERE `is_active` = TRUE ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC"
+         FROM `department` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC"
     };
     let rows = sqlx::query(sql)
+        .bind(&user.tenant_id)
         .fetch_all(&state.db)
         .await?;
 
@@ -155,10 +156,11 @@ pub async fn list_departments(
     responses((status = 201, description = "직급 생성", body = OrgRankDto))
 )]
 pub async fn get_department_tree(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
     Query(q): Query<DepartmentTreeQuery>,
 ) -> Result<Json<Vec<DepartmentDto>>, AppError> {
+    let tenant_id = &user.tenant_id;
     let include_inactive = q
         .include_inactive
         .as_deref()
@@ -167,22 +169,25 @@ pub async fn get_department_tree(
     let rows = if include_inactive {
         sqlx::query(
             "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-             FROM `department` ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC",
+             FROM `department` WHERE `tenant_id` = ? ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC",
         )
+        .bind(tenant_id)
         .fetch_all(&state.db)
         .await?
     } else {
         sqlx::query(
             "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-             FROM `department` WHERE `is_active` = TRUE ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC",
+             FROM `department` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC",
         )
+        .bind(tenant_id)
         .fetch_all(&state.db)
         .await?
     };
 
     let count_rows = sqlx::query(
-        "SELECT `department_id`, COUNT(*) AS cnt FROM `user` WHERE `is_active` = TRUE AND `department_id` IS NOT NULL GROUP BY `department_id`",
+        "SELECT `department_id`, COUNT(*) AS cnt FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `department_id` IS NOT NULL GROUP BY `department_id`",
     )
+    .bind(tenant_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -259,20 +264,23 @@ pub async fn get_department_tree(
     responses((status = 200, description = "부서 삭제"))
 )]
 pub async fn delete_department(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let row = sqlx::query("SELECT `is_root` FROM `department` WHERE `id` = ? LIMIT 1")
+    let tenant_id = &admin.0.tenant_id;
+    let row = sqlx::query("SELECT `is_root` FROM `department` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("부서를 찾을 수 없습니다.".to_string()))?;
     if row.try_get::<bool, _>("is_root").unwrap_or(false) {
         return Err(AppError::BadRequest("최상위 부서는 삭제할 수 없습니다.".to_string()));
     }
-    let child_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `parent_id` = ?")
+    let child_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `parent_id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     if child_count > 0 {
@@ -280,8 +288,9 @@ pub async fn delete_department(
             "하위 부서가 존재하여 삭제할 수 없습니다. 하위 부서를 먼저 이동하거나 삭제해 주세요.".to_string(),
         ));
     }
-    let member_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `user` WHERE `department_id` = ?")
+    let member_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `user` WHERE `department_id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     if member_count > 0 {
@@ -290,8 +299,9 @@ pub async fn delete_department(
         ));
     }
 
-    sqlx::query("DELETE FROM `department` WHERE `id` = ? AND `is_root` = FALSE")
+    sqlx::query("DELETE FROM `department` WHERE `id` = ? AND `tenant_id` = ? AND `is_root` = FALSE")
         .bind(&id)
+        .bind(tenant_id)
         .execute(&state.db)
         .await?;
     Ok(Json(serde_json::json!({ "success": true, "id": id })))
@@ -306,14 +316,16 @@ pub async fn delete_department(
     responses((status = 201, description = "부서 생성", body = DepartmentDto))
 )]
 pub async fn create_department(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<CreateDepartmentDto>,
 ) -> Result<(StatusCode, Json<DepartmentDto>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
     if let Some(ref code) = dto.code {
         let trimmed = code.trim();
         if !trimmed.is_empty() {
-            let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `code` = ?")
+            let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `tenant_id` = ? AND `code` = ?")
+                .bind(tenant_id)
                 .bind(trimmed)
                 .fetch_one(&state.db)
                 .await?;
@@ -326,14 +338,16 @@ pub async fn create_department(
     let id = uuid::Uuid::new_v4().to_string();
     let resolved_parent_id = match dto.parent_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(pid) => Some(pid.to_string()),
-        None => sqlx::query_scalar::<_, String>("SELECT `id` FROM `department` WHERE `is_root` = TRUE LIMIT 1")
+        None => sqlx::query_scalar::<_, String>("SELECT `id` FROM `department` WHERE `tenant_id` = ? AND `is_root` = TRUE LIMIT 1")
+            .bind(tenant_id)
             .fetch_optional(&state.db)
             .await?,
     };
 
     let (depth, path) = if let Some(ref pid) = resolved_parent_id {
-        let parent = sqlx::query("SELECT `depth`, `path` FROM `department` WHERE `id` = ?")
+        let parent = sqlx::query("SELECT `depth`, `path` FROM `department` WHERE `id` = ? AND `tenant_id` = ?")
             .bind(pid)
+            .bind(tenant_id)
             .fetch_optional(&state.db)
             .await?
             .ok_or_else(|| AppError::NotFound("상위 부서를 찾을 수 없습니다.".to_string()))?;
@@ -347,10 +361,11 @@ pub async fn create_department(
     let sort_order = dto.sort_order.unwrap_or(0);
     let is_active = dto.is_active.unwrap_or(true);
     sqlx::query(
-        "INSERT INTO `department` (`id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `manager_employee_id`, `source`, `is_active`, `is_root`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'LOCAL', ?, FALSE)",
+        "INSERT INTO `department` (`id`, `tenant_id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `manager_employee_id`, `source`, `is_active`, `is_root`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'LOCAL', ?, FALSE)",
     )
     .bind(&id)
+    .bind(tenant_id)
     .bind(&dto.code)
     .bind(&resolved_parent_id)
     .bind(dto.name.trim())

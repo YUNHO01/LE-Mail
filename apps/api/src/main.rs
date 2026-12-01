@@ -75,11 +75,15 @@ async fn main() -> anyhow::Result<()> {
         fallback_rx,
     );
 
+    let storage = Arc::new(services::storage::StorageService::from_env(&cfg.smtp.archive_dir));
+    let metrics_tx = services::metrics::start_metrics_collector(db_pool.clone(), redis_conn.clone());
     let state = AppState {
         config: cfg.clone(),
         db: db_pool,
         redis: redis_conn,
         crypto,
+        storage,
+        metrics_tx,
     };
     services::scheduler::start_background_schedulers(state.clone());
 
@@ -100,6 +104,10 @@ async fn main() -> anyhow::Result<()> {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             middleware::license_guard::license_guard_middleware,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            middleware::metrics::api_metrics_middleware,
         ))
         .with_state(state)
         .layer(DefaultBodyLimit::max(50 * 1024 * 1024)) // 50MB

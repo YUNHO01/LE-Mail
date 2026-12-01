@@ -1,5 +1,6 @@
+use crate::db::DEFAULT_TENANT_ID;
 use crate::error::AppError;
-use crate::middleware::auth::AdminUser;
+use crate::middleware::auth::{AdminUser, PlatformAdminUser};
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::Json;
@@ -35,39 +36,26 @@ pub struct UpdateStepSettingsDto {
     pub settings: HashMap<String, serde_json::Value>,
 }
 
-fn step_to_category(step: i32) -> Result<(&'static str, &'static str), AppError> {
+fn step_to_platform_category(step: i32) -> Result<(&'static str, &'static str), AppError> {
     match step {
         1 => Ok(("SERVER", "기본 서버")),
         2 => Ok(("SMTP_INBOUND", "메일 수신 (SMTP)")),
         3 => Ok(("SMTP_OUTBOUND", "발송 & 릴레이")),
         4 => Ok(("AUTH", "보안 & JWT 인증")),
         5 => Ok(("INFRA", "인프라 (DB & Redis)")),
-        6 => Ok(("AI", "AI 지원")),
-        _ => Err(AppError::BadRequest(format!("유효하지 않은 설정 단계입니다: {step}"))),
+        _ => Err(AppError::BadRequest(format!(
+            "플랫폼 설정에서 지원하지 않는 단계입니다: {step} (1~5만 지원)"
+        ))),
     }
 }
 
-#[utoipa::path(
-    get,
-    path = "/api/admin/settings/step/{step}",
-    tag = "Admin Settings",
-    security(("bearerAuth" = [])),
-    responses((status = 200, description = "단계별 시스템 설정 조회", body = StepSettingsResponseDto))
-)]
-pub async fn get_step_settings(
-    _admin: AdminUser,
-    State(state): State<AppState>,
-    Path(step): Path<i32>,
-) -> Result<Json<StepSettingsResponseDto>, AppError> {
-    let (category, category_label) = step_to_category(step)?;
-    let rows = sqlx::query(
-        "SELECT `key`, `value`, `value_type`, `category`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`
-         FROM `system_settings` WHERE `category` = ? ORDER BY `key` ASC",
-    )
-    .bind(category)
-    .fetch_all(&state.db)
-    .await?;
-
+fn build_settings_response(
+    step: i32,
+    category: &str,
+    category_label: &str,
+    rows: Vec<sqlx::mysql::MySqlRow>,
+    state: &AppState,
+) -> StepSettingsResponseDto {
     let mut settings = serde_json::Map::new();
     let mut metadata = HashMap::new();
 
@@ -131,37 +119,69 @@ pub async fn get_step_settings(
         );
     }
 
-    Ok(Json(StepSettingsResponseDto {
+    StepSettingsResponseDto {
         step,
         category: category.to_string(),
         category_label: category_label.to_string(),
         settings,
         metadata,
-    }))
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/platform/settings/step/{step}",
+    tag = "Platform Settings",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "플랫폼 단계별 시스템 설정 조회 (Step 1~5, PLATFORM_ADMIN 전용)", body = StepSettingsResponseDto))
+)]
+pub async fn get_step_settings(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Path(step): Path<i32>,
+) -> Result<Json<StepSettingsResponseDto>, AppError> {
+    let (category, category_label) = step_to_platform_category(step)?;
+    let rows = sqlx::query(
+        "SELECT `key`, `value`, `value_type`, `category`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`
+         FROM `system_settings` WHERE `tenant_id` = ? AND `category` = ? AND LOWER(`key`) NOT LIKE 'ams.%' AND LOWER(`key`) NOT LIKE 'ams\\_%' ORDER BY `key` ASC",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .bind(category)
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(build_settings_response(
+        step,
+        category,
+        category_label,
+        rows,
+        &state,
+    )))
 }
 
 #[utoipa::path(
     put,
-    path = "/api/admin/settings/step/{step}",
-    tag = "Admin Settings",
+    path = "/api/platform/settings/step/{step}",
+    tag = "Platform Settings",
     security(("bearerAuth" = [])),
     request_body = UpdateStepSettingsDto,
-    responses((status = 200, description = "단계별 시스템 설정 저장"))
+    responses((status = 200, description = "플랫폼 단계별 시스템 설정 저장 (Step 1~5, PLATFORM_ADMIN 전용)"))
 )]
 pub async fn save_step_settings(
-    AdminUser(admin): AdminUser,
+    PlatformAdminUser(admin): PlatformAdminUser,
     State(state): State<AppState>,
     Path(step): Path<i32>,
     Json(dto): Json<UpdateStepSettingsDto>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let (category, _) = step_to_category(step)?;
+    let (category, _) = step_to_platform_category(step)?;
     let mut restart_modules: Vec<String> = Vec::new();
 
     for (key, json_val) in dto.settings {
         let row = sqlx::query(
             "SELECT `is_encrypted`, `is_secret`, `restart_required`, `target_module`
-             FROM `system_settings` WHERE `key` = ? AND `category` = ? LIMIT 1",
+             FROM `system_settings` WHERE `tenant_id` = ? AND `key` = ? AND `category` = ? LIMIT 1",
         )
+        .bind(DEFAULT_TENANT_ID)
         .bind(&key)
         .bind(category)
         .fetch_optional(&state.db)
@@ -201,9 +221,10 @@ pub async fn save_step_settings(
             other => other,
         };
 
-        sqlx::query("UPDATE `system_settings` SET `value` = ?, `updated_by` = ? WHERE `key` = ?")
+        sqlx::query("UPDATE `system_settings` SET `value` = ?, `updated_by` = ? WHERE `tenant_id` = ? AND `key` = ?")
             .bind(stored_val)
             .bind(&admin.id)
+            .bind(DEFAULT_TENANT_ID)
             .bind(&key)
             .execute(&state.db)
             .await?;
@@ -220,9 +241,151 @@ pub async fn save_step_settings(
     })))
 }
 
-#[utoipa::path(post, path = "/api/admin/settings/test-relay", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "SMTP 릴레이 연결 테스트")))]
+#[utoipa::path(
+    get,
+    path = "/api/admin/ai-settings",
+    tag = "Admin AI Settings",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "테넌트 AI 지원 및 MCP 정책 조회", body = StepSettingsResponseDto))
+)]
+pub async fn get_ai_admin_settings(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<StepSettingsResponseDto>, AppError> {
+    let mut rows = sqlx::query(
+        "SELECT `key`, `value`, `value_type`, `category`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`
+         FROM `system_settings` WHERE `tenant_id` = ? AND `category` = 'AI' ORDER BY `key` ASC",
+    )
+    .bind(&admin.tenant_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    if rows.is_empty() && admin.tenant_id != DEFAULT_TENANT_ID {
+        rows = sqlx::query(
+            "SELECT `key`, `value`, `value_type`, `category`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`
+             FROM `system_settings` WHERE `tenant_id` = ? AND `category` = 'AI' ORDER BY `key` ASC",
+        )
+        .bind(DEFAULT_TENANT_ID)
+        .fetch_all(&state.db)
+        .await?;
+    }
+
+    Ok(Json(build_settings_response(
+        6,
+        "AI",
+        "AI 지원",
+        rows,
+        &state,
+    )))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/admin/ai-settings",
+    tag = "Admin AI Settings",
+    security(("bearerAuth" = [])),
+    request_body = UpdateStepSettingsDto,
+    responses((status = 200, description = "테넌트 AI 지원 및 MCP 정책 저장"))
+)]
+pub async fn save_ai_admin_settings(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+    Json(dto): Json<UpdateStepSettingsDto>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    for (key, json_val) in dto.settings {
+        let mut row = sqlx::query(
+            "SELECT `value_type`, `is_encrypted`, `is_secret`, `description`
+             FROM `system_settings` WHERE `tenant_id` = ? AND `key` = ? AND `category` = 'AI' LIMIT 1",
+        )
+        .bind(&admin.tenant_id)
+        .bind(&key)
+        .fetch_optional(&state.db)
+        .await?;
+
+        let mut needs_insert = false;
+        if row.is_none() && admin.tenant_id != DEFAULT_TENANT_ID {
+            row = sqlx::query(
+                "SELECT `value_type`, `is_encrypted`, `is_secret`, `description`
+                 FROM `system_settings` WHERE `tenant_id` = ? AND `key` = ? AND `category` = 'AI' LIMIT 1",
+            )
+            .bind(DEFAULT_TENANT_ID)
+            .bind(&key)
+            .fetch_optional(&state.db)
+            .await?;
+            needs_insert = row.is_some();
+        }
+
+        let Some(row) = row else {
+            continue;
+        };
+
+        let value_type: String = row.try_get("value_type").unwrap_or_else(|_| "string".to_string());
+        let is_encrypted: bool = row.try_get("is_encrypted").unwrap_or(false);
+        let is_secret: bool = row.try_get("is_secret").unwrap_or(false);
+        let description: Option<String> = row.try_get("description").ok().flatten();
+
+        let str_val = match json_val {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(s) => Some(s),
+            other => Some(other.to_string()),
+        };
+
+        if is_secret
+            && matches!(
+                str_val.as_deref(),
+                Some("••••••••") | Some("********") | Some("")
+            )
+        {
+            continue;
+        }
+
+        let stored_val = match str_val {
+            Some(v) if is_encrypted && !v.is_empty() => Some(
+                state
+                    .crypto
+                    .encrypt(&v)
+                    .map_err(AppError::Internal)?,
+            ),
+            other => other,
+        };
+
+        if needs_insert {
+            sqlx::query(
+                "INSERT INTO `system_settings` (`id`, `tenant_id`, `category`, `key`, `value`, `value_type`, `is_encrypted`, `is_secret`, `description`, `updated_by`)
+                 VALUES (?, ?, 'AI', ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&admin.tenant_id)
+            .bind(&key)
+            .bind(stored_val)
+            .bind(value_type)
+            .bind(is_encrypted)
+            .bind(is_secret)
+            .bind(description)
+            .bind(&admin.id)
+            .execute(&state.db)
+            .await?;
+        } else {
+            sqlx::query("UPDATE `system_settings` SET `value` = ?, `updated_by` = ? WHERE `tenant_id` = ? AND `key` = ? AND `category` = 'AI'")
+                .bind(stored_val)
+                .bind(&admin.id)
+                .bind(&admin.tenant_id)
+                .bind(&key)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "restartRequired": false,
+        "targetModules": [],
+    })))
+}
+
+#[utoipa::path(post, path = "/api/platform/settings/test-relay", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "SMTP 릴레이 연결 테스트 (PLATFORM_ADMIN 전용)")))]
 pub async fn test_relay(
-    _admin: AdminUser,
+    _admin: PlatformAdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
@@ -231,7 +394,8 @@ pub async fn test_relay(
     let username = body.get("user").or_else(|| body.get("username")).and_then(|v| v.as_str()).unwrap_or("");
     let raw_pw = body.get("pass").or_else(|| body.get("password")).and_then(|v| v.as_str()).unwrap_or("");
     let resolved_pw = if raw_pw.is_empty() || raw_pw.contains("••••") || raw_pw.contains("****") {
-        sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `key` = 'SMTP_RELAY_PASS' LIMIT 1")
+        sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'SMTP_RELAY_PASS' LIMIT 1")
+            .bind(DEFAULT_TENANT_ID)
             .fetch_optional(&state.db)
             .await
             .ok()
@@ -264,9 +428,9 @@ pub async fn test_relay(
     }))
 }
 
-#[utoipa::path(post, path = "/api/admin/settings/test-redis", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "Redis 연결 테스트")))]
+#[utoipa::path(post, path = "/api/platform/settings/test-redis", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "Redis 연결 테스트 (PLATFORM_ADMIN 전용)")))]
 pub async fn test_redis(
-    _admin: AdminUser,
+    _admin: PlatformAdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
@@ -274,7 +438,8 @@ pub async fn test_redis(
     let port = body.get("port").and_then(|v| v.as_u64()).unwrap_or(6379);
     let raw_pw = body.get("password").and_then(|v| v.as_str()).unwrap_or("");
     let pw = if raw_pw.is_empty() || raw_pw.contains("••••") || raw_pw.contains("****") {
-        sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `key` = 'REDIS_PASSWORD' LIMIT 1")
+        sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'REDIS_PASSWORD' LIMIT 1")
+            .bind(DEFAULT_TENANT_ID)
             .fetch_optional(&state.db)
             .await
             .ok()
@@ -301,9 +466,9 @@ pub async fn test_redis(
     }))
 }
 
-#[utoipa::path(post, path = "/api/admin/settings/restart-module", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "서브 모듈 재시작")))]
+#[utoipa::path(post, path = "/api/platform/settings/restart-module", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "서브 모듈 재시작 (PLATFORM_ADMIN 전용)")))]
 pub async fn restart_module(
-    _admin: AdminUser,
+    _admin: PlatformAdminUser,
     Json(body): Json<serde_json::Value>,
 ) -> Json<serde_json::Value> {
     let module = body.get("module").and_then(|v| v.as_str()).unwrap_or("API_SERVER");
@@ -314,9 +479,9 @@ pub async fn restart_module(
     }))
 }
 
-#[utoipa::path(get, path = "/api/admin/settings/modules-status", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "시스템 핵심 모듈 가동 상태")))]
+#[utoipa::path(get, path = "/api/platform/settings/modules-status", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "시스템 핵심 모듈 가동 상태 (PLATFORM_ADMIN 전용)")))]
 pub async fn get_modules_status(
-    _admin: AdminUser,
+    _admin: PlatformAdminUser,
     State(state): State<AppState>,
 ) -> Json<serde_json::Value> {
     let smtp_port = state.config.smtp.port;
@@ -331,14 +496,15 @@ pub async fn get_modules_status(
     }))
 }
 
-#[utoipa::path(post, path = "/api/admin/settings/reveal-secret", tag = "Admin Settings", security(("bearerAuth" = [])), responses((status = 200, description = "암호화 설정 원문 조회")))]
+#[utoipa::path(post, path = "/api/platform/settings/reveal-secret", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "암호화 설정 원문 조회 (PLATFORM_ADMIN 전용)")))]
 pub async fn reveal_secret(
-    _admin: AdminUser,
+    _admin: PlatformAdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let key = body.get("key").and_then(|v| v.as_str()).unwrap_or("");
-    let raw: Option<String> = sqlx::query_scalar("SELECT `value` FROM `system_settings` WHERE `key` = ? LIMIT 1")
+    let raw: Option<String> = sqlx::query_scalar("SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = ? LIMIT 1")
+        .bind(DEFAULT_TENANT_ID)
         .bind(key)
         .fetch_optional(&state.db)
         .await?

@@ -61,11 +61,12 @@ pub async fn list_folders(
                 COALESCE(SUM(CASE WHEN um.`is_read` = FALSE THEN 1 ELSE 0 END), 0) AS unread_count
          FROM `mail_folder` f
          LEFT JOIN `user_mail` um ON um.`folder_id` = f.`id` AND um.`user_id` = f.`user_id` AND um.`is_deleted` = FALSE
-         WHERE f.`user_id` = ?
+         WHERE f.`user_id` = ? AND f.`tenant_id` = ?
          GROUP BY f.`id`
          ORDER BY f.`sort_order` ASC, f.`created_at` ASC",
     )
     .bind(&user.id)
+    .bind(&user.tenant_id)
     .fetch_all(&state.db)
     .await?;
 
@@ -169,10 +170,11 @@ pub async fn create_folder(
     let sort_order = dto.sort_order.unwrap_or(10);
 
     sqlx::query(
-        "INSERT INTO `mail_folder` (`id`, `user_id`, `parent_id`, `name`, `type`, `sort_order`, `is_system`, `uidvalidity`, `uidnext`)
-         VALUES (?, ?, ?, ?, 'CUSTOM', ?, FALSE, ?, 1)",
+        "INSERT INTO `mail_folder` (`id`, `tenant_id`, `user_id`, `parent_id`, `name`, `type`, `sort_order`, `is_system`, `uidvalidity`, `uidnext`)
+         VALUES (?, ?, ?, ?, ?, 'CUSTOM', ?, FALSE, ?, 1)",
     )
     .bind(&id)
+    .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(&resolved_parent_id)
     .bind(name)

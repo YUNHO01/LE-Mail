@@ -64,17 +64,21 @@ fn row_to_mailbox(row: &sqlx::mysql::MySqlRow) -> MailboxDto {
     responses((status = 200, description = "사서함 및 도메인 통계"))
 )]
 pub async fn get_statistics(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let total_mailboxes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox`")
+    let tenant_id = &admin.0.tenant_id;
+    let total_mailboxes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `tenant_id` = ?")
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     let active_mailboxes: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `is_active` = TRUE")
+        sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `tenant_id` = ? AND `is_active` = TRUE")
+            .bind(tenant_id)
             .fetch_one(&state.db)
             .await?;
-    let total_domains: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `domain`")
+    let total_domains: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `domain` WHERE `tenant_id` = ?")
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     let inactive_mailboxes = (total_mailboxes - active_mailboxes).max(0);
@@ -95,10 +99,11 @@ pub async fn get_statistics(
     responses((status = 200, description = "사서함 목록 조회"))
 )]
 pub async fn list_mailboxes(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Query(query): Query<MailboxQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(20).clamp(1, 200);
     let offset = (page - 1) * limit;
@@ -115,8 +120,9 @@ pub async fn list_mailboxes(
         .filter(|s| !s.is_empty());
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `mailbox` WHERE (? IS NULL OR `email` LIKE ?) AND (? IS NULL OR `domain` = ?)",
+        "SELECT COUNT(*) FROM `mailbox` WHERE `tenant_id` = ? AND (? IS NULL OR `email` LIKE ?) AND (? IS NULL OR `domain` = ?)",
     )
+    .bind(tenant_id)
     .bind(search.as_deref())
     .bind(search.as_deref())
     .bind(domain)
@@ -125,8 +131,9 @@ pub async fn list_mailboxes(
     .await?;
 
     let rows = sqlx::query(
-        "SELECT * FROM `mailbox` WHERE (? IS NULL OR `email` LIKE ?) AND (? IS NULL OR `domain` = ?) ORDER BY `created_at` DESC LIMIT ? OFFSET ?",
+        "SELECT * FROM `mailbox` WHERE `tenant_id` = ? AND (? IS NULL OR `email` LIKE ?) AND (? IS NULL OR `domain` = ?) ORDER BY `created_at` DESC LIMIT ? OFFSET ?",
     )
+    .bind(tenant_id)
     .bind(search.as_deref())
     .bind(search.as_deref())
     .bind(domain)
@@ -156,12 +163,13 @@ pub async fn list_mailboxes(
     responses((status = 200, description = "사서함 상세 조회", body = MailboxDto))
 )]
 pub async fn get_mailbox(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<MailboxDto>, AppError> {
-    let row = sqlx::query("SELECT * FROM `mailbox` WHERE `id` = ? LIMIT 1")
+    let row = sqlx::query("SELECT * FROM `mailbox` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
         .bind(&id)
+        .bind(&admin.0.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("사서함을 찾을 수 없습니다.".to_string()))?;
@@ -178,19 +186,21 @@ pub async fn get_mailbox(
     responses((status = 201, description = "사서함 생성", body = MailboxDto))
 )]
 pub async fn create_mailbox(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<CreateMailboxDto>,
 ) -> Result<(StatusCode, Json<MailboxDto>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let email = dto.email.trim().to_lowercase();
     let (_, domain) = email
         .split_once('@')
         .ok_or_else(|| AppError::BadRequest("유효한 이메일 주소를 입력해 주세요.".to_string()))?;
 
     let domain_active: Option<bool> = sqlx::query_scalar(
-        "SELECT `is_active` FROM `domain` WHERE LOWER(`name`) = ? LIMIT 1",
+        "SELECT `is_active` FROM `domain` WHERE LOWER(`name`) = ? AND `tenant_id` = ? LIMIT 1",
     )
     .bind(domain)
+    .bind(tenant_id)
     .fetch_optional(&state.db)
     .await?;
     match domain_active {
@@ -217,16 +227,18 @@ pub async fn create_mailbox(
 
     let id = uuid::Uuid::new_v4().to_string();
     let is_active = dto.is_active.unwrap_or(true);
-    sqlx::query("INSERT INTO `mailbox` (`id`, `email`, `domain`, `is_active`) VALUES (?, ?, ?, ?)")
+    sqlx::query("INSERT INTO `mailbox` (`id`, `tenant_id`, `email`, `domain`, `is_active`) VALUES (?, ?, ?, ?, ?)")
         .bind(&id)
+        .bind(tenant_id)
         .bind(&email)
         .bind(domain)
         .bind(is_active)
         .execute(&state.db)
         .await?;
 
-    let row = sqlx::query("SELECT * FROM `mailbox` WHERE `id` = ?")
+    let row = sqlx::query("SELECT * FROM `mailbox` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
 
@@ -242,27 +254,31 @@ pub async fn create_mailbox(
     responses((status = 200, description = "사서함 수정", body = MailboxDto))
 )]
 pub async fn update_mailbox(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(dto): Json<UpdateMailboxDto>,
 ) -> Result<Json<MailboxDto>, AppError> {
-    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `id` = ?")
+    let tenant_id = &admin.0.tenant_id;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     if exists == 0 {
         return Err(AppError::NotFound("사서함을 찾을 수 없습니다.".to_string()));
     }
 
-    sqlx::query("UPDATE `mailbox` SET `is_active` = COALESCE(?, `is_active`) WHERE `id` = ?")
+    sqlx::query("UPDATE `mailbox` SET `is_active` = COALESCE(?, `is_active`) WHERE `id` = ? AND `tenant_id` = ?")
         .bind(dto.is_active)
         .bind(&id)
+        .bind(tenant_id)
         .execute(&state.db)
         .await?;
 
-    let row = sqlx::query("SELECT * FROM `mailbox` WHERE `id` = ?")
+    let row = sqlx::query("SELECT * FROM `mailbox` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
 
@@ -277,12 +293,13 @@ pub async fn update_mailbox(
     responses((status = 200, description = "사서함 삭제"))
 )]
 pub async fn delete_mailbox(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let res = sqlx::query("DELETE FROM `mailbox` WHERE `id` = ?")
+    let res = sqlx::query("DELETE FROM `mailbox` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.0.tenant_id)
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {

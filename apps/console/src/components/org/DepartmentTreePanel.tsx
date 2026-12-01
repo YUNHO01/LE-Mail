@@ -522,7 +522,7 @@ export const DepartmentTreePanel = forwardRef<DepartmentTreePanelHandle, Departm
 
       {/* 부서 등록/수정 모달 */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200">
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
               <h3 className="text-base font-bold text-slate-900">

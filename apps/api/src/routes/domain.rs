@@ -76,10 +76,11 @@ fn row_to_domain(row: &sqlx::mysql::MySqlRow) -> DomainDto {
     responses((status = 200, description = "도메인 목록 조회"))
 )]
 pub async fn list_domains(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Query(query): Query<DomainQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(20).clamp(1, 200);
     let offset = (page - 1) * limit;
@@ -91,16 +92,18 @@ pub async fn list_domains(
         .map(|s| format!("%{s}%"));
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM `domain` WHERE (? IS NULL OR `name` LIKE ?)",
+        "SELECT COUNT(*) FROM `domain` WHERE `tenant_id` = ? AND (? IS NULL OR `name` LIKE ?)",
     )
+    .bind(tenant_id)
     .bind(search.as_deref())
     .bind(search.as_deref())
     .fetch_one(&state.db)
     .await?;
 
     let rows = sqlx::query(
-        "SELECT * FROM `domain` WHERE (? IS NULL OR `name` LIKE ?) ORDER BY `is_default` DESC, `created_at` DESC LIMIT ? OFFSET ?",
+        "SELECT * FROM `domain` WHERE `tenant_id` = ? AND (? IS NULL OR `name` LIKE ?) ORDER BY `is_default` DESC, `created_at` DESC LIMIT ? OFFSET ?",
     )
+    .bind(tenant_id)
     .bind(search.as_deref())
     .bind(search.as_deref())
     .bind(limit)
@@ -128,12 +131,13 @@ pub async fn list_domains(
     responses((status = 200, description = "활성 도메인 목록", body = Vec<DomainDto>))
 )]
 pub async fn list_active_domains(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<DomainDto>>, AppError> {
     let rows = sqlx::query(
-        "SELECT * FROM `domain` WHERE `is_active` = TRUE ORDER BY `is_default` DESC, `name` ASC",
+        "SELECT * FROM `domain` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `is_default` DESC, `name` ASC",
     )
+    .bind(&user.tenant_id)
     .fetch_all(&state.db)
     .await?;
 
@@ -148,12 +152,13 @@ pub async fn list_active_domains(
     responses((status = 200, description = "도메인 상세 조회", body = DomainDto))
 )]
 pub async fn get_domain(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<DomainDto>, AppError> {
-    let row = sqlx::query("SELECT * FROM `domain` WHERE `id` = ? LIMIT 1")
+    let row = sqlx::query("SELECT * FROM `domain` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
         .bind(&id)
+        .bind(&admin.0.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("도메인을 찾을 수 없습니다.".to_string()))?;
@@ -170,10 +175,11 @@ pub async fn get_domain(
     responses((status = 201, description = "도메인 생성 성공", body = DomainDto))
 )]
 pub async fn create_domain(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<CreateDomainDto>,
 ) -> Result<(StatusCode, Json<DomainDto>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let name = dto.name.trim().to_lowercase();
     if name.is_empty() || !name.contains('.') {
         return Err(AppError::BadRequest("유효한 도메인 이름을 입력해 주세요.".to_string()));
@@ -187,7 +193,8 @@ pub async fn create_domain(
         return Err(AppError::Conflict("이미 등록된 도메인입니다.".to_string()));
     }
 
-    let total_domains: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `domain`")
+    let total_domains: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `domain` WHERE `tenant_id` = ?")
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     let is_default = if total_domains == 0 {
@@ -196,16 +203,18 @@ pub async fn create_domain(
         dto.is_default.unwrap_or(false)
     };
     if is_default {
-        sqlx::query("UPDATE `domain` SET `is_default` = FALSE WHERE `is_default` = TRUE")
+        sqlx::query("UPDATE `domain` SET `is_default` = FALSE WHERE `tenant_id` = ? AND `is_default` = TRUE")
+            .bind(tenant_id)
             .execute(&state.db)
             .await?;
     }
 
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO `domain` (`id`, `name`, `is_active`, `is_default`, `description`) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO `domain` (`id`, `tenant_id`, `name`, `is_active`, `is_default`, `description`) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(tenant_id)
     .bind(&name)
     .bind(dto.is_active.unwrap_or(true))
     .bind(is_default)
@@ -213,8 +222,9 @@ pub async fn create_domain(
     .execute(&state.db)
     .await?;
 
-    let row = sqlx::query("SELECT * FROM `domain` WHERE `id` = ?")
+    let row = sqlx::query("SELECT * FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
 
@@ -230,13 +240,15 @@ pub async fn create_domain(
     responses((status = 200, description = "도메인 수정 성공", body = DomainDto))
 )]
 pub async fn update_domain(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(dto): Json<UpdateDomainDto>,
 ) -> Result<Json<DomainDto>, AppError> {
-    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `domain` WHERE `id` = ?")
+    let tenant_id = &admin.0.tenant_id;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
     if exists == 0 {
@@ -244,7 +256,8 @@ pub async fn update_domain(
     }
 
     if dto.is_default == Some(true) {
-        sqlx::query("UPDATE `domain` SET `is_default` = FALSE WHERE `is_default` = TRUE")
+        sqlx::query("UPDATE `domain` SET `is_default` = FALSE WHERE `tenant_id` = ? AND `is_default` = TRUE")
+            .bind(tenant_id)
             .execute(&state.db)
             .await?;
     }
@@ -254,17 +267,19 @@ pub async fn update_domain(
             `is_active` = COALESCE(?, `is_active`),
             `is_default` = COALESCE(?, `is_default`),
             `description` = COALESCE(?, `description`)
-         WHERE `id` = ?",
+         WHERE `id` = ? AND `tenant_id` = ?",
     )
     .bind(dto.is_active)
     .bind(dto.is_default)
     .bind(&dto.description)
     .bind(&id)
+    .bind(tenant_id)
     .execute(&state.db)
     .await?;
 
-    let row = sqlx::query("SELECT * FROM `domain` WHERE `id` = ?")
+    let row = sqlx::query("SELECT * FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_one(&state.db)
         .await?;
 
@@ -279,12 +294,14 @@ pub async fn update_domain(
     responses((status = 200, description = "도메인 삭제 성공"))
 )]
 pub async fn delete_domain(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let row = sqlx::query("SELECT `name`, `is_default` FROM `domain` WHERE `id` = ?")
+    let tenant_id = &admin.0.tenant_id;
+    let row = sqlx::query("SELECT `name`, `is_default` FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("도메인을 찾을 수 없습니다.".to_string()))?;
@@ -297,8 +314,9 @@ pub async fn delete_domain(
     }
 
     let mb_count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `domain` = ?")
+        sqlx::query_scalar("SELECT COUNT(*) FROM `mailbox` WHERE `domain` = ? AND `tenant_id` = ?")
             .bind(&name)
+            .bind(tenant_id)
             .fetch_one(&state.db)
             .await?;
     if mb_count > 0 {
@@ -307,8 +325,9 @@ pub async fn delete_domain(
         ));
     }
 
-    sqlx::query("DELETE FROM `domain` WHERE `id` = ?")
+    sqlx::query("DELETE FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .execute(&state.db)
         .await?;
 
@@ -317,7 +336,7 @@ pub async fn delete_domain(
 
 #[utoipa::path(post, path = "/api/domains/{id}/generate-dkim", tag = "Domains", security(("bearerAuth" = [])), responses((status = 200, description = "DKIM 키 생성")))]
 pub async fn generate_dkim(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     raw_body: String,
@@ -333,8 +352,9 @@ pub async fn generate_dkim(
         .unwrap_or("default")
         .to_string();
 
-    let domain_name: String = sqlx::query_scalar("SELECT `name` FROM `domain` WHERE `id` = ?")
+    let domain_name: String = sqlx::query_scalar("SELECT `name` FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.0.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("도메인을 찾을 수 없습니다.".to_string()))?;
@@ -378,12 +398,13 @@ pub async fn generate_dkim(
 
 #[utoipa::path(get, path = "/api/domains/{id}/dkim", tag = "Domains", security(("bearerAuth" = [])), responses((status = 200, description = "DKIM 정보 조회")))]
 pub async fn get_dkim(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let row = sqlx::query("SELECT `name`, `dkim_selector`, `dkim_public_key` FROM `domain` WHERE `id` = ?")
+    let row = sqlx::query("SELECT `name`, `dkim_selector`, `dkim_public_key` FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.0.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("도메인을 찾을 수 없습니다.".to_string()))?;
@@ -406,12 +427,13 @@ pub async fn get_dkim(
 
 #[utoipa::path(get, path = "/api/domains/{id}/health-check", tag = "Domains", security(("bearerAuth" = [])), responses((status = 200, description = "도메인 DNS 상태 점검")))]
 pub async fn health_check_domain(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let row = sqlx::query("SELECT `name`, `dkim_selector`, `dkim_public_key` FROM `domain` WHERE `id` = ?")
+    let row = sqlx::query("SELECT `name`, `dkim_selector`, `dkim_public_key` FROM `domain` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.0.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("도메인을 찾을 수 없습니다.".to_string()))?;

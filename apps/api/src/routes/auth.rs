@@ -1,5 +1,6 @@
+use crate::db::DEFAULT_TENANT_ID;
 use crate::error::AppError;
-use crate::middleware::auth::{AuthUser, JwtClaims, AUTH_COOKIE_NAME};
+use crate::middleware::auth::{is_tenant_admin_role, AuthUser, JwtClaims, AUTH_COOKIE_NAME};
 use crate::services::license::get_license_status;
 use crate::state::AppState;
 use axum::extract::State;
@@ -30,6 +31,7 @@ pub struct ExchangeApiKeyDto {
 #[serde(rename_all = "camelCase")]
 pub struct UserDto {
     pub id: String,
+    pub tenant_id: String,
     pub email: String,
     pub name: String,
     pub role: String,
@@ -168,7 +170,7 @@ async fn authenticate_and_issue(
     require_admin: bool,
 ) -> Result<LoginResponseDto, AppError> {
     let row = sqlx::query(
-        "SELECT `id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`, `preferred_language`, `timezone`, `employee_id`, `created_at`, `updated_at`
+        "SELECT `id`, `tenant_id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`, `preferred_language`, `timezone`, `employee_id`, `created_at`, `updated_at`
          FROM `user` WHERE `email` = ? LIMIT 1",
     )
     .bind(dto.email.trim())
@@ -197,13 +199,13 @@ async fn authenticate_and_issue(
     }
 
     let role: String = row.try_get("role").unwrap_or_else(|_| "USER".to_string());
-    if require_admin && role != "SYSTEM_ADMIN" {
+    if require_admin && !is_tenant_admin_role(&role) {
         return Err(AppError::Forbidden(
             "관리자 권한이 있는 계정만 로그인할 수 있습니다.".to_string(),
         ));
     }
 
-    if role != "SYSTEM_ADMIN" {
+    if !is_tenant_admin_role(&role) {
         let lic = get_license_status(&state.db).await?;
         if !lic.is_valid {
             return Err(AppError::Forbidden(lic.message));
@@ -211,6 +213,9 @@ async fn authenticate_and_issue(
     }
 
     let id: String = row.try_get("id").unwrap_or_default();
+    let tenant_id: String = row
+        .try_get::<String, _>("tenant_id")
+        .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string());
     let email: String = row.try_get("email").unwrap_or_default();
     let name: String = row.try_get("name").unwrap_or_default();
     let quota: i32 = row.try_get("mailbox_quota_mb").unwrap_or(512);
@@ -230,6 +235,7 @@ async fn authenticate_and_issue(
     let ttl_secs = parse_jwt_ttl_seconds(&state.config.auth.jwt_expires_in);
     let claims = JwtClaims {
         sub: id.clone(),
+        tenant_id: tenant_id.clone(),
         email: email.clone(),
         role: role.clone(),
         exp: (now.timestamp() as usize) + ttl_secs,
@@ -246,6 +252,7 @@ async fn authenticate_and_issue(
         access_token,
         user: UserDto {
             id,
+            tenant_id,
             email,
             name,
             role,
@@ -284,6 +291,189 @@ pub async fn login(
         res_headers.insert(header::SET_COOKIE, val);
     }
     Ok((res_headers, Json(resp)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SaasRegisterDto {
+    pub company_name: String,
+    pub slug: String,
+    pub admin_local_part: String,
+    pub admin_name: Option<String>,
+    pub password: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/platform/login",
+    tag = "Auth",
+    request_body = LoginDto,
+    responses((status = 200, description = "플랫폼 운영자 로그인 성공", body = LoginResponseDto))
+)]
+pub async fn platform_login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(dto): Json<LoginDto>,
+) -> Result<impl IntoResponse, AppError> {
+    let resp = authenticate_and_issue(&state, &dto, true).await?;
+    if resp.user.role != "PLATFORM_ADMIN" {
+        return Err(AppError::Forbidden(
+            "플랫폼 운영자(PLATFORM_ADMIN) 권한이 있는 계정만 로그인할 수 있습니다.".to_string(),
+        ));
+    }
+    let cookie = build_auth_cookie(&resp.access_token, is_https(&headers));
+    let mut res_headers = HeaderMap::new();
+    if let Ok(val) = HeaderValue::from_str(&cookie) {
+        res_headers.insert(header::SET_COOKIE, val);
+    }
+    Ok((res_headers, Json(resp)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/saas/register",
+    tag = "Auth",
+    request_body = SaasRegisterDto,
+    responses((status = 201, description = "SaaS 셀프 회원가입 (테넌트 및 무료 서브도메인 자동 생성)", body = LoginResponseDto))
+)]
+pub async fn saas_register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(dto): Json<SaasRegisterDto>,
+) -> Result<impl IntoResponse, AppError> {
+    if state.config.deployment_mode != crate::config::DeploymentMode::Saas {
+        return Err(AppError::Forbidden(
+            "셀프 회원가입은 SaaS 모드에서만 지원됩니다.".to_string(),
+        ));
+    }
+
+    let slug = dto
+        .slug
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect::<String>();
+    let company_name = dto.company_name.trim();
+    let local_part = dto
+        .admin_local_part
+        .trim()
+        .to_lowercase()
+        .split('@')
+        .next()
+        .unwrap_or("")
+        .to_string();
+
+    if slug.len() < 2 || company_name.is_empty() || local_part.is_empty() || dto.password.len() < 6 {
+        return Err(AppError::BadRequest(
+            "유효한 팀 식별자(slug 2자 이상), 회사명, 아이디, 비밀번호(6자 이상)를 입력해 주세요.".to_string(),
+        ));
+    }
+
+    let slug_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `tenants` WHERE `slug` = ?")
+        .bind(&slug)
+        .fetch_one(&state.db)
+        .await?;
+    if slug_exists > 0 {
+        return Err(AppError::Conflict("이미 사용 중인 팀 식별자(slug)입니다.".to_string()));
+    }
+
+    // 신규 테넌트 및 소유자 1명 생성 전 전역 시스템 라이선스 정원 검증
+    crate::services::entitlement::check_global_license_seat_quota(&state).await?;
+
+    let domain_name = format!("{slug}.{}", state.config.saas_base_mail_domain.trim().to_lowercase());
+    let admin_email = format!("{local_part}@{domain_name}");
+    let pw_hash = bcrypt::hash(&dto.password, 10)
+        .map_err(|e| AppError::Internal(format!("비밀번호 해시 오류: {e}")))?;
+
+    let tenant_id = uuid::Uuid::new_v4().to_string();
+    let user_id = uuid::Uuid::new_v4().to_string();
+    let dom_id = uuid::Uuid::new_v4().to_string();
+    let mb_id = uuid::Uuid::new_v4().to_string();
+    let sub_id = uuid::Uuid::new_v4().to_string();
+    let free_plan_id: String = sqlx::query_scalar("SELECT `id` FROM `plans` WHERE `code` = 'FREE' LIMIT 1")
+        .fetch_optional(&state.db)
+        .await?
+        .unwrap_or_else(|| "00000000-0000-0000-0000-000000000101".to_string());
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "INSERT INTO `tenants` (`id`, `slug`, `name`, `status`, `deployment_mode`, `owner_user_id`) VALUES (?, ?, ?, 'ACTIVE', 'SAAS', ?)",
+    )
+    .bind(&tenant_id)
+    .bind(&slug)
+    .bind(company_name)
+    .bind(&user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO `domain` (`id`, `tenant_id`, `name`, `is_active`, `is_default`, `description`) VALUES (?, ?, ?, TRUE, TRUE, 'SaaS 무료 기본 도메인')",
+    )
+    .bind(&dom_id)
+    .bind(&tenant_id)
+    .bind(&domain_name)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO `user` (`id`, `tenant_id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`)
+         VALUES (?, ?, ?, ?, ?, 'TENANT_ADMIN', TRUE, 1024)",
+    )
+    .bind(&user_id)
+    .bind(&tenant_id)
+    .bind(&admin_email)
+    .bind(&pw_hash)
+    .bind(dto.admin_name.as_deref().unwrap_or("관리자"))
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO `mailbox` (`id`, `tenant_id`, `email`, `domain`, `is_active`) VALUES (?, ?, ?, ?, TRUE)",
+    )
+    .bind(&mb_id)
+    .bind(&tenant_id)
+    .bind(&admin_email)
+    .bind(&domain_name)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `started_at`)
+         VALUES (?, ?, ?, 'ACTIVE', 'FREE', 10, NOW())",
+    )
+    .bind(&sub_id)
+    .bind(&tenant_id)
+    .bind(&free_plan_id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO `tenant_usage_counters` (`tenant_id`, `active_user_count`, `storage_used_bytes`, `mcp_month_key`, `mcp_call_count`)
+         VALUES (?, 1, 0, DATE_FORMAT(NOW(), '%Y-%m'), 0)",
+    )
+    .bind(&tenant_id)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    let _ = crate::routes::users::ensure_user_system_folders(&state.db, &user_id).await;
+
+    let login_resp = authenticate_and_issue(
+        &state,
+        &LoginDto {
+            email: admin_email,
+            password: dto.password,
+        },
+        true,
+    )
+    .await?;
+    let cookie = build_auth_cookie(&login_resp.access_token, is_https(&headers));
+    let mut res_headers = HeaderMap::new();
+    if let Ok(val) = HeaderValue::from_str(&cookie) {
+        res_headers.insert(header::SET_COOKIE, val);
+    }
+    Ok((axum::http::StatusCode::CREATED, res_headers, Json(login_resp)))
 }
 
 #[utoipa::path(
@@ -359,7 +549,7 @@ pub async fn exchange_api_key(
 
     let key_hash = hex::encode(Sha256::digest(raw_key.as_bytes()));
     let row = sqlx::query(
-        "SELECT k.`id`, k.`user_id`, CAST(k.`scopes` AS CHAR) AS `scopes`, k.`is_active`, k.`expires_at`, u.`email`, u.`name`, u.`role`, u.`is_active` AS user_active
+        "SELECT k.`id`, k.`user_id`, CAST(k.`scopes` AS CHAR) AS `scopes`, k.`is_active`, k.`expires_at`, u.`tenant_id`, u.`email`, u.`name`, u.`role`, u.`is_active` AS user_active
          FROM `integration_api_key` k
          INNER JOIN `user` u ON u.`id` = k.`user_id`
          WHERE k.`key_hash` = ? LIMIT 1",
@@ -387,6 +577,9 @@ pub async fn exchange_api_key(
 
     let key_id: String = row.try_get("id").unwrap_or_default();
     let user_id: String = row.try_get("user_id").unwrap_or_default();
+    let tenant_id: String = row
+        .try_get::<String, _>("tenant_id")
+        .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string());
     let email: String = row.try_get("email").unwrap_or_default();
     let name: String = row.try_get("name").unwrap_or_default();
     let role: String = row.try_get("role").unwrap_or_else(|_| "USER".to_string());
@@ -400,6 +593,7 @@ pub async fn exchange_api_key(
     let expires_in: i64 = parse_jwt_ttl_seconds(&state.config.auth.jwt_expires_in) as i64;
     let claims = JwtClaims {
         sub: user_id.clone(),
+        tenant_id,
         email: email.clone(),
         role: role.clone(),
         exp: (Utc::now().timestamp() + expires_in) as usize,
@@ -840,6 +1034,7 @@ pub async fn webauthn_login_options(
 
     let chal_claims = JwtClaims {
         sub: challenge.clone(),
+        tenant_id: DEFAULT_TENANT_ID.to_string(),
         email: "webauthn-challenge".to_string(),
         role: "CHALLENGE".to_string(),
         exp: (Utc::now().timestamp() as usize) + 300,
@@ -895,7 +1090,7 @@ pub async fn webauthn_login_verify(
 
     let cred_id = body.get("id").and_then(|v| v.as_str()).unwrap_or("");
     let row = sqlx::query(
-        "SELECT p.`id` AS pk_id, p.`public_key_pem`, p.`algorithm`, p.`counter`, u.`id`, u.`email`, u.`name`, u.`role`
+        "SELECT p.`id` AS pk_id, p.`public_key_pem`, p.`algorithm`, p.`counter`, u.`id`, u.`tenant_id`, u.`email`, u.`name`, u.`role`
          FROM `user_passkey` p
          INNER JOIN `user` u ON u.`id` = p.`user_id`
          WHERE p.`credential_id` = ? AND u.`is_active` = TRUE LIMIT 1",
@@ -944,11 +1139,14 @@ pub async fn webauthn_login_verify(
             .await;
     }
     let uid: String = row.try_get("id").unwrap_or_default();
+    let tenant_id: String = row
+        .try_get::<String, _>("tenant_id")
+        .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string());
     let email: String = row.try_get("email").unwrap_or_default();
     let name: String = row.try_get("name").unwrap_or_default();
     let role: String = row.try_get("role").unwrap_or_else(|_| "USER".to_string());
 
-    if role != "SYSTEM_ADMIN" {
+    if !is_tenant_admin_role(&role) {
         let lic = get_license_status(&state.db).await?;
         if !lic.is_valid {
             return Err(AppError::Forbidden(lic.message));
@@ -967,6 +1165,7 @@ pub async fn webauthn_login_verify(
     let ttl_secs = parse_jwt_ttl_seconds(&state.config.auth.jwt_expires_in);
     let claims = JwtClaims {
         sub: uid.clone(),
+        tenant_id,
         email: email.clone(),
         role: role.clone(),
         exp: (Utc::now().timestamp() as usize) + ttl_secs,

@@ -697,7 +697,7 @@ export default function AdminLogsPage() {
 
       {/* 발송/처리 실패 상세 원인 확인 모달 */}
       {failureModalMail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* 모달 헤더 */}
             <div className="flex items-center justify-between border-b border-slate-100 bg-rose-50/50 px-6 py-4">

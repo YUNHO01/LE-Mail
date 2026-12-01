@@ -150,10 +150,11 @@ pub async fn register_subscription(
     } else {
         let nid = uuid::Uuid::new_v4().to_string();
         sqlx::query(
-            "INSERT INTO `push_subscription` (`id`, `user_id`, `endpoint`, `endpoint_hash`, `p256dh`, `auth`, `user_agent`, `device_label`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO `push_subscription` (`id`, `tenant_id`, `user_id`, `endpoint`, `endpoint_hash`, `p256dh`, `auth`, `user_agent`, `device_label`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&nid)
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(&dto.endpoint)
         .bind(&endpoint_hash)

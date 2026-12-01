@@ -161,6 +161,12 @@ pub async fn ensure_user_system_folders(
     pool: &sqlx::MySqlPool,
     user_id: &str,
 ) -> Result<(), AppError> {
+    let tenant_id: String = sqlx::query_scalar("SELECT `tenant_id` FROM `user` WHERE `id` = ? LIMIT 1")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or_else(|| crate::db::DEFAULT_TENANT_ID.to_string());
+
     let system_folders = [
         ("받은편지함", "INBOX", 1),
         ("보낸편지함", "SENT", 2),
@@ -184,9 +190,10 @@ pub async fn ensure_user_system_folders(
         }
         let fid = uuid::Uuid::new_v4().to_string();
         sqlx::query(
-            "INSERT INTO `mail_folder` (`id`, `user_id`, `name`, `type`, `sort_order`, `is_system`, `uidvalidity`, `uidnext`) VALUES (?, ?, ?, ?, ?, TRUE, ?, 1)",
+            "INSERT INTO `mail_folder` (`id`, `tenant_id`, `user_id`, `name`, `type`, `sort_order`, `is_system`, `uidvalidity`, `uidnext`) VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, 1)",
         )
         .bind(fid)
+        .bind(&tenant_id)
         .bind(user_id)
         .bind(name)
         .bind(ftype)
@@ -206,10 +213,11 @@ pub async fn ensure_user_system_folders(
     responses((status = 200, description = "사용자 목록 조회", body = PaginatedUsersResponse))
 )]
 pub async fn list_users(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Query(query): Query<UserQuery>,
 ) -> Result<Json<PaginatedUsersResponse>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let page = query.page.unwrap_or(1).max(1);
     let limit = query.limit.unwrap_or(20).clamp(1, 200);
     let offset = (page - 1) * limit;
@@ -246,7 +254,8 @@ pub async fn list_users(
         if did == "unassigned" {
             only_unassigned = true;
         } else if include_sub {
-            let all_depts = sqlx::query("SELECT `id`, `parent_id` FROM `department`")
+            let all_depts = sqlx::query("SELECT `id`, `parent_id` FROM `department` WHERE `tenant_id` = ?")
+                .bind(tenant_id)
                 .fetch_all(&state.db)
                 .await
                 .unwrap_or_default();
@@ -277,8 +286,9 @@ pub async fn list_users(
     }
 
     let mut count_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "SELECT COUNT(*) FROM `user` u WHERE 1=1",
+        "SELECT COUNT(*) FROM `user` u WHERE u.`tenant_id` = ",
     );
+    count_qb.push_bind(tenant_id);
     if let Some(ref pat) = search_pattern {
         count_qb.push(" AND (u.`email` LIKE ");
         count_qb.push_bind(pat);
@@ -305,8 +315,9 @@ pub async fn list_users(
     let total: i64 = count_qb.build_query_scalar().fetch_one(&state.db).await?;
 
     let mut list_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "SELECT u.*, d.`name` AS department_name FROM `user` u LEFT JOIN `department` d ON d.`id` = u.`department_id` WHERE 1=1",
+        "SELECT u.*, d.`name` AS department_name FROM `user` u LEFT JOIN `department` d ON d.`id` = u.`department_id` WHERE u.`tenant_id` = ",
     );
+    list_qb.push_bind(tenant_id);
     if let Some(ref pat) = search_pattern {
         list_qb.push(" AND (u.`email` LIKE ");
         list_qb.push_bind(pat);
@@ -526,7 +537,7 @@ pub async fn change_my_password(
     responses((status = 200, description = "사용자 상세 조회", body = UserItemDto))
 )]
 pub async fn get_user(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<UserItemDto>, AppError> {
@@ -534,9 +545,10 @@ pub async fn get_user(
         "SELECT u.*, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
-         WHERE u.`id` = ? LIMIT 1",
+         WHERE u.`id` = ? AND u.`tenant_id` = ? LIMIT 1",
     )
     .bind(&id)
+    .bind(&admin.0.tenant_id)
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::NotFound("사용자를 찾을 수 없습니다.".to_string()))?;
@@ -553,19 +565,22 @@ pub async fn get_user(
     responses((status = 201, description = "사용자 등록 성공", body = UserItemDto))
 )]
 pub async fn create_user(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<CreateUserDto>,
 ) -> Result<(StatusCode, Json<UserItemDto>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
+    crate::services::entitlement::check_seat_quota(&state, tenant_id).await?;
     let email = dto.email.trim().to_lowercase();
     let Some((_, email_domain)) = email.split_once('@') else {
         return Err(AppError::BadRequest("유효한 이메일 주소를 입력해 주세요.".to_string()));
     };
 
     let domain_active: Option<bool> = sqlx::query_scalar(
-        "SELECT `is_active` FROM `domain` WHERE LOWER(`name`) = ? LIMIT 1",
+        "SELECT `is_active` FROM `domain` WHERE LOWER(`name`) = ? AND `tenant_id` = ? LIMIT 1",
     )
     .bind(email_domain)
+    .bind(tenant_id)
     .fetch_optional(&state.db)
     .await?;
     match domain_active {
@@ -591,7 +606,8 @@ pub async fn create_user(
     }
 
     if let Some(emp_id) = dto.employee_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let emp_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `user` WHERE `employee_id` = ?")
+        let emp_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `employee_id` = ?")
+            .bind(tenant_id)
             .bind(emp_id)
             .fetch_one(&state.db)
             .await?;
@@ -618,10 +634,11 @@ pub async fn create_user(
         .unwrap_or("ACTIVE");
 
     sqlx::query(
-        "INSERT INTO `user` (`id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`, `preferred_language`, `timezone`, `employee_id`, `department_id`, `position`, `job_title`, `phone`, `mobile`, `employment_status`)
-         VALUES (?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `user` (`id`, `tenant_id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`, `preferred_language`, `timezone`, `employee_id`, `department_id`, `position`, `job_title`, `phone`, `mobile`, `employment_status`)
+         VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&user_id)
+    .bind(tenant_id)
     .bind(&email)
     .bind(&password_hash)
     .bind(&user_name_val)
@@ -649,16 +666,18 @@ pub async fn create_user(
         if mb_exists == 0 {
             let mb_id = uuid::Uuid::new_v4().to_string();
             let _ = sqlx::query(
-                "INSERT INTO `mailbox` (`id`, `email`, `domain`, `is_active`) VALUES (?, ?, ?, TRUE)",
+                "INSERT INTO `mailbox` (`id`, `tenant_id`, `email`, `domain`, `is_active`) VALUES (?, ?, ?, ?, TRUE)",
             )
             .bind(mb_id)
+            .bind(tenant_id)
             .bind(&email)
             .bind(domain)
             .execute(&state.db)
             .await;
         } else {
-            let _ = sqlx::query("UPDATE `mailbox` SET `is_active` = TRUE WHERE `email` = ?")
+            let _ = sqlx::query("UPDATE `mailbox` SET `is_active` = TRUE WHERE `email` = ? AND `tenant_id` = ?")
                 .bind(&email)
+                .bind(tenant_id)
                 .execute(&state.db)
                 .await;
         }
@@ -804,22 +823,30 @@ async fn send_welcome_mail(
     responses((status = 200, description = "사용자 수정 성공", body = UserItemDto))
 )]
 pub async fn update_user(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(dto): Json<UpdateUserDto>,
 ) -> Result<Json<UserItemDto>, AppError> {
-    let existing_row = sqlx::query("SELECT `email`, `employee_id`, `resigned_at` FROM `user` WHERE `id` = ? LIMIT 1")
+    let tenant_id = &admin.0.tenant_id;
+    let existing_row = sqlx::query("SELECT `email`, `employee_id`, `resigned_at`, `is_active` FROM `user` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("사용자를 찾을 수 없습니다.".to_string()))?;
     let user_email: String = existing_row.try_get("email").unwrap_or_default();
+    let was_active: bool = existing_row.try_get("is_active").unwrap_or(true);
+
+    if dto.is_active == Some(true) && !was_active {
+        crate::services::entitlement::check_seat_quota(&state, tenant_id).await?;
+    }
 
     if let Some(emp_id) = dto.employee_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let emp_conflict: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM `user` WHERE `employee_id` = ? AND `id` <> ?",
+            "SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `employee_id` = ? AND `id` <> ?",
         )
+        .bind(tenant_id)
         .bind(emp_id)
         .bind(&id)
         .fetch_one(&state.db)
@@ -927,8 +954,9 @@ pub async fn delete_user(
         ));
     }
 
-    let row = sqlx::query("SELECT `email`, `role` FROM `user` WHERE `id` = ?")
+    let row = sqlx::query("SELECT `email`, `role` FROM `user` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("사용자를 찾을 수 없습니다.".to_string()))?;
@@ -936,9 +964,10 @@ pub async fn delete_user(
     let role: String = row.try_get("role").unwrap_or_default();
     let email: String = row.try_get("email").unwrap_or_default();
 
-    if role == "SYSTEM_ADMIN" {
+    if matches!(role.as_str(), "SYSTEM_ADMIN" | "TENANT_ADMIN") {
         let admin_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM `user` WHERE `role` = 'SYSTEM_ADMIN'")
+            sqlx::query_scalar("SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `role` IN ('SYSTEM_ADMIN', 'TENANT_ADMIN')")
+                .bind(&admin.tenant_id)
                 .fetch_one(&state.db)
                 .await?;
         if admin_count <= 1 {
@@ -948,13 +977,15 @@ pub async fn delete_user(
         }
     }
 
-    sqlx::query("DELETE FROM `user` WHERE `id` = ?")
+    sqlx::query("DELETE FROM `user` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.tenant_id)
         .execute(&state.db)
         .await?;
 
-    let _ = sqlx::query("UPDATE `mailbox` SET `is_active` = FALSE WHERE `email` = ?")
+    let _ = sqlx::query("UPDATE `mailbox` SET `is_active` = FALSE WHERE `email` = ? AND `tenant_id` = ?")
         .bind(&email)
+        .bind(&admin.tenant_id)
         .execute(&state.db)
         .await;
 

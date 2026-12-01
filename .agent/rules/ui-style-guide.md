@@ -1,11 +1,11 @@
-# LEMail 신규 웹서비스 UI 스타일 가이드
+# LEMail 웹서비스 UI 스타일 가이드
 
-신규 웹서비스(새 `apps/*` Next.js 앱 또는 신규 라우트)를 추가할 때는 기존 웹메일(`apps/web`)과 일관된 사용자 경험을 유지하기 위해 아래 디자인 시스템, 레이아웃, 컴포넌트 규칙을 준수합니다.
+LEMail 모노레포 내 웹서비스(`apps/web`, `apps/console`, `apps/platform`, `apps/mobile` 및 신규 `apps/*` Next.js 앱)에서 일관된 사용자 경험을 유지하고 반복적인 레이아웃·팝업 오류를 방지하기 위해 아래 디자인 시스템, 프레임워크, 레이아웃, 컴포넌트 규칙을 준수합니다.
 
 ---
 
 ## 1. 기술 스택 및 기본 설정
-- **프레임워크**: `Next.js 15` (App Router) + `React 19` + `TypeScript`
+- **프레임워크**: `Next.js 16` (App Router) + `React 19` + `TypeScript`
 - **스타일링**: `Tailwind CSS 3` (`darkMode: 'class'`), `clsx`, `tailwind-merge`
 - **아이콘**: `lucide-react` (단일 아이콘 라이브러리 사용, 임의 SVG 남용 금지)
 - **HTML 기본 설정** (`app/layout.tsx`):
@@ -64,7 +64,22 @@
 
 ---
 
-## 4. 공통 UI 컴포넌트 및 유틸리티 클래스
+## 4. 팝업(모달) 구현 필수 규칙
+
+1. **상단 흰 공백 방지 (`!mt-0` 필수)**:
+   - 페이지 루트나 섹션에 `space-y-*`(예: `space-y-6`)가 적용된 컨테이너 내부에 `fixed inset-0` 모달 오버레이를 두면 Tailwind의 `> * + * { margin-top }` 규칙이 오버레이에 적용되어 화면 최상단에 흰 공백(예: 24px)이 발생합니다.
+   - **모든 `fixed inset-0` 모달/오버레이 클래스에는 반드시 `!mt-0`을 포함**하거나, `space-y-*` 컨테이너 바깥(또는 React Fragment `<>...</>`의 최상위 형제 노드)에 배치합니다.
+   ```tsx
+   <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4">
+   ```
+2. **배경 클릭 닫기 방지 (`apps/platform` 표준)**:
+   - 폼 입력 중 실수로 모달 밖을 클릭해 입력 내용이 유실되는 것을 방지하기 위해, 모달 배경(`fixed inset-0`)에는 `onClick` 닫기 핸들러를 두지 않고 **닫기(`X`) / `취소` 버튼으로만 닫히도록** 구성합니다.
+3. **모달 내 선택박스 (`SelectDropdown`)**:
+   - 네이티브 `<select>` 대신 Portal 기반 `SelectDropdown` 컴포넌트를 사용하여 모달 `overflow-hidden` 영역에서도 드롭다운 메뉴가 잘리지 않고 일관된 UI를 유지합니다.
+
+---
+
+## 5. 공통 UI 컴포넌트 및 유틸리티 클래스
 
 `apps/web/src/components/common/` 및 `apps/web/src/app/globals.css`에 정의된 패턴을 우선 재사용합니다.
 
@@ -85,7 +100,7 @@
 
 ---
 
-## 5. 신규 웹서비스 추가 시 체크리스트
+## 6. 신규 웹서비스 추가 시 체크리스트
 1. `apps/<new-service>/`에 `tailwind.config.ts` (`primary` 컬러 확장) 및 `globals.css` (기본 변수, `.btn*`, `.form-*`, `@media print`)를 `apps/web`과 동일하게 구성한다.
 2. 레이아웃 셸(`DashboardLayout`, `Header`, `Sidebar`) 및 공통 컴포넌트(`PageHeader`, `SearchInput`, `SelectDropdown` 등)를 `apps/web` 규격에 맞춰 적용한다.
 3. 모노레포 연동 파일(`package.json`, `ecosystem.config.js`, `scripts/package-dist.js`, `scripts/sync-workspace-deps.js`, `.versionrc.json`) 및 문서(`README.md`, `docs/`)를 `project-architecture-standards.md` 규칙에 따라 함께 갱신한다.

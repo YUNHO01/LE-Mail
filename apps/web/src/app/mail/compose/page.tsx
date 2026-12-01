@@ -733,7 +733,7 @@ function ComposeMailContent() {
                     role="alertdialog"
                     aria-busy="true"
                     aria-modal="true"
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+                    className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-200"
                 >
                     <div className="relative w-full max-w-md rounded-2xl bg-white p-6 sm:p-8 shadow-2xl border border-slate-100 flex flex-col items-center text-center space-y-5">
                         {/* 상단 애니메이션 아이콘 */}
@@ -1214,7 +1214,7 @@ function ComposeMailContent() {
             {/* Mobile/Tablet Address Book Drawer */}
             {mobileAddressBookOpen && (
                 <div
-                    className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs lg:hidden"
+                    className="!mt-0 fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs lg:hidden"
                     onClick={handleCloseMobileAddressBook}
                 >
                     <div

@@ -24,6 +24,8 @@ fn is_exempt_path(path: &str) -> bool {
         || path.starts_with("/api/v1/auth")
         || path.starts_with("/api/admin/license")
         || path.starts_with("/api/v1/admin/license")
+        || path.starts_with("/api/platform/license")
+        || path.starts_with("/api/v1/platform/license")
         || path.starts_with("/api/license/public")
         || path.starts_with("/api/docs")
         || path.starts_with("/api/health")

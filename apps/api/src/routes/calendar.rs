@@ -77,8 +77,9 @@ pub async fn list_calendars(
     user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<CalendarDto>>, AppError> {
-    let own_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `calendar` WHERE `user_id` = ?")
+    let own_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `calendar` WHERE `user_id` = ? AND `tenant_id` = ?")
         .bind(&user.id)
+        .bind(&user.tenant_id)
         .fetch_one(&state.db)
         .await
         .unwrap_or(0);
@@ -86,10 +87,11 @@ pub async fn list_calendars(
     if own_count == 0 {
         let cal_id = uuid::Uuid::new_v4().to_string();
         let _ = sqlx::query(
-            "INSERT INTO `calendar` (`id`, `user_id`, `name`, `color`, `type`, `is_default`, `is_visible`, `sort_order`)
-             VALUES (?, ?, '내 일정', '#0284c7', 'PERSONAL', TRUE, TRUE, 0)",
+            "INSERT INTO `calendar` (`id`, `tenant_id`, `user_id`, `name`, `color`, `type`, `is_default`, `is_visible`, `sort_order`)
+             VALUES (?, ?, ?, '내 일정', '#0284c7', 'PERSONAL', TRUE, TRUE, 0)",
         )
         .bind(&cal_id)
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .execute(&state.db)
         .await;
@@ -99,9 +101,10 @@ pub async fn list_calendars(
         "SELECT c.`id`, c.`user_id`, c.`name`, c.`color`, c.`type`, c.`is_default`, c.`is_visible`, c.`sort_order`, u.`name` AS `owner_name`
          FROM `calendar` c
          LEFT JOIN `user` u ON u.`id` = c.`user_id`
-         WHERE c.`user_id` = ? OR c.`type` = 'SHARED'
+         WHERE c.`tenant_id` = ? AND (c.`user_id` = ? OR c.`type` = 'SHARED')
          ORDER BY (c.`user_id` = ?) DESC, c.`is_default` DESC, c.`sort_order` ASC, c.`created_at` ASC",
     )
+    .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(&user.id)
     .fetch_all(&state.db)
@@ -151,9 +154,10 @@ pub async fn create_calendar(
     let is_visible = dto.is_visible.unwrap_or(true);
     let sort_order = dto.sort_order.unwrap_or(1);
     sqlx::query(
-        "INSERT INTO `calendar` (`id`, `user_id`, `name`, `color`, `type`, `is_visible`, `sort_order`) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `calendar` (`id`, `tenant_id`, `user_id`, `name`, `color`, `type`, `is_visible`, `sort_order`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(dto.name.trim())
     .bind(&color)
@@ -371,8 +375,9 @@ pub async fn list_events(
     let start_str = range_start.format("%Y-%m-%d").to_string();
     let end_str = range_end.format("%Y-%m-%d").to_string();
     if let Ok(holidays) = sqlx::query(
-        "SELECT `holiday_date`, `name` FROM `system_holiday` WHERE `is_active` = TRUE AND `holiday_date` >= ? AND `holiday_date` <= ? ORDER BY `holiday_date` ASC",
+        "SELECT `holiday_date`, `name` FROM `system_holiday` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `holiday_date` >= ? AND `holiday_date` <= ? ORDER BY `holiday_date` ASC",
     )
+    .bind(&user.tenant_id)
     .bind(&start_str)
     .bind(&end_str)
     .fetch_all(&state.db)
@@ -447,10 +452,11 @@ pub async fn create_event(
 
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO `calendar_event` (`id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `rrule`, `recurrence_end_at`, `reminder_minutes_before`, `reminder_channel`, `source_mail_id`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `calendar_event` (`id`, `tenant_id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `rrule`, `recurrence_end_at`, `reminder_minutes_before`, `reminder_channel`, `source_mail_id`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(&user.tenant_id)
     .bind(&dto.calendar_id)
     .bind(&user.id)
     .bind(dto.title.trim())
@@ -486,9 +492,10 @@ pub async fn create_event(
                 .unwrap_or("PENDING");
             let att_id = uuid::Uuid::new_v4().to_string();
             let _ = sqlx::query(
-                "INSERT INTO `calendar_event_attendee` (`id`, `event_id`, `email`, `name`, `rsvp_status`) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO `calendar_event_attendee` (`id`, `tenant_id`, `event_id`, `email`, `name`, `rsvp_status`) VALUES (?, ?, ?, ?, ?, ?)",
             )
             .bind(att_id)
+            .bind(&user.tenant_id)
             .bind(&id)
             .bind(email)
             .bind(name)
@@ -541,7 +548,7 @@ pub async fn delete_event(
     responses((status = 200, description = "시스템 공휴일 목록"))
 )]
 pub async fn list_holidays(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Vec<serde_json::Value>>, AppError> {
@@ -549,16 +556,18 @@ pub async fn list_holidays(
     let rows = if let Some(y) = year_filter {
         sqlx::query(
             "SELECT `id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`, `is_active`
-             FROM `system_holiday` WHERE `year` = ? ORDER BY `holiday_date` ASC",
+             FROM `system_holiday` WHERE `tenant_id` = ? AND `year` = ? ORDER BY `holiday_date` ASC",
         )
+        .bind(&admin.tenant_id)
         .bind(y)
         .fetch_all(&state.db)
         .await?
     } else {
         sqlx::query(
             "SELECT `id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`, `is_active`
-             FROM `system_holiday` ORDER BY `holiday_date` ASC",
+             FROM `system_holiday` WHERE `tenant_id` = ? ORDER BY `holiday_date` ASC",
         )
+        .bind(&admin.tenant_id)
         .fetch_all(&state.db)
         .await?
     };
@@ -588,12 +597,13 @@ pub async fn list_holidays(
     responses((status = 200, description = "공휴일 삭제"))
 )]
 pub async fn delete_holiday(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let res = sqlx::query("DELETE FROM `system_holiday` WHERE `id` = ?")
+    let res = sqlx::query("DELETE FROM `system_holiday` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&admin.tenant_id)
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {
@@ -817,9 +827,10 @@ pub async fn import_ics(
         let s = dt_start.unwrap_or_else(|| Utc::now().naive_utc());
         let e = dt_end.unwrap_or_else(|| s + chrono::Duration::hours(1));
         if sqlx::query(
-            "INSERT INTO `calendar_event` (`id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `rrule`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO `calendar_event` (`id`, `tenant_id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `rrule`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&user.tenant_id)
         .bind(&cal_id)
         .bind(&user.id)
         .bind(&summary)
@@ -840,12 +851,13 @@ pub async fn import_ics(
 
 #[utoipa::path(get, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 조회")))]
 pub async fn get_holiday_settings(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
 ) -> Json<serde_json::Value> {
     let rows = sqlx::query(
-        "SELECT `key`, `value` FROM `system_settings` WHERE `key` IN ('HOLIDAY_KASI_API_KEY', 'HOLIDAY_AUTO_SYNC', 'HOLIDAY_ICS_URL')",
+        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN ('HOLIDAY_KASI_API_KEY', 'HOLIDAY_AUTO_SYNC', 'HOLIDAY_ICS_URL')",
     )
+    .bind(&admin.tenant_id)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
@@ -869,7 +881,7 @@ pub async fn get_holiday_settings(
 
 #[utoipa::path(patch, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 저장")))]
 pub async fn update_holiday_settings(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
@@ -881,9 +893,10 @@ pub async fn update_holiday_settings(
     for (k, v_opt) in pairs {
         if let Some(v) = v_opt {
             let _ = sqlx::query(
-                "INSERT INTO `system_settings` (`id`, `key`, `value`, `category`, `value_type`) VALUES (?, ?, ?, 'SERVER', 'string') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+                "INSERT INTO `system_settings` (`id`, `tenant_id`, `key`, `value`, `category`, `value_type`) VALUES (?, ?, ?, ?, 'SERVER', 'string') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
             )
             .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&admin.tenant_id)
             .bind(k)
             .bind(v)
             .execute(&state.db)
@@ -895,7 +908,7 @@ pub async fn update_holiday_settings(
 
 #[utoipa::path(post, path = "/api/admin/holidays/sync", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화")))]
 pub async fn sync_holidays(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     raw_body: String,
 ) -> Result<Json<serde_json::Value>, AppError> {
@@ -907,8 +920,9 @@ pub async fn sync_holidays(
         .unwrap_or_else(|| chrono::Datelike::year(&Utc::now()) as i64) as i32;
 
     let ics_url: Option<String> = sqlx::query_scalar(
-        "SELECT `value` FROM `system_settings` WHERE `key` = 'HOLIDAY_ICS_URL' LIMIT 1",
+        "SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'HOLIDAY_ICS_URL' LIMIT 1",
     )
+    .bind(&admin.tenant_id)
     .fetch_optional(&state.db)
     .await
     .ok()
@@ -936,15 +950,17 @@ pub async fn sync_holidays(
                             let y = chrono::Datelike::year(&dt);
                             if y == target_year {
                                 let hd = dt.format("%Y-%m-%d").to_string();
-                                let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `system_holiday` WHERE `holiday_date` = ? AND `name` = ?")
+                                let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `system_holiday` WHERE `tenant_id` = ? AND `holiday_date` = ? AND `name` = ?")
+                                    .bind(&admin.tenant_id)
                                     .bind(&hd)
                                     .bind(&summary)
                                     .fetch_one(&state.db)
                                     .await
                                     .unwrap_or(0);
                                 if exists == 0 {
-                                    let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, 'ICS_IMPORT')")
+                                    let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, 'ICS_IMPORT')")
                                         .bind(uuid::Uuid::new_v4().to_string())
+                                        .bind(&admin.tenant_id)
                                         .bind(&hd)
                                         .bind(y)
                                         .bind(&summary)
@@ -965,7 +981,7 @@ pub async fn sync_holidays(
 
 #[utoipa::path(post, path = "/api/admin/holidays/import-ics", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 ICS 가져오기")))]
 pub async fn import_holidays_ics(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
@@ -992,8 +1008,9 @@ pub async fn import_holidays_ics(
             if let Some(dt) = dt_opt {
                 let hd = dt.format("%Y-%m-%d").to_string();
                 let y = chrono::Datelike::year(&dt);
-                let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, 'ICS_IMPORT')")
+                let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, 'ICS_IMPORT')")
                     .bind(uuid::Uuid::new_v4().to_string())
+                    .bind(&admin.tenant_id)
                     .bind(&hd)
                     .bind(y)
                     .bind(&summary)
@@ -1009,7 +1026,7 @@ pub async fn import_holidays_ics(
 
 #[utoipa::path(post, path = "/api/admin/holidays", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 201, description = "공휴일 추가")))]
 pub async fn create_holiday(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
@@ -1018,23 +1035,23 @@ pub async fn create_holiday(
     let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("공휴일");
     let year = body.get("year").and_then(|v| v.as_i64()).unwrap_or(2026) as i32;
     let is_sub = body.get("isSubstitute").and_then(|v| v.as_bool()).unwrap_or(false);
-    sqlx::query("INSERT INTO `system_holiday` (`id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, 'ADMIN_MANUAL')")
-        .bind(&id).bind(holiday_date).bind(year).bind(name).bind(is_sub)
+    sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, 'ADMIN_MANUAL')")
+        .bind(&id).bind(&admin.tenant_id).bind(holiday_date).bind(year).bind(name).bind(is_sub)
         .execute(&state.db).await?;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id, "holidayDate": holiday_date, "name": name, "year": year }))))
 }
 
 #[utoipa::path(patch, path = "/api/admin/holidays/{id}", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 수정")))]
 pub async fn update_holiday(
-    _admin: AdminUser,
+    AdminUser(admin): AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let name = body.get("name").and_then(|v| v.as_str());
     let is_active = body.get("isActive").and_then(|v| v.as_bool());
-    sqlx::query("UPDATE `system_holiday` SET `name` = COALESCE(?, `name`), `is_active` = COALESCE(?, `is_active`) WHERE `id` = ?")
-        .bind(name).bind(is_active).bind(&id)
+    sqlx::query("UPDATE `system_holiday` SET `name` = COALESCE(?, `name`), `is_active` = COALESCE(?, `is_active`) WHERE `id` = ? AND `tenant_id` = ?")
+        .bind(name).bind(is_active).bind(&id).bind(&admin.tenant_id)
         .execute(&state.db).await?;
     Ok(Json(serde_json::json!({ "success": true, "id": id })))
 }

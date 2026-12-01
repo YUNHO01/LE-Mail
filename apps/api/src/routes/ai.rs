@@ -158,13 +158,27 @@ async fn call_ai_provider(
     }
 }
 
-async fn fetch_ai_policy(db: &sqlx::MySqlPool) -> (bool, bool, Vec<String>, i64) {
-    let rows = sqlx::query(
-        "SELECT `key`, `value` FROM `system_settings` WHERE `key` IN ('AI_PERSONAL_EXTERNAL_ENABLED', 'AI_IMAGE_ANALYSIS_ENABLED', 'AI_ALLOWED_PROVIDERS', 'AI_MAX_CONTEXT_CHARS')",
+async fn fetch_ai_policy_for_tenant(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+) -> (bool, bool, Vec<String>, i64) {
+    let mut rows = sqlx::query(
+        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN ('AI_PERSONAL_EXTERNAL_ENABLED', 'AI_IMAGE_ANALYSIS_ENABLED', 'AI_ALLOWED_PROVIDERS', 'AI_MAX_CONTEXT_CHARS')",
     )
+    .bind(tenant_id)
     .fetch_all(db)
     .await
     .unwrap_or_default();
+
+    if rows.is_empty() && tenant_id != crate::db::DEFAULT_TENANT_ID {
+        rows = sqlx::query(
+            "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN ('AI_PERSONAL_EXTERNAL_ENABLED', 'AI_IMAGE_ANALYSIS_ENABLED', 'AI_ALLOWED_PROVIDERS', 'AI_MAX_CONTEXT_CHARS')",
+        )
+        .bind(crate::db::DEFAULT_TENANT_ID)
+        .fetch_all(db)
+        .await
+        .unwrap_or_default();
+    }
 
     let mut map = std::collections::HashMap::<String, String>::new();
     for r in rows {
@@ -193,6 +207,10 @@ async fn fetch_ai_policy(db: &sqlx::MySqlPool) -> (bool, bool, Vec<String>, i64)
     (personal_external, image_analysis, allowed_providers, max_context_chars)
 }
 
+async fn fetch_ai_policy(db: &sqlx::MySqlPool) -> (bool, bool, Vec<String>, i64) {
+    fetch_ai_policy_for_tenant(db, crate::db::DEFAULT_TENANT_ID).await
+}
+
 #[utoipa::path(
     get,
     path = "/api/ai/policy",
@@ -201,11 +219,11 @@ async fn fetch_ai_policy(db: &sqlx::MySqlPool) -> (bool, bool, Vec<String>, i64)
     responses((status = 200, description = "전역 AI 지원 정책 조회"))
 )]
 pub async fn get_ai_policy(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let (personal_external, image_analysis, allowed_providers, max_context_chars) =
-        fetch_ai_policy(&state.db).await;
+        fetch_ai_policy_for_tenant(&state.db, &user.tenant_id).await;
 
     Ok(Json(serde_json::json!({
         "personalExternalAiEnabled": personal_external,
@@ -346,10 +364,11 @@ pub async fn update_ai_settings(
     } else {
         let id = uuid::Uuid::new_v4().to_string();
         sqlx::query(
-            "INSERT INTO `user_ai_settings` (`id`, `user_id`, `is_enabled`, `provider`, `model`, `api_key_encrypted`, `custom_base_url`, `response_tone`, `preferred_language`, `auto_summarize_on_read`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO `user_ai_settings` (`id`, `tenant_id`, `user_id`, `is_enabled`, `provider`, `model`, `api_key_encrypted`, `custom_base_url`, `response_tone`, `preferred_language`, `auto_summarize_on_read`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(dto.is_enabled.unwrap_or(false))
         .bind(dto.provider.as_deref().unwrap_or("OPENAI"))
@@ -550,11 +569,12 @@ pub async fn summarize_mail(
         let acts_str = serde_json::to_string(&action_items).unwrap_or_else(|_| "[]".to_string());
         let dates_str = serde_json::to_string(&key_dates).unwrap_or_else(|_| "[]".to_string());
         let _ = sqlx::query(
-            "INSERT INTO `user_mail_ai_summaries` (`id`, `user_id`, `message_id`, `preferred_language`, `content_hash`, `provider`, `model`, `summary`, `action_items_json`, `key_dates_json`)
-             VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?)
+            "INSERT INTO `user_mail_ai_summaries` (`id`, `tenant_id`, `user_id`, `message_id`, `preferred_language`, `content_hash`, `provider`, `model`, `summary`, `action_items_json`, `key_dates_json`)
+             VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE `summary` = VALUES(`summary`), `action_items_json` = VALUES(`action_items_json`), `key_dates_json` = VALUES(`key_dates_json`), `provider` = VALUES(`provider`), `model` = VALUES(`model`)",
         )
         .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(mid)
         .bind(&lang)

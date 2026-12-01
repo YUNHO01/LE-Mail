@@ -1089,10 +1089,11 @@ impl MessageHandler {
                     .await;
             } else {
                 let _ = sqlx::query(
-                    "INSERT INTO user_mail (id, user_id, folder_id, message_id, uid, is_read, is_starred, is_deleted, is_answered, is_draft, created_at) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                    "INSERT INTO user_mail (id, tenant_id, user_id, folder_id, message_id, uid, is_read, is_starred, is_deleted, is_answered, is_draft, created_at) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
                 )
                 .bind(Uuid::new_v4().to_string())
+                .bind(&user.tenant_id)
                 .bind(&user.id)
                 .bind(&target_folder.id)
                 .bind(&msg.message_id)

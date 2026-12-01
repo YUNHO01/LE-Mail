@@ -70,15 +70,42 @@ pub struct DefaultAdminConfig {
     pub name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeploymentMode {
+    Onprem,
+    Saas,
+}
+
+impl DeploymentMode {
+    pub fn from_env_str(val: &str) -> Self {
+        match val.trim().to_ascii_lowercase().as_str() {
+            "saas" => Self::Saas,
+            _ => Self::Onprem,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn as_db_str(&self) -> &'static str {
+        match self {
+            Self::Onprem => "ONPREM",
+            Self::Saas => "SAAS",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct AppConfig {
     pub port: u16,
     pub worker_concurrency: usize,
+    pub deployment_mode: DeploymentMode,
+    pub saas_base_mail_domain: String,
     pub smtp: SmtpConfig,
     pub database: DatabaseConfig,
     pub redis: RedisConfig,
     pub auth: AuthConfig,
     pub default_admin: DefaultAdminConfig,
+    pub default_platform_admin: DefaultAdminConfig,
 }
 
 /// Load `.env` from current or parent directories (matching apps/api ConfigModule behavior).
@@ -112,6 +139,8 @@ impl AppConfig {
         Self {
             port: env_parse("PORT", 9200),
             worker_concurrency: env_parse("WORKER_CONCURRENCY", 5),
+            deployment_mode: DeploymentMode::from_env_str(&env_or("DEPLOYMENT_MODE", "onprem")),
+            saas_base_mail_domain: env_or("SAAS_BASE_MAIL_DOMAIN", "lemail.cloud"),
             smtp: SmtpConfig {
                 port: env_parse("SMTP_PORT", 2525),
                 spool_dir: env::var("MAIL_SPOOL_DIR")
@@ -148,6 +177,11 @@ impl AppConfig {
                 email: env_or("DEFAULT_ADMIN_EMAIL", "admin@lineedge.com"),
                 password: env_or("DEFAULT_ADMIN_PASSWORD", "admin1234!"),
                 name: env_or("DEFAULT_ADMIN_NAME", "시스템관리자"),
+            },
+            default_platform_admin: DefaultAdminConfig {
+                email: env_or("DEFAULT_PLATFORM_ADMIN_EMAIL", "platform@lemail.cloud"),
+                password: env_or("DEFAULT_PLATFORM_ADMIN_PASSWORD", "platform1234!"),
+                name: env_or("DEFAULT_PLATFORM_ADMIN_NAME", "플랫폼운영자"),
             },
         }
     }

@@ -407,10 +407,11 @@ pub async fn create_contact(
 ) -> Result<(StatusCode, Json<ContactDto>), AppError> {
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO `contact` (`id`, `user_id`, `group_id`, `name`, `email`, `phone`, `company`, `department`, `position`, `company_phone`, `company_fax`, `mobile_country_code`, `birthday`, `postal_code`, `address`, `address_detail`, `website_url`, `memo`, `is_starred`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `contact` (`id`, `tenant_id`, `user_id`, `group_id`, `name`, `email`, `phone`, `company`, `department`, `position`, `company_phone`, `company_fax`, `mobile_country_code`, `birthday`, `postal_code`, `address`, `address_detail`, `website_url`, `memo`, `is_starred`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(&dto.group_id)
     .bind(dto.name.trim())
@@ -656,9 +657,10 @@ pub async fn create_group(
     let color = dto.color.unwrap_or_else(|| "#0284c7".to_string());
     let sort_order = dto.sort_order.unwrap_or(0);
     sqlx::query(
-        "INSERT INTO `contact_group` (`id`, `user_id`, `name`, `color`, `sort_order`) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO `contact_group` (`id`, `tenant_id`, `user_id`, `name`, `color`, `sort_order`) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(dto.name.trim())
     .bind(&color)
@@ -1485,10 +1487,11 @@ pub async fn import_contacts(
         }
 
         match sqlx::query(
-            "INSERT INTO `contact` (`id`, `user_id`, `group_id`, `name`, `email`, `phone`, `company`, `department`, `position`, `company_phone`, `company_fax`, `mobile_country_code`, `birthday`, `postal_code`, `address`, `address_detail`, `website_url`, `memo`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO `contact` (`id`, `tenant_id`, `user_id`, `group_id`, `name`, `email`, `phone`, `company`, `department`, `position`, `company_phone`, `company_fax`, `mobile_country_code`, `birthday`, `postal_code`, `address`, `address_detail`, `website_url`, `memo`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(&group_id)
         .bind(&pc.name)

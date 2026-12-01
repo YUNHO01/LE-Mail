@@ -189,10 +189,11 @@ impl AppendHandler {
 
         // 1. mail_message 적재
         if let Err(e) = sqlx::query(
-            "INSERT INTO mail_message (id, direction, message_id, sender, subject, raw_file_path, status, created_at) \
-             VALUES (?, 'OUTBOUND', ?, ?, ?, ?, 'PROCESSED', NOW())",
+            "INSERT INTO mail_message (id, tenant_id, direction, message_id, sender, subject, raw_file_path, status, created_at) \
+             VALUES (?, ?, 'OUTBOUND', ?, ?, ?, ?, 'PROCESSED', NOW())",
         )
         .bind(&mail_id)
+        .bind(&user.tenant_id)
         .bind(&meta.message_id_header)
         .bind(&meta.from)
         .bind(&meta.subject)
@@ -215,8 +216,9 @@ impl AppendHandler {
         // 2. mail_recipient 적재
         for to_addr in &meta.to_recipients {
             let _ = sqlx::query(
-                "INSERT INTO mail_recipient (message_id, `type`, address) VALUES (?, 'TO', ?)",
+                "INSERT INTO mail_recipient (tenant_id, message_id, `type`, address) VALUES (?, ?, 'TO', ?)",
             )
+            .bind(&user.tenant_id)
             .bind(&mail_id)
             .bind(to_addr)
             .execute(db.pool())
@@ -235,10 +237,11 @@ impl AppendHandler {
         // 4. user_mail 적재
         let user_mail_id = Uuid::new_v4().to_string();
         let _ = sqlx::query(
-            "INSERT INTO user_mail (id, user_id, folder_id, message_id, uid, is_read, is_starred, is_deleted, is_answered, is_draft, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+            "INSERT INTO user_mail (id, tenant_id, user_id, folder_id, message_id, uid, is_read, is_starred, is_deleted, is_answered, is_draft, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
         )
         .bind(&user_mail_id)
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(&folder.id)
         .bind(&mail_id)

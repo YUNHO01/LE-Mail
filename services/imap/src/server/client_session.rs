@@ -86,6 +86,7 @@ impl AsyncWrite for ImapStream {
 #[derive(Debug, Clone)]
 pub struct AuthenticatedUser {
     pub id: String,
+    pub tenant_id: String,
     pub email: String,
     pub name: String,
 }

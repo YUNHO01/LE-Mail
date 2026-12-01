@@ -1,5 +1,5 @@
 use crate::error::AppError;
-use crate::middleware::auth::AdminUser;
+use crate::middleware::auth::{AdminUser, PlatformAdminUser};
 use crate::services::license::{
     format_brand_name, get_license_status, register_license, SystemLicenseInfo,
 };
@@ -65,11 +65,48 @@ pub async fn get_admin_license_status(
     security(("bearerAuth" = [])),
     request_body = RegisterLicenseDto,
     responses(
-        (status = 201, description = "라이선스 등록 성공", body = SystemLicenseInfo)
+        (status = 201, description = "라이선스 등록 성공 (플랫폼 운영자 전용)", body = SystemLicenseInfo)
     )
 )]
 pub async fn post_register_license(
     _admin: AdminUser,
+    State(_state): State<AppState>,
+    Json(_dto): Json<RegisterLicenseDto>,
+) -> Result<(StatusCode, Json<SystemLicenseInfo>), AppError> {
+    Err(AppError::Forbidden(
+        "라이선스 등록은 플랫폼 운영 콘솔(Platform)에서만 수행할 수 있습니다.".to_string(),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/platform/license/status",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "플랫폼 전역 라이선스 상태 조회 (PLATFORM_ADMIN 전용)", body = SystemLicenseInfo)
+    )
+)]
+pub async fn get_platform_license_status(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<SystemLicenseInfo>, AppError> {
+    let status = get_license_status(&state.db).await?;
+    Ok(Json(status))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/platform/license/register",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    request_body = RegisterLicenseDto,
+    responses(
+        (status = 201, description = "플랫폼 전역 라이선스 등록 성공 (PLATFORM_ADMIN 전용)", body = SystemLicenseInfo)
+    )
+)]
+pub async fn post_platform_register_license(
+    _admin: PlatformAdminUser,
     State(state): State<AppState>,
     Json(dto): Json<RegisterLicenseDto>,
 ) -> Result<(StatusCode, Json<SystemLicenseInfo>), AppError> {

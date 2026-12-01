@@ -124,9 +124,10 @@ async fn process_inbound_job(
                     .unwrap_or_else(|| "application/octet-stream".to_string());
                 let att_id = uuid::Uuid::new_v4().to_string();
                 let _ = sqlx::query(
-                    "INSERT INTO `mail_attachment` (`id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO `mail_attachment` (`id`, `tenant_id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(att_id)
+                .bind(&job.tenant_id)
                 .bind(&job.message_id)
                 .bind(&safe_name)
                 .bind(&ctype)
@@ -140,7 +141,7 @@ async fn process_inbound_job(
 
     // Deliver to each recipient's mailbox folder
     for rcpt in &job.recipients {
-        let user_row = sqlx::query("SELECT `id` FROM `user` WHERE `email` = ? LIMIT 1")
+        let user_row = sqlx::query("SELECT `id`, `tenant_id` FROM `user` WHERE `email` = ? LIMIT 1")
             .bind(rcpt)
             .fetch_optional(pool)
             .await
@@ -149,6 +150,9 @@ async fn process_inbound_job(
 
         let Some(user_row) = user_row else { continue };
         let user_id: String = user_row.try_get("id").unwrap_or_default();
+        let user_tenant_id: String = user_row
+            .try_get::<String, _>("tenant_id")
+            .unwrap_or_else(|_| job.tenant_id.clone());
 
         let folder_row = sqlx::query(
             "SELECT `id`, `uidnext` FROM `mail_folder` WHERE `user_id` = ? AND `type` = ? LIMIT 1",
@@ -166,9 +170,10 @@ async fn process_inbound_job(
 
         let um_id = uuid::Uuid::new_v4().to_string();
         let insert_res = sqlx::query(
-            "INSERT INTO `user_mail` (`id`, `user_id`, `folder_id`, `message_id`, `uid`) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO `user_mail` (`id`, `tenant_id`, `user_id`, `folder_id`, `message_id`, `uid`) VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(um_id)
+        .bind(&user_tenant_id)
         .bind(&user_id)
         .bind(&folder_id)
         .bind(&job.message_id)

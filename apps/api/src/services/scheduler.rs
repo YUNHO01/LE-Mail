@@ -179,45 +179,25 @@ pub fn start_background_schedulers(state: AppState) {
         }
     });
 
-    // 3. AMS auto-sync scheduler (checks every 60s)
-    let st_ams = state;
+    // 3. API error logs retention cleanup (keep 15 days max, run every 1 hour)
+    let st_err_logs = state;
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
-        let mut last_sync = Utc::now() - chrono::Duration::hours(24);
+        let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
             interval.tick().await;
-            let enabled = sqlx::query_scalar::<_, String>(
-                "SELECT `value` FROM `system_settings` WHERE `key` = 'AMS_SYNC_ENABLED' LIMIT 1",
-            )
-            .fetch_optional(&st_ams.db)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|v| v == "true" || v == "1");
-            if !enabled {
-                continue;
-            }
-            let mins = sqlx::query_scalar::<_, String>(
-                "SELECT `value` FROM `system_settings` WHERE `key` = 'AMS_SYNC_INTERVAL_MINUTES' LIMIT 1",
-            )
-            .fetch_optional(&st_ams.db)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(60)
-            .clamp(5, 1440);
-            if Utc::now() - last_sync >= chrono::Duration::minutes(mins) {
-                last_sync = Utc::now();
-                let admin = crate::middleware::auth::AdminUser(crate::middleware::auth::AuthUser {
-                    id: "scheduler".to_string(),
-                    email: "scheduler@localhost".to_string(),
-                    name: "AMS Scheduler".to_string(),
-                    role: "SYSTEM_ADMIN".to_string(),
-                    is_active: true,
-                });
-                if let Err(e) = crate::routes::org::pull_sync(admin, axum::extract::State(st_ams.clone())).await {
-                    tracing::warn!("AMS auto-sync failed: {:?}", e);
+            loop {
+                match sqlx::query(
+                    "DELETE FROM `api_error_logs` WHERE `created_at` < DATE_SUB(NOW(), INTERVAL 15 DAY) LIMIT 5000",
+                )
+                .execute(&st_err_logs.db)
+                .await
+                {
+                    Ok(res) if res.rows_affected() >= 5000 => continue,
+                    Ok(_) => break,
+                    Err(e) => {
+                        tracing::debug!("Failed to prune api_error_logs: {}", e);
+                        break;
+                    }
                 }
             }
         }

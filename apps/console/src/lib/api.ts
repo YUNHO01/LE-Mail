@@ -2,10 +2,7 @@ import type {
   CreateOrgRankDto,
   CreateOrgTitleDto,
   DepartmentDto,
-  EmploymentStatus,
   OrgRankDto,
-  OrgSyncStatus,
-  OrgSyncType,
   OrgTitleDto,
   RankPresetType,
   UpdateOrgRankDto,
@@ -126,20 +123,6 @@ export interface DepartmentTreeNodeDto extends DepartmentDto {
   children: DepartmentTreeNodeDto[];
 }
 
-export interface OrgSyncLogDto {
-  id: string;
-  syncType: OrgSyncType;
-  status: OrgSyncStatus;
-  totalCount: number;
-  createdCount: number;
-  updatedCount: number;
-  deactivatedCount: number;
-  skippedCount: number;
-  errorSummary: string | null;
-  startedAt: string;
-  finishedAt: string | null;
-}
-
 export const orgApi = {
   getDepartments: (includeInactive = false) =>
     fetchApi<DepartmentDto[]>(
@@ -241,82 +224,5 @@ export const orgApi = {
     fetchApi<{ deletedCount: number }>('/org/titles/bulk-delete', {
       method: 'POST',
       body: JSON.stringify({ ids }),
-    }),
-
-  syncAms: (payload: {
-    syncType?: OrgSyncType;
-    autoProvisionMailbox?: boolean;
-    sendWelcomeMail?: boolean;
-    departments?: Array<{
-      amsDeptId: string;
-      code?: string | null;
-      parentAmsDeptId?: string | null;
-      name: string;
-      sortOrder?: number;
-      managerEmployeeId?: string | null;
-      isActive?: boolean;
-    }>;
-    employees?: Array<{
-      employeeNumber: string;
-      amsUserId?: string | null;
-      name: string;
-      email?: string | null;
-      amsDeptId?: string | null;
-      departmentCode?: string | null;
-      position?: string | null;
-      jobTitle?: string | null;
-      phone?: string | null;
-      mobile?: string | null;
-      employmentStatus?: EmploymentStatus;
-      mailEnabled?: boolean;
-    }>;
-  }) =>
-    fetchApi<OrgSyncLogDto>('/org/sync/ams', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  getSyncLogs: (limit = 20) =>
-    fetchApi<OrgSyncLogDto[]>(`/org/sync/logs?limit=${limit}`),
-
-  getSyncSettings: () =>
-    fetchApi<{
-      enabled: boolean;
-      apiUrl: string;
-      departmentsApiUrl: string;
-      usersApiUrl: string;
-      hasApiToken: boolean;
-      intervalMinutes: number;
-      autoProvisionMailbox: boolean;
-      sendWelcomeMail: boolean;
-    }>('/org/sync/settings'),
-
-  updateSyncSettings: (dto: {
-    enabled?: boolean;
-    apiUrl?: string;
-    departmentsApiUrl?: string;
-    usersApiUrl?: string;
-    apiToken?: string;
-    intervalMinutes?: number;
-    autoProvisionMailbox?: boolean;
-    sendWelcomeMail?: boolean;
-  }) =>
-    fetchApi<{
-      enabled: boolean;
-      apiUrl: string;
-      departmentsApiUrl: string;
-      usersApiUrl: string;
-      hasApiToken: boolean;
-      intervalMinutes: number;
-      autoProvisionMailbox: boolean;
-      sendWelcomeMail: boolean;
-    }>('/org/sync/settings', {
-      method: 'PATCH',
-      body: JSON.stringify(dto),
-    }),
-
-  pullAms: () =>
-    fetchApi<OrgSyncLogDto>('/org/sync/pull', {
-      method: 'POST',
     }),
 };

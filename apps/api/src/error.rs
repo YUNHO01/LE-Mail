@@ -4,6 +4,12 @@ use axum::Json;
 use serde::Serialize;
 use utoipa::ToSchema;
 
+#[derive(Debug, Clone)]
+pub struct ErrorMeta {
+    pub error_type: String,
+    pub message: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorResponse {
@@ -59,9 +65,14 @@ impl IntoResponse for AppError {
 
         let body = ErrorResponse {
             status_code: status.as_u16(),
-            message,
+            message: message.clone(),
             error: error_label.to_string(),
         };
-        (status, Json(body)).into_response()
+        let mut resp = (status, Json(body)).into_response();
+        resp.extensions_mut().insert(ErrorMeta {
+            error_type: error_label.to_string(),
+            message,
+        });
+        resp
     }
 }

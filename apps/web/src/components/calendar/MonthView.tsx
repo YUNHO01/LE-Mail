@@ -239,7 +239,7 @@ export const MonthView: React.FC<MonthViewProps> = ({
       {/* +N개 더보기 팝업 모달 */}
       {moreModalDay && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
           onClick={() => setMoreModalDay(null)}
         >
           <div

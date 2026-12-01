@@ -54,37 +54,12 @@ export default function LicenseAdminPage() {
     fetchLicenseStatus();
   }, [fetchLicenseStatus]);
 
-  // 라이선스 파일 등록 처리
-  const processLicenseFile = async (file: File) => {
-    if (!file.name.endsWith('.lic') && !file.name.endsWith('.json')) {
-      setFeedback({
-        type: 'error',
-        message: '라이선스 파일(.lic 또는 .json)만 업로드할 수 있습니다.',
-      });
-      return;
-    }
-
-    setIsUploading(true);
-    setFeedback(null);
-
-    try {
-      const text = await file.text();
-      const updated = await licenseApi.register(text);
-      setLicenseInfo(updated);
-      setFeedback({
-        type: 'success',
-        message: 'LEMail 정품 라이선스가 성공적으로 등록 및 동기화되었습니다!',
-      });
-      await refreshLicenseStatus();
-      fetchLicenseStatus();
-    } catch (err: any) {
-      setFeedback({
-        type: 'error',
-        message: err.message || '라이선스 등록에 실패했습니다. 올바른 발급 파일인지 확인해 주세요.',
-      });
-    } finally {
-      setIsUploading(false);
-    }
+  // 라이선스 등록은 플랫폼 콘솔(apps/platform) 전용으로 이관됨
+  const processLicenseFile = async (_file: File) => {
+    setFeedback({
+      type: 'error',
+      message: '전역 라이선스 등록 및 변경은 플랫폼 운영 콘솔(Platform)에서만 수행할 수 있습니다.',
+    });
   };
 
   const handleDrag = (e: React.DragEvent) => {

@@ -36,9 +36,10 @@ pub async fn list_backups(
 ) -> Result<Json<Vec<serde_json::Value>>, AppError> {
     let rows = sqlx::query(
         "SELECT `id`, `folder_id`, `folder_name`, `status`, `total_count`, `file_size_bytes`, `download_token`, `error_message`, `expires_at`, `created_at`
-         FROM `mail_backup` WHERE `user_id` = ? ORDER BY `created_at` DESC LIMIT 30",
+         FROM `mail_backup` WHERE `user_id` = ? AND `tenant_id` = ? ORDER BY `created_at` DESC LIMIT 30",
     )
     .bind(&user.id)
+    .bind(&user.tenant_id)
     .fetch_all(&state.db)
     .await?;
 
@@ -235,10 +236,11 @@ pub async fn create_backup(
     let stored_folder_id = target_folder_ids.first().cloned();
 
     sqlx::query(
-        "INSERT INTO `mail_backup` (`id`, `user_id`, `folder_id`, `folder_name`, `status`, `total_count`, `file_size_bytes`, `file_path`, `download_token`, `expires_at`)
-         VALUES (?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?)",
+        "INSERT INTO `mail_backup` (`id`, `tenant_id`, `user_id`, `folder_id`, `folder_name`, `status`, `total_count`, `file_size_bytes`, `file_path`, `download_token`, `expires_at`)
+         VALUES (?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?)",
     )
     .bind(&backup_id)
+    .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(&stored_folder_id)
     .bind(&folder_name)

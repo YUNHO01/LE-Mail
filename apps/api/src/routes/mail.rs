@@ -861,10 +861,11 @@ pub async fn send_mail(
     }
 
     sqlx::query(
-        "INSERT INTO `mail_message` (`id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`, `failure_reason`, `is_secure`, `is_important`)
-         VALUES (?, 'OUTBOUND', ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `mail_message` (`id`, `tenant_id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`, `failure_reason`, `is_secure`, `is_important`)
+         VALUES (?, ?, 'OUTBOUND', ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&msg_id)
+    .bind(&user.tenant_id)
     .bind(&user.email)
     .bind(&final_subject)
     .bind(eml_path.to_string_lossy().to_string())
@@ -876,34 +877,46 @@ pub async fn send_mail(
     .await?;
 
     if !final_attachments.is_empty() {
-        let att_dir = PathBuf::from(&state.config.smtp.archive_dir).join("attachments");
-        let _ = fs::create_dir_all(&att_dir);
+        let total_att_bytes: i64 = final_attachments.iter().map(|(_, _, b)| b.len() as i64).sum();
+        crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, total_att_bytes).await?;
+        let mut stored_bytes: i64 = 0;
         for (filename, content_type, bytes) in &final_attachments {
             let att_id = uuid::Uuid::new_v4().to_string();
             let safe_name = filename.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-            let storage_path = att_dir.join(format!("{att_id}_{safe_name}"));
-            if fs::write(&storage_path, bytes).is_ok() {
+            let obj_key = crate::services::storage::StorageService::tenant_mail_attachment_key(
+                &user.tenant_id,
+                &msg_id,
+                &att_id,
+                &safe_name,
+            );
+            if let Ok(storage_path) = state.storage.put_object(&obj_key, bytes, content_type).await {
+                stored_bytes += bytes.len() as i64;
                 let _ = sqlx::query(
-                    "INSERT INTO `mail_attachment` (`id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`)
-                     VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO `mail_attachment` (`id`, `tenant_id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(&att_id)
+                .bind(&user.tenant_id)
                 .bind(&msg_id)
                 .bind(filename)
                 .bind(content_type)
                 .bind(bytes.len() as i64)
-                .bind(storage_path.to_string_lossy().to_string())
+                .bind(&storage_path)
                 .execute(&state.db)
                 .await;
             }
+        }
+        if stored_bytes > 0 {
+            crate::services::entitlement::adjust_storage_usage(&state, &user.tenant_id, stored_bytes).await;
         }
     }
 
     for addr in &dto.to {
         let (_, bare_email) = parse_addr_parts(addr);
         let _ = sqlx::query(
-            "INSERT INTO `mail_recipient` (`message_id`, `type`, `address`) VALUES (?, 'TO', ?)",
+            "INSERT INTO `mail_recipient` (`tenant_id`, `message_id`, `type`, `address`) VALUES (?, ?, 'TO', ?)",
         )
+        .bind(&user.tenant_id)
         .bind(&msg_id)
         .bind(&bare_email)
         .execute(&state.db)
@@ -913,8 +926,9 @@ pub async fn send_mail(
         for addr in cc_list {
             let (_, bare_email) = parse_addr_parts(addr);
             let _ = sqlx::query(
-                "INSERT INTO `mail_recipient` (`message_id`, `type`, `address`) VALUES (?, 'CC', ?)",
+                "INSERT INTO `mail_recipient` (`tenant_id`, `message_id`, `type`, `address`) VALUES (?, ?, 'CC', ?)",
             )
+            .bind(&user.tenant_id)
             .bind(&msg_id)
             .bind(&bare_email)
             .execute(&state.db)
@@ -925,8 +939,9 @@ pub async fn send_mail(
         for addr in bcc_list {
             let (_, bare_email) = parse_addr_parts(addr);
             let _ = sqlx::query(
-                "INSERT INTO `mail_recipient` (`message_id`, `type`, `address`) VALUES (?, 'BCC', ?)",
+                "INSERT INTO `mail_recipient` (`tenant_id`, `message_id`, `type`, `address`) VALUES (?, ?, 'BCC', ?)",
             )
+            .bind(&user.tenant_id)
             .bind(&msg_id)
             .bind(&bare_email)
             .execute(&state.db)
@@ -952,14 +967,18 @@ pub async fn send_mail(
         if rcpt_email.is_empty() {
             continue;
         }
-        if let Ok(Some(rcpt_uid)) = sqlx::query_scalar::<_, String>(
-            "SELECT `id` FROM `user` WHERE LOWER(`email`) = ? AND `is_active` = TRUE LIMIT 1",
+        if let Ok(Some(rcpt_row)) = sqlx::query(
+            "SELECT `id`, `tenant_id` FROM `user` WHERE LOWER(`email`) = ? AND `is_active` = TRUE LIMIT 1",
         )
         .bind(&rcpt_email)
         .fetch_optional(&state.db)
         .await
         {
-            if !delivered_users.insert(rcpt_uid.clone()) {
+            let rcpt_uid: String = rcpt_row.try_get("id").unwrap_or_default();
+            let rcpt_tenant_id: String = rcpt_row
+                .try_get::<String, _>("tenant_id")
+                .unwrap_or_else(|_| crate::db::DEFAULT_TENANT_ID.to_string());
+            if rcpt_uid.is_empty() || !delivered_users.insert(rcpt_uid.clone()) {
                 continue;
             }
             let _ = crate::routes::users::ensure_user_system_folders(&state.db, &rcpt_uid).await;
@@ -974,9 +993,10 @@ pub async fn send_mail(
                 let uidnext: u32 = inbox_row.try_get("uidnext").unwrap_or(1);
                 let um_id = uuid::Uuid::new_v4().to_string();
                 let _ = sqlx::query(
-                    "INSERT INTO `user_mail` (`id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_starred`) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO `user_mail` (`id`, `tenant_id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_starred`) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(&um_id)
+                .bind(&rcpt_tenant_id)
                 .bind(&rcpt_uid)
                 .bind(&inbox_fid)
                 .bind(&msg_id)
@@ -1048,9 +1068,10 @@ pub async fn send_mail(
         let uidnext: u32 = sent_row.try_get("uidnext").unwrap_or(1);
         let um_id = uuid::Uuid::new_v4().to_string();
         let _ = sqlx::query(
-            "INSERT INTO `user_mail` (`id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_read`, `is_seen`, `is_starred`) VALUES (?, ?, ?, ?, ?, TRUE, TRUE, ?)",
+            "INSERT INTO `user_mail` (`id`, `tenant_id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_read`, `is_seen`, `is_starred`) VALUES (?, ?, ?, ?, ?, ?, TRUE, TRUE, ?)",
         )
         .bind(um_id)
+        .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(&folder_id)
         .bind(&msg_id)
@@ -1648,9 +1669,10 @@ pub async fn save_draft(
         .await?;
     } else {
         sqlx::query(
-            "INSERT INTO `mail_message` (`id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`) VALUES (?, 'OUTBOUND', ?, ?, ?, 'PROCESSED')",
+            "INSERT INTO `mail_message` (`id`, `tenant_id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`) VALUES (?, ?, 'OUTBOUND', ?, ?, ?, 'PROCESSED')",
         )
         .bind(&msg_id)
+        .bind(&user.tenant_id)
         .bind(&user.email)
         .bind(&subject)
         .bind(eml_path.to_string_lossy().to_string())
@@ -1665,9 +1687,10 @@ pub async fn save_draft(
             let fid: String = draft_row.try_get("id").unwrap_or_default();
             let uidnext: u32 = draft_row.try_get("uidnext").unwrap_or(1);
             let _ = sqlx::query(
-                "INSERT INTO `user_mail` (`id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_read`, `is_seen`, `is_draft`) VALUES (?, ?, ?, ?, ?, TRUE, TRUE, TRUE)",
+                "INSERT INTO `user_mail` (`id`, `tenant_id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_read`, `is_seen`, `is_draft`) VALUES (?, ?, ?, ?, ?, ?, TRUE, TRUE, TRUE)",
             )
             .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&user.tenant_id)
             .bind(&user.id)
             .bind(&fid)
             .bind(&msg_id)
@@ -1683,12 +1706,13 @@ pub async fn save_draft(
 
 #[utoipa::path(post, path = "/api/mails/{id}/retry", tag = "Mails", security(("bearerAuth" = [])), responses((status = 200, description = "단건 재발송")))]
 pub async fn retry_mail(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let row = sqlx::query("SELECT `direction`, `raw_file_path` FROM `mail_message` WHERE `id` = ? LIMIT 1")
+    let row = sqlx::query("SELECT `direction`, `raw_file_path` FROM `mail_message` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
         .bind(&id)
+        .bind(&user.tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("메일을 찾을 수 없습니다.".to_string()))?;
@@ -1701,8 +1725,9 @@ pub async fn retry_mail(
     let _eml_bytes = fs::read(&resolved)
         .map_err(|_| AppError::NotFound("원본 EML 파일을 찾을 수 없습니다.".to_string()))?;
 
-    sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED', `failure_reason` = NULL WHERE `id` = ?")
+    sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED', `failure_reason` = NULL WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(&user.tenant_id)
         .execute(&state.db)
         .await?;
     Ok(Json(serde_json::json!({ "success": true, "id": id, "status": "PROCESSED" })))
@@ -1710,7 +1735,7 @@ pub async fn retry_mail(
 
 #[utoipa::path(post, path = "/api/mails/bulk-retry", tag = "Mails", security(("bearerAuth" = [])), responses((status = 200, description = "일괄 재발송")))]
 pub async fn bulk_retry_mail(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
@@ -1718,8 +1743,9 @@ pub async fn bulk_retry_mail(
     let mut retried = 0usize;
     for id_val in &ids {
         if let Some(id) = id_val.as_str() {
-            if let Ok(res) = sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED', `failure_reason` = NULL WHERE `id` = ? AND `direction` = 'OUTBOUND'")
+            if let Ok(res) = sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED', `failure_reason` = NULL WHERE `id` = ? AND `tenant_id` = ? AND `direction` = 'OUTBOUND'")
                 .bind(id)
+                .bind(&user.tenant_id)
                 .execute(&state.db)
                 .await
             {
@@ -1776,20 +1802,23 @@ pub async fn report_spam(
     {
         let pattern = sender.trim().to_lowercase();
         if !pattern.is_empty() {
-            let _ = sqlx::query("DELETE FROM `spam_rules` WHERE `user_id` = ? AND `type` = 'WHITELIST' AND LOWER(`pattern`) = ?")
+            let _ = sqlx::query("DELETE FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` = ? AND `type` = 'WHITELIST' AND LOWER(`pattern`) = ?")
+                .bind(&user.tenant_id)
                 .bind(&user.id)
                 .bind(&pattern)
                 .execute(&state.db)
                 .await;
-            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `user_id` = ? AND `type` = 'BLACKLIST' AND LOWER(`pattern`) = ?")
+            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` = ? AND `type` = 'BLACKLIST' AND LOWER(`pattern`) = ?")
+                .bind(&user.tenant_id)
                 .bind(&user.id)
                 .bind(&pattern)
                 .fetch_one(&state.db)
                 .await
                 .unwrap_or(0);
             if exists == 0 {
-                let _ = sqlx::query("INSERT INTO `spam_rules` (`id`, `user_id`, `type`, `target_type`, `pattern`) VALUES (?, ?, 'BLACKLIST', 'EMAIL', ?)")
+                let _ = sqlx::query("INSERT INTO `spam_rules` (`id`, `tenant_id`, `user_id`, `type`, `target_type`, `pattern`) VALUES (?, ?, ?, 'BLACKLIST', 'EMAIL', ?)")
                     .bind(uuid::Uuid::new_v4().to_string())
+                    .bind(&user.tenant_id)
                     .bind(&user.id)
                     .bind(&pattern)
                     .execute(&state.db)
@@ -1844,20 +1873,23 @@ pub async fn unreport_spam(
     {
         let pattern = sender.trim().to_lowercase();
         if !pattern.is_empty() {
-            let _ = sqlx::query("DELETE FROM `spam_rules` WHERE `user_id` = ? AND `type` = 'BLACKLIST' AND LOWER(`pattern`) = ?")
+            let _ = sqlx::query("DELETE FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` = ? AND `type` = 'BLACKLIST' AND LOWER(`pattern`) = ?")
+                .bind(&user.tenant_id)
                 .bind(&user.id)
                 .bind(&pattern)
                 .execute(&state.db)
                 .await;
-            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `user_id` = ? AND `type` = 'WHITELIST' AND LOWER(`pattern`) = ?")
+            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `spam_rules` WHERE `tenant_id` = ? AND `user_id` = ? AND `type` = 'WHITELIST' AND LOWER(`pattern`) = ?")
+                .bind(&user.tenant_id)
                 .bind(&user.id)
                 .bind(&pattern)
                 .fetch_one(&state.db)
                 .await
                 .unwrap_or(0);
             if exists == 0 {
-                let _ = sqlx::query("INSERT INTO `spam_rules` (`id`, `user_id`, `type`, `target_type`, `pattern`) VALUES (?, ?, 'WHITELIST', 'EMAIL', ?)")
+                let _ = sqlx::query("INSERT INTO `spam_rules` (`id`, `tenant_id`, `user_id`, `type`, `target_type`, `pattern`) VALUES (?, ?, ?, 'WHITELIST', 'EMAIL', ?)")
                     .bind(uuid::Uuid::new_v4().to_string())
+                    .bind(&user.tenant_id)
                     .bind(&user.id)
                     .bind(&pattern)
                     .execute(&state.db)

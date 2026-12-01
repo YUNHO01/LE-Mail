@@ -224,6 +224,16 @@ function fetchApiStatus(callback) {
  * 동기/캐시된 라이선스 상태 검사 (Haraka 훅에서 호출)
  */
 function checkLicenseSync(forceRefresh = false) {
+  if (String(process.env.DEPLOYMENT_MODE || '').toLowerCase() === 'saas') {
+    return {
+      isValid: true,
+      licenseId: 'SAAS_MODE',
+      organizationName: 'SaaS Multi-Tenant',
+      maxUsers: null,
+      message: 'SaaS 멀티테넌트 모드로 동작 중입니다.',
+    };
+  }
+
   const now = Date.now();
   if (!forceRefresh && cachedStatus && now - lastCheckTime < CACHE_TTL_MS) {
     return cachedStatus;

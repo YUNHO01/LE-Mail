@@ -128,7 +128,10 @@ impl AuthHandler {
 
         let db = session.ctx().db.clone();
         let user_row = match sqlx::query(
-            "SELECT id, email, password_hash, name, is_active FROM `user` WHERE LOWER(email) = ? LIMIT 1",
+            "SELECT u.id, u.tenant_id, u.email, u.password_hash, u.name, u.is_active, t.status AS tenant_status
+             FROM `user` u
+             LEFT JOIN `tenants` t ON t.id = u.tenant_id
+             WHERE LOWER(u.email) = ? LIMIT 1",
         )
         .bind(&norm_email)
         .fetch_optional(db.pool())
@@ -169,12 +172,16 @@ impl AuthHandler {
         };
 
         let user_id: String = row.try_get("id").unwrap_or_default();
+        let tenant_id: String = row
+            .try_get::<String, _>("tenant_id")
+            .unwrap_or_else(|_| "00000000-0000-0000-0000-000000000001".to_string());
         let email: String = row.try_get("email").unwrap_or_default();
         let password_hash: String = row.try_get("password_hash").unwrap_or_default();
         let name: String = row.try_get("name").unwrap_or_default();
         let is_active: bool = row.try_get("is_active").unwrap_or(false);
+        let tenant_status: Option<String> = row.try_get("tenant_status").ok().flatten();
 
-        if !is_active {
+        if !is_active || matches!(tenant_status.as_deref(), Some("SUSPENDED") | Some("DELETED")) {
             warn!(
                 "[AuthHandler] Login FAILED for \"{}\" from {}: Account is inactive or disabled",
                 norm_email, session.id
@@ -228,7 +235,7 @@ impl AuthHandler {
         }
 
         // 기본 시스템 폴더 보장
-        if let Err(e) = Self::ensure_default_folders(&db, &user_id).await {
+        if let Err(e) = Self::ensure_default_folders(&db, &user_id, &tenant_id).await {
             error!(
                 "[AuthHandler] Failed to ensure default folders for {}: {}",
                 user_id, e
@@ -246,6 +253,7 @@ impl AuthHandler {
 
         session.set_user(AuthenticatedUser {
             id: user_id.clone(),
+            tenant_id,
             email: email.clone(),
             name,
         });
@@ -311,7 +319,7 @@ impl AuthHandler {
         Self::handle_login(session, tag, Some(username), Some(password)).await
     }
 
-    pub async fn ensure_default_folders(db: &DbService, user_id: &str) -> Result<(), sqlx::Error> {
+    pub async fn ensure_default_folders(db: &DbService, user_id: &str, tenant_id: &str) -> Result<(), sqlx::Error> {
         let rows = sqlx::query("SELECT `type` FROM mail_folder WHERE user_id = ?")
             .bind(user_id)
             .fetch_all(db.pool())
@@ -330,10 +338,11 @@ impl AuthHandler {
         for def in DEFAULT_SYSTEM_FOLDERS {
             if !existing_types.contains(def.folder_type) {
                 sqlx::query(
-                    "INSERT INTO mail_folder (id, user_id, parent_id, name, `type`, sort_order, is_system, uidvalidity, uidnext, created_at, updated_at) \
-                     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1, NOW(), NOW())",
+                    "INSERT INTO mail_folder (id, tenant_id, user_id, parent_id, name, `type`, sort_order, is_system, uidvalidity, uidnext, created_at, updated_at) \
+                     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, NOW(), NOW())",
                 )
                 .bind(Uuid::new_v4().to_string())
+                .bind(tenant_id)
                 .bind(user_id)
                 .bind(def.name)
                 .bind(def.folder_type)

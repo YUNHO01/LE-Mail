@@ -3,28 +3,36 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { fetchApi } from '@/lib/api';
-import { SystemOverviewDto } from '@lemail/shared-types';
 import {
-  Activity,
-  Server,
   Mail,
   AlertTriangle,
   CheckCircle,
   RefreshCw,
-  Layers,
-  Radio,
   Send,
   ArrowUpRight,
-  Shield,
   ShieldAlert,
   ShieldCheck,
-  FileWarning,
-  Filter,
   ArrowRight,
 } from 'lucide-react';
 
+interface TenantOverviewDto {
+  todayMails?: {
+    todayTotal?: number;
+    todayInboundTotal?: number;
+    todayInboundFailed?: number;
+    todayOutboundTotal?: number;
+    todayOutboundFailed?: number;
+  };
+  mailSummary?: {
+    totalMails?: number;
+    processedMails?: number;
+    failedMails?: number;
+    activeMailboxes?: number;
+  };
+}
+
 export default function AdminDashboardPage() {
-  const [data, setData] = useState<SystemOverviewDto | null>(null);
+  const [data, setData] = useState<TenantOverviewDto | null>(null);
   const [spamAnalytics, setSpamAnalytics] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +42,7 @@ export default function AdminDashboardPage() {
       setLoading(true);
       setError(null);
       const [overviewRes, spamRes] = await Promise.all([
-        fetchApi<SystemOverviewDto>('/admin/monitoring/overview'),
+        fetchApi<TenantOverviewDto>('/admin/monitoring/overview'),
         fetchApi<any>('/spam/analytics?range=7d').catch(() => null),
       ]);
       setData(overviewRes);
@@ -48,7 +56,7 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     loadData();
-    const interval = setInterval(loadData, 10000); // 10초마다 자동 갱신
+    const interval = setInterval(loadData, 10000);
     return () => clearInterval(interval);
   }, []);
 
@@ -57,7 +65,9 @@ export default function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">모니터링 대시보드</h1>
-          <p className="text-sm text-slate-500">SMTP 수신 엔진, IMAP 세션, BullMQ 작업 큐 및 리소스 상태를 실시간 감시합니다.</p>
+          <p className="text-sm text-slate-500">
+            소속 조직의 메일 수·발신 현황, 활성 사서함 및 스팸 보안 방어 상태를 실시간 확인합니다.
+          </p>
         </div>
         <button
           onClick={loadData}
@@ -76,82 +86,9 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* KPI Cards (Responsive Grid) */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7">
-        {/* Card 1: IMAP 활성 연결 */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">IMAP 활성 연결</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
-              <Radio className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{data?.imap?.activeConnections ?? 0}</span>
-            <span className="text-xs text-slate-500">세션</span>
-          </div>
-          <div className="mt-1 flex items-center gap-1.5 text-xs font-medium">
-            {data?.imap?.isHealthy ? (
-              <span className="flex items-center gap-1 text-emerald-600">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                정상 가동 (1143/1993)
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 text-amber-600">
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500"></span>
-                서비스 오프라인
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Card 2: ClamAV 백신 엔진 실시간 상태 */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">ClamAV 백신</span>
-            <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${
-              data?.clamav?.isHealthy
-                ? 'bg-emerald-50 text-emerald-600'
-                : data?.clamav?.enabled
-                ? 'bg-amber-50 text-amber-600'
-                : 'bg-slate-100 text-slate-400'
-            }`}>
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className={`text-xl font-bold ${
-              data?.clamav?.isHealthy
-                ? 'text-emerald-700'
-                : data?.clamav?.enabled
-                ? 'text-amber-700'
-                : 'text-slate-600'
-            }`}>
-              {data?.clamav?.isHealthy ? '정상 작동' : data?.clamav?.enabled ? '오프라인' : '비활성'}
-            </span>
-            {data?.clamav?.isHealthy && data?.clamav?.latencyMs !== undefined && (
-              <span className="text-xs text-slate-500">{data.clamav.latencyMs}ms</span>
-            )}
-          </div>
-          <div className="mt-1 flex items-center gap-1 text-xs font-medium">
-            {data?.clamav?.isHealthy ? (
-              <span className="text-emerald-600 flex items-center gap-1 truncate" title={data?.clamav?.version}>
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                실시간 바이러스 검사 중
-              </span>
-            ) : data?.clamav?.enabled ? (
-              <span className="text-amber-600 truncate" title={data?.clamav?.errorMessage || '데몬 미응답'}>
-                수신 자동 우회(Bypass)
-              </span>
-            ) : (
-              <span className="text-slate-400">
-                백신 검사 설정 꺼짐
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Card 2: 금일 수신 메일 */}
+      {/* Tenant KPI Cards */}
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Card 1: 금일 수신 메일 */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-500">금일 수신 메일</span>
@@ -160,7 +97,9 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{data?.todayMails?.todayInboundTotal ?? (data?.todayMails?.todayTotal ?? 0)}</span>
+            <span className="text-2xl font-bold text-slate-900">
+              {data?.todayMails?.todayInboundTotal ?? (data?.todayMails?.todayTotal ?? 0)}
+            </span>
             <span className="text-xs text-slate-500">건</span>
           </div>
           <div className="mt-1 text-xs text-slate-500 font-medium">
@@ -172,7 +111,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Card 3: 금일 발송 메일 및 실패 모니터링 */}
+        {/* Card 2: 금일 발송 메일 */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-500">금일 발송 메일</span>
@@ -199,22 +138,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Card 4: BullMQ 큐 대기열 */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">BullMQ 큐 대기열</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-              <Layers className="h-5 w-5" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{data?.queue.counts.waiting ?? 0}</span>
-            <span className="text-xs text-slate-500">건 대기중</span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">진행 중(Active): {data?.queue.counts.active ?? 0}</p>
-        </div>
-
-        {/* Card 5: 활성 사서함 수 */}
+        {/* Card 3: 활성 사서함 수 */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-500">활성 사서함</span>
@@ -223,60 +147,34 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{data?.mailSummary.activeMailboxes ?? '-'}</span>
+            <span className="text-2xl font-bold text-slate-900">{data?.mailSummary?.activeMailboxes ?? '-'}</span>
             <span className="text-xs text-slate-500">개</span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">Early Reject $O(1)$ 검증 적용</p>
+          <p className="mt-1 text-xs text-slate-500">
+            누적 처리 메일 {data?.mailSummary?.totalMails?.toLocaleString() ?? 0}통
+          </p>
         </div>
 
-        {/* Card 6: 메모리 사용량 */}
+        {/* Card 4: 최근 7일 스팸 차단율 */}
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-slate-500">Node Heap / RSS</span>
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
-              <Server className="h-5 w-5" />
+            <span className="text-sm font-medium text-slate-500">스팸 차단율 (7일)</span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+              <ShieldCheck className="h-5 w-5" />
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{data?.memory.heapUsedMb ?? '-'}</span>
-            <span className="text-xs text-slate-500">MB / {data?.memory.rssMb ?? '-'} MB</span>
+            <span className="text-2xl font-bold text-sky-600">{spamAnalytics?.kpi?.blockRatePercent ?? 0}%</span>
+            <span className="text-xs text-slate-500">차단됨</span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">가동 시간: {Math.floor((data?.uptimeSeconds ?? 0) / 60)}분</p>
+          <p className="mt-1 text-xs text-slate-500">
+            수신 {spamAnalytics?.kpi?.totalInbound ?? 0}건 중{' '}
+            {(spamAnalytics?.kpi?.spamMails ?? 0) + (spamAnalytics?.kpi?.quarantinedMails ?? 0)}건 방어
+          </p>
         </div>
       </div>
 
-      {/* Queue Details Section */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900 mb-4 flex items-center gap-2">
-          <Activity className="h-5 w-5 text-sky-600" />
-          <span>BullMQ ('mail-inbound') 상세 작업 현황</span>
-        </h2>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 text-center">
-          <div className="rounded-lg bg-slate-50 p-4 border border-slate-100">
-            <div className="text-xs text-slate-500 font-medium">Waiting</div>
-            <div className="mt-2 text-xl font-bold text-slate-800">{data?.queue.counts.waiting ?? 0}</div>
-          </div>
-          <div className="rounded-lg bg-blue-50 p-4 border border-blue-100">
-            <div className="text-xs text-blue-600 font-medium">Active</div>
-            <div className="mt-2 text-xl font-bold text-blue-800">{data?.queue.counts.active ?? 0}</div>
-          </div>
-          <div className="rounded-lg bg-emerald-50 p-4 border border-emerald-100">
-            <div className="text-xs text-emerald-600 font-medium">Completed</div>
-            <div className="mt-2 text-xl font-bold text-emerald-800">{data?.queue.counts.completed ?? 0}</div>
-          </div>
-          <div className="rounded-lg bg-rose-50 p-4 border border-rose-100">
-            <div className="text-xs text-rose-600 font-medium">Failed (DLQ)</div>
-            <div className="mt-2 text-xl font-bold text-rose-800">{data?.queue.counts.failed ?? 0}</div>
-          </div>
-          <div className="rounded-lg bg-purple-50 p-4 border border-purple-100">
-            <div className="text-xs text-purple-600 font-medium">Delayed</div>
-            <div className="mt-2 text-xl font-bold text-purple-800">{data?.queue.counts.delayed ?? 0}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Spam & Security Defense Analytics Section (Phase 4) */}
+      {/* Spam & Security Defense Analytics Section */}
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
@@ -306,7 +204,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* 4 Mini KPI Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="rounded-xl bg-slate-50 p-4 border border-slate-200/80">
             <span className="text-xs font-medium text-slate-500">전체 스팸 차단율</span>
@@ -317,7 +214,7 @@ export default function AdminDashboardPage() {
               <span className="text-xs text-slate-500">차단됨</span>
             </div>
             <div className="mt-1 text-[11px] text-slate-400">
-              수신 {spamAnalytics?.kpi?.totalInbound ?? 0}건 중 { (spamAnalytics?.kpi?.spamMails ?? 0) + (spamAnalytics?.kpi?.quarantinedMails ?? 0) }건 방어
+              수신 {spamAnalytics?.kpi?.totalInbound ?? 0}건 중 {(spamAnalytics?.kpi?.spamMails ?? 0) + (spamAnalytics?.kpi?.quarantinedMails ?? 0)}건 방어
             </div>
           </div>
 
@@ -361,7 +258,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Threat Breakdown Progress Bars */}
         <div className="rounded-xl bg-slate-50 p-4 border border-slate-200 text-xs space-y-3">
           <div className="font-semibold text-slate-800">위협 탐지 유형별 상세 분포</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -383,20 +279,10 @@ export default function AdminDashboardPage() {
 
             <div className="bg-white p-3 rounded-lg border border-slate-200">
               <div className="flex items-center justify-between text-slate-600 mb-1">
-                <span className="flex items-center gap-1.5">
-                  <span>악성 첨부파일 / ClamAV</span>
-                  {data?.clamav?.isHealthy ? (
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" title="실시간 검사 가동 중" />
-                  ) : (
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" title="우회 모드 (Bypass)" />
-                  )}
-                </span>
+                <span>악성 첨부파일 / 바이러스</span>
                 <span className="font-bold text-slate-900">{spamAnalytics?.threatBreakdown?.malwareAttachment ?? 0}건</span>
               </div>
-              <div className="text-[11px] text-slate-400 flex items-center justify-between">
-                <span>위험 확장자 및 바이러스</span>
-                <span className="text-[10px] text-slate-500 font-mono">{data?.clamav?.host || '127.0.0.1'}:{data?.clamav?.port || 3310}</span>
-              </div>
+              <div className="text-[11px] text-slate-400">위험 확장자 및 바이러스</div>
             </div>
 
             <div className="bg-white p-3 rounded-lg border border-slate-200">

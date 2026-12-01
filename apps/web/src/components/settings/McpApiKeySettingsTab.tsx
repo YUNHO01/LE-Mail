@@ -513,7 +513,7 @@ export function McpApiKeySettingsTab() {
               setCreateError(null);
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
         >
           <form
             onSubmit={handleCreate}
@@ -636,7 +636,7 @@ export function McpApiKeySettingsTab() {
               setCreatedSecret(null);
             }
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
         >
           <div className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-2 text-[#248a3d]">

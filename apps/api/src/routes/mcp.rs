@@ -9,10 +9,22 @@ use std::convert::Infallible;
 use std::time::Duration;
 use tokio_stream::Stream;
 
-async fn is_mcp_enabled(db: &sqlx::MySqlPool) -> bool {
+async fn is_mcp_enabled(db: &sqlx::MySqlPool, tenant_id: Option<&str>) -> bool {
+    if let Some(tid) = tenant_id {
+        if let Ok(Some(val)) = sqlx::query_scalar::<_, String>(
+            "SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'MCP_SERVER_ENABLED' LIMIT 1",
+        )
+        .bind(tid)
+        .fetch_optional(db)
+        .await
+        {
+            return val == "true" || val == "1";
+        }
+    }
     sqlx::query_scalar::<_, String>(
-        "SELECT `value` FROM `system_settings` WHERE `key` = 'MCP_SERVER_ENABLED' LIMIT 1",
+        "SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'MCP_SERVER_ENABLED' LIMIT 1",
     )
+    .bind(crate::db::DEFAULT_TENANT_ID)
     .fetch_optional(db)
     .await
     .ok()
@@ -27,7 +39,7 @@ async fn is_mcp_enabled(db: &sqlx::MySqlPool) -> bool {
     responses((status = 200, description = "MCP 서버 상태 확인"))
 )]
 pub async fn mcp_health(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let enabled = is_mcp_enabled(&state.db).await;
+    let enabled = is_mcp_enabled(&state.db, None).await;
     Json(serde_json::json!({
         "status": if enabled { "UP" } else { "DISABLED" },
         "server": "lemail-mcp-rust",
@@ -52,10 +64,10 @@ pub async fn mcp_health(State(state): State<AppState>) -> Json<serde_json::Value
     responses((status = 200, description = "MCP SSE 스트림 연결"))
 )]
 pub async fn mcp_sse(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
-    if !is_mcp_enabled(&state.db).await {
+    if !is_mcp_enabled(&state.db, Some(&user.tenant_id)).await {
         return Err(AppError::Forbidden(
             "관리자 설정에 의해 MCP 서버가 비활성화되어 있습니다.".to_string(),
         ));
@@ -83,7 +95,7 @@ pub async fn mcp_messages(
     State(state): State<AppState>,
     Json(req): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    if !is_mcp_enabled(&state.db).await {
+    if !is_mcp_enabled(&state.db, Some(&user.tenant_id)).await {
         return Err(AppError::Forbidden(
             "관리자 설정에 의해 MCP 서버가 비활성화되어 있습니다.".to_string(),
         ));
@@ -92,6 +104,10 @@ pub async fn mcp_messages(
     let id = req.get("id").cloned().unwrap_or(serde_json::Value::Null);
     let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or_else(|| serde_json::json!({}));
+
+    if method == "tools/call" {
+        crate::services::entitlement::consume_mcp_quota(&state, &user.tenant_id).await?;
+    }
 
     let result = match method {
         "initialize" => serde_json::json!({

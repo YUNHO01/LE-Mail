@@ -8,10 +8,9 @@ import {
   ShieldAlert,
   Filter,
   Settings,
-  KeyRound,
   CalendarDays,
-  Building2,
   Award,
+  Sparkles,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -57,11 +56,6 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         label: '직급/직책 관리',
         icon: Award,
       },
-      {
-        href: '/org',
-        label: '외부 조직도 연동',
-        icon: Building2,
-      },
     ],
   },
   {
@@ -106,19 +100,14 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
     label: '시스템',
     items: [
       {
-        href: '/settings',
-        label: '시스템 환경설정',
-        icon: Settings,
+        href: '/ai-settings',
+        label: 'AI 지원',
+        icon: Sparkles,
       },
       {
         href: '/holidays',
         label: '공휴일 관리',
         icon: CalendarDays,
-      },
-      {
-        href: '/license',
-        label: '라이선스 관리',
-        icon: KeyRound,
       },
     ],
   },
