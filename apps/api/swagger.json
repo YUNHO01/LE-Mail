@@ -7155,6 +7155,32 @@
               "string",
               "null"
             ]
+          },
+          "storageLimitPerUserBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageLimitTotalBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unlimitedUsers": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },

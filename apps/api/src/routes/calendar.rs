@@ -59,6 +59,8 @@ pub struct CreateEventDto {
 pub struct EventQuery {
     pub start: Option<String>,
     pub end: Option<String>,
+    pub calendar_ids: Option<String>,
+    pub search: Option<String>,
 }
 
 fn dt_to_iso(dt: Option<NaiveDateTime>) -> String {
@@ -260,10 +262,33 @@ pub async fn list_events(
     let range_end = end_dt.unwrap_or_else(|| Utc::now().naive_utc() + chrono::Duration::days(365));
     let range_start = start_dt.unwrap_or_else(|| Utc::now().naive_utc() - chrono::Duration::days(30));
 
+    let filter_cal_ids: Option<Vec<String>> = q.calendar_ids.as_deref().and_then(|s| {
+        let list: Vec<String> = s
+            .split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect();
+        if list.is_empty() {
+            None
+        } else {
+            Some(list)
+        }
+    });
+    let search_term: Option<String> = q
+        .search
+        .as_deref()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty());
+
     for r in rows {
         let eid: String = r.try_get("id").unwrap_or_default();
         let ev_user_id: String = r.try_get("user_id").unwrap_or_default();
         let cal_id: String = r.try_get("calendar_id").unwrap_or_default();
+        if let Some(ref ids) = filter_cal_ids {
+            if !ids.contains(&cal_id) {
+                continue;
+            }
+        }
         let cal_color: Option<String> = r.try_get("calendar_color").ok().flatten();
         let cal_name: Option<String> = r.try_get("calendar_name").ok().flatten();
         let cal_type: String = r
@@ -275,6 +300,18 @@ pub async fn list_events(
         let title: String = r.try_get("title").unwrap_or_default();
         let desc: Option<String> = r.try_get("description").ok().flatten();
         let loc: Option<String> = r.try_get("location").ok().flatten();
+        if let Some(ref term) = search_term {
+            let matches = title.to_lowercase().contains(term)
+                || desc
+                    .as_deref()
+                    .is_some_and(|d| d.to_lowercase().contains(term))
+                || loc
+                    .as_deref()
+                    .is_some_and(|l| l.to_lowercase().contains(term));
+            if !matches {
+                continue;
+            }
+        }
         let s_at: Option<NaiveDateTime> = r.try_get("start_at").ok().flatten();
         let e_at: Option<NaiveDateTime> = r.try_get("end_at").ok().flatten();
         let is_all_day: bool = r.try_get("is_all_day").unwrap_or(false);
@@ -371,31 +408,70 @@ pub async fn list_events(
         }));
     }
 
-    // Include active system holidays in range
-    let start_str = range_start.format("%Y-%m-%d").to_string();
-    let end_str = range_end.format("%Y-%m-%d").to_string();
-    if let Ok(holidays) = sqlx::query(
-        "SELECT `holiday_date`, `name` FROM `system_holiday` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `holiday_date` >= ? AND `holiday_date` <= ? ORDER BY `holiday_date` ASC",
+    // Include active system holidays in range (using KST +09:00 dates)
+    let holiday_cal = sqlx::query(
+        "SELECT `id`, `name`, `color` FROM `calendar` WHERE `tenant_id` = ? AND `user_id` = ? AND `type` = 'HOLIDAY' LIMIT 1",
     )
     .bind(&user.tenant_id)
-    .bind(&start_str)
-    .bind(&end_str)
-    .fetch_all(&state.db)
+    .bind(&user.id)
+    .fetch_optional(&state.db)
     .await
-    {
-        for h in holidays {
-            let hd: String = h.try_get("holiday_date").unwrap_or_default();
-            let hname: String = h.try_get("name").unwrap_or_default();
-            items.push(serde_json::json!({
-                "id": format!("holiday-{hd}"),
-                "calendarId": "holiday",
-                "title": hname,
-                "startAt": format!("{hd}T00:00:00Z"),
-                "endAt": format!("{hd}T23:59:59Z"),
-                "isAllDay": true,
-                "isReadOnly": true,
-                "isHoliday": true,
-            }));
+    .ok()
+    .flatten();
+
+    let holiday_cal_id = holiday_cal
+        .as_ref()
+        .and_then(|r| r.try_get::<String, _>("id").ok())
+        .unwrap_or_else(|| "holiday".to_string());
+    let holiday_cal_name = holiday_cal
+        .as_ref()
+        .and_then(|r| r.try_get::<String, _>("name").ok())
+        .unwrap_or_else(|| "대한민국 공휴일".to_string());
+    let holiday_cal_color = holiday_cal
+        .as_ref()
+        .and_then(|r| r.try_get::<String, _>("color").ok())
+        .unwrap_or_else(|| "#e11d48".to_string());
+
+    let include_holidays = filter_cal_ids
+        .as_ref()
+        .is_none_or(|ids| ids.contains(&holiday_cal_id));
+
+    if include_holidays {
+        let kst_offset = chrono::Duration::hours(9);
+        let start_str = (range_start + kst_offset).format("%Y-%m-%d").to_string();
+        let end_str = (range_end + kst_offset).format("%Y-%m-%d").to_string();
+        if let Ok(holidays) = sqlx::query(
+            "SELECT `holiday_date`, `name` FROM `system_holiday` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `holiday_date` >= ? AND `holiday_date` <= ? ORDER BY `holiday_date` ASC",
+        )
+        .bind(&user.tenant_id)
+        .bind(&start_str)
+        .bind(&end_str)
+        .fetch_all(&state.db)
+        .await
+        {
+            for h in holidays {
+                let hd: String = h.try_get("holiday_date").unwrap_or_default();
+                let hname: String = h.try_get("name").unwrap_or_default();
+                if let Some(ref term) = search_term {
+                    if !hname.to_lowercase().contains(term) {
+                        continue;
+                    }
+                }
+                items.push(serde_json::json!({
+                    "id": format!("holiday-{hd}"),
+                    "calendarId": holiday_cal_id,
+                    "calendarColor": holiday_cal_color,
+                    "calendarName": holiday_cal_name,
+                    "userId": user.id,
+                    "title": hname,
+                    "startAt": format!("{hd}T00:00:00+09:00"),
+                    "endAt": format!("{hd}T23:59:59+09:00"),
+                    "isAllDay": true,
+                    "timezone": "Asia/Seoul",
+                    "isReadOnly": true,
+                    "isHoliday": true,
+                }));
+            }
         }
     }
 
