@@ -7,12 +7,12 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-20+-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/NestJS-11.x-E0234E?style=flat-square&logo=nestjs&logoColor=white" alt="NestJS" />
-  <img src="https://img.shields.io/badge/Next.js-15.x-000000?style=flat-square&logo=next.js&logoColor=white" alt="Next.js" />
+  <img src="https://img.shields.io/badge/Rust-2021-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/Next.js-16.x-000000?style=flat-square&logo=next.js&logoColor=white" alt="Next.js" />
   <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React" />
   <img src="https://img.shields.io/badge/Turborepo-2.x-EF4444?style=flat-square&logo=turborepo&logoColor=white" alt="Turborepo" />
   <img src="https://img.shields.io/badge/MySQL-8.x-4479A1?style=flat-square&logo=mysql&logoColor=white" alt="MySQL" />
-  <img src="https://img.shields.io/badge/Redis-BullMQ-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis" />
+  <img src="https://img.shields.io/badge/Redis-7.x-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis" />
 </p>
 
 ---
@@ -48,7 +48,7 @@
          ▼                         ▼                         ▼                         ▼                         ▼
 ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐
 │  apps/api        │      │ services/imap    │      │  apps/web        │      │  apps/console    │      │  apps/mobile     │
-│  (SMTP Ingestion)│      │ (Rust IMAP4rev1) │      │  (Next.js 15)    │      │ (Admin Console)  │      │  (Next.js 15 PWA)│
+│ (Rust SMTP In)   │      │ (Rust IMAP4rev1) │      │  (Next.js 16)    │      │ (Admin Console)  │      │  (Next.js 16 PWA)│
 └────────┬─────────┘      └────────┬─────────┘      └────────┬─────────┘      └────────┬─────────┘      └────────┬─────────┘
          │                         │                         │                         │                         │
          ▼                         │                         └─────────────────────────┴────────────┬────────────┘
@@ -59,12 +59,12 @@
          │                         │                             │   Swagger Docs)  │
          ▼                         │                             └────────┬─────────┘
  ┌───────────────┐                 │                                      │ (Outbound Send)
- │ BullMQ Queue  │                 │                                      ▼
+ │  Redis Queue  │                 │                                      ▼
  └───────┬───────┘                 │                             ┌──────────────────┐
          │ (Job Pop)               │                             │ services/haraka  │
          ▼                         │                             │ (Outbound MTA /  │
  ┌───────────────┐                 │                             │  Relay Engine)   │
- │ Piscina Pool  │                 │                             └────────┬─────────┘
+ │ Tokio Workers │                 │                             └────────┬─────────┘
  │ (MIME/Spam/AV)│                 │                                      │
  └───────┬───────┘                 │                                      ▼
          │                         │                             [ 외부 수신 메일 서버 ]
@@ -72,7 +72,7 @@
  ┌─────────────────────────────────────────────────────────────────────────────────┐
  │                                   공통 인프라                                    │
  │  - MySQL 8.x  : 계정, 조직도, 도메인, 폴더, 메일, 주소록, 캘린더, 암호화 시스템 설정 │
- │  - Redis 7.x  : BullMQ 작업 큐, 사서함 캐시, 스팸/속도 제한, IMAP IDLE Pub/Sub     │
+ │  - Redis 7.x  : 인바운드 큐, 사서함 캐시, 스팸/속도 제한, IMAP IDLE Pub/Sub        │
  │  - ClamAV     : 실시간 첨부파일 바이러스 검사 데몬 (선택 활성화, Port 3310)         │
  │  - File Store : mail-spool, mail-archive, mail-attachments, license, certs      │
  └─────────────────────────────────────────────────────────────────────────────────┘
@@ -84,10 +84,10 @@
 
 | 구분 | 이름 | 포트 | 설명 |
 | :--- | :--- | :--- | :--- |
-| **App** | `apps/api` | `9200` (HTTP)<br>`2525` (SMTP) | 코어 REST API 서버, ESMTP 수신 엔진, 스팸/보안/라이선스/협업 모듈 (NestJS 11) |
-| **App** | `apps/web` | `9000` (HTTP) | 데스크톱 웹메일(메일·주소록·캘린더) 및 PWA 클라이언트 (Next.js 15 / React 19) |
-| **App** | `apps/console` | `9100` (HTTP) | 시스템 관리자(`SYSTEM_ADMIN`) 전용 운영 콘솔 (Next.js 15 / React 19) |
-| **App** | `apps/mobile` | `9300` (HTTP) | 모바일 최적화 웹메일, 주소록·캘린더 및 오프라인 PWA 클라이언트 (Next.js 15 / React 19) |
+| **App** | `apps/api` | `9200` (HTTP)<br>`2525` (SMTP) | 코어 REST API 서버, ESMTP 수신 엔진, 스팸/보안/라이선스/협업 모듈 (Rust / Axum) |
+| **App** | `apps/web` | `9000` (HTTP) | 데스크톱 웹메일(메일·주소록·캘린더) 및 PWA 클라이언트 (Next.js 16 / React 19) |
+| **App** | `apps/console` | `9100` (HTTP) | 시스템 관리자(`SYSTEM_ADMIN`) 전용 운영 콘솔 (Next.js 16 / React 19) |
+| **App** | `apps/mobile` | `9300` (HTTP) | 모바일 최적화 웹메일, 주소록·캘린더 및 오프라인 PWA 클라이언트 (Next.js 16 / React 19) |
 | **Service** | `services/imap` | `1143` (TCP/STARTTLS)<br>`1993` (IMAPS) | Rust(`tokio` + `tokio-rustls`) 기반 고성능 IMAP4rev1 마이크로서비스 |
 | **Service** | `services/haraka` | `2526` (SMTP) | Haraka 기반 아웃바운드 MTA, 외부 릴레이(Smarthost) 및 라이선스 검증 연동 서비스 |
 | **Package** | `packages/shared-types` | - | 프론트엔드/백엔드/마이크로서비스 간 공유 TypeScript 타입 및 인터페이스 |
@@ -99,7 +99,7 @@
 ### 1. 메일 수신 파이프라인 및 다층 보안 방어 (Inbound SMTP & Security)
 - **Early Reject & Open Relay 방지**: Redis 및 In-Memory 캐시를 통해 수신 사서함 활성화 상태를 $O(1)$로 검증하여 비인가 릴레이 및 불필요한 트래픽 차단.
 - **비차단 디스크 스풀링 (Disk Spooling)**: 네트워크 스트림을 즉시 `.eml` 파일로 안전하게 기록(`mail-spool/`)하여 메모리 누수 방지.
-- **BullMQ 비동기 큐 & 멀티스레드 MIME 파싱 (`Piscina`)**: Worker Threads 풀을 이용해 CPU 집약적인 MIME 헤더, 인코딩, 본문 및 대용량 첨부파일 파싱을 이벤트 루프 블로킹 없이 병렬 처리.
+- **Redis 비동기 큐 & 멀티스레드 MIME 파싱 (`Tokio` + `mail-parser`)**: 비동기 워커 태스크 풀을 이용해 MIME 헤더, 인코딩, 본문 및 대용량 첨부파일 파싱을 논블로킹으로 병렬 처리.
 - **메일 인증 및 다층 스팸 필터링 (`spam` 모듈)**:
   - `mailauth` 기반 **SPF / DKIM / DMARC** 검증 및 DMARC 리포트 처리.
   - **베이지안(Bayesian) 스팸 학습 필터** 및 규칙 기반 스팸 점수 산정(`spam-score`, `spam-config`).
@@ -121,7 +121,7 @@
 - **메일 상태 플래그 동기화**: `\Seen` (읽음), `\Flagged` (중요), `\Answered` (답장), `\Deleted` (삭제) 플래그 완벽 지원.
 
 ### 4. 데스크톱 웹메일 & 모바일 전용 PWA (`apps/web`, `apps/mobile`)
-- **Next.js 15 & React 19 + Tailwind CSS**: 데스크톱(`9000`)과 모바일 전용(`9300`) UI를 분리 제공하며, 두 앱 모두 **PWA(매니페스트 및 오프라인 페이지)**를 지원.
+- **Next.js 16 & React 19 + Tailwind CSS**: 데스크톱(`9000`)과 모바일 전용(`9300`) UI를 분리 제공하며, 두 앱 모두 **PWA(매니페스트 및 오프라인 페이지)**를 지원.
 - **메일함 & 리치 에디터**: 기본 메일함(받은/보낸/임시/스팸/휴지통) 및 무제한 계층형 커스텀 폴더, Quill 리치 텍스트 에디터, 주소록 자동완성(`To`, `Cc`, `Bcc`), 드래그 앤 드롭 첨부파일, 원본 EML 보기 및 다운로드.
 - **메일 백업 (`mail-backup`)**: 사용자/관리자 메일함 백업(암호화 ZIP 내보내기 지원) 및 보관 기간 만료 시 자동 정리.
 - **주소록 (`contacts`)**: 개인/공용 연락처 관리, 검색 및 **CSV / Excel(`.xlsx`) / vCard(`.vcf`) 가져오기·내보내기**.
@@ -129,7 +129,7 @@
 
 ### 5. 통합 시스템 관리자 콘솔 (`apps/console`, 포트 `9100`)
 - **독립 관리자 웹 서비스**: 사용자 웹메일(`apps/web`)과 분리된 `SYSTEM_ADMIN` 전용 운영 콘솔(`POST /api/auth/admin/login`).
-- **실시간 모니터링 대시보드 (`/dashboard`)**: CPU/메모리 사용률, BullMQ 큐 상태(대기/진행/완료/실패), 사서함 캐시 히트율, 스팸 통계 실시간 시각화.
+- **실시간 모니터링 대시보드 (`/dashboard`)**: CPU/메모리 사용률, 인바운드 큐 상태(대기/완료/실패), 사서함 캐시 히트율, 스팸 통계 실시간 시각화.
 - **도메인·사용자·사서함·조직도 관리**:
   - 다중 도메인 등록 및 기본 도메인 지정 (`/domains`)
   - 계정 생성, 역할 할당(`SYSTEM_ADMIN`, `USER`), 사서함 할당량(Quota MB) 설정 (`/users`, `/mailboxes`)
@@ -148,17 +148,16 @@
 
 ## 🛠 기술 스택 (Tech Stack)
 
-- **언어 및 런타임**: Node.js (v20+ 권장), TypeScript 5.x, Rust (Edition 2021, `apps/api`, `services/imap`)
+- **언어 및 런타임**: Rust (Edition 2021, `apps/api`, `services/imap`), Node.js (v20.9+ 권장), TypeScript 5.x
 - **모노레포 빌드 시스템**: Turborepo 2.x, Yarn Workspaces (v1.22+)
-- **백엔드 프레임워크**: NestJS 11.x, TypeORM 1.x, Express, Swagger (OpenAPI 3.0)
-- **프론트엔드 프레임워크**: Next.js 15.x (App Router), React 19, Tailwind CSS, Quill, Lucide Icons, DOMPurify
-- **데이터베이스 및 캐시**: MySQL 8.x, Redis 7.x, ioredis, BullMQ
+- **백엔드 프레임워크**: Axum 0.8, Tokio, SQLx (MySQL), `utoipa` (OpenAPI 3.0 / Swagger UI)
+- **프론트엔드 프레임워크**: Next.js 16.x (App Router, Turbopack), React 19, Tailwind CSS, Quill, Lucide Icons, DOMPurify
+- **데이터베이스 및 캐시**: MySQL 8.x, Redis 7.x (`redis` crate, 인바운드 큐 & IMAP IDLE Pub/Sub)
 - **메일 엔진 & 보안/유틸 라이브러리**:
-  - SMTP 수신 & 인증: `smtp-server`, `mailauth` (SPF/DKIM/DMARC)
-  - MIME 파싱 & 병렬 처리: `mailparser`, `piscina` (Worker Threads)
-  - SMTP 발송: `nodemailer`, `Haraka` (v3.4+)
-  - IMAP 프로토콜: `emailjs-imap-handler`, `tls/net`
-  - 파일·문서·압축: `archiver`, `archiver-zip-encrypted`, `exceljs`, `pdfkit`
+  - SMTP 수신 & MIME 파싱: Rust 네이티브 ESMTP 엔진, `mail-parser` (Tokio 비동기 워커)
+  - SMTP 발송: `lettre` (Rust), `Haraka` (v3.4+)
+  - IMAP 프로토콜: Rust 네이티브 IMAP4rev1 (`tokio`, `tokio-rustls`, `mail-parser`)
+  - 암호화·파일·압축: `aes-gcm`, `rsa`, `zip` (Rust), `archiver`, `exceljs` (Node.js)
 
 ---
 
@@ -294,7 +293,7 @@ yarn dev:v1       # IMAP v1 (Node.js) 포함 전체 실행
 ### e2e 및 보안 테스트
 
 ```bash
-# 전체 수신 파이프라인 (스풀링, BullMQ, Piscina 파싱, DB 저장) 검증
+# 전체 수신 파이프라인 (스풀링, Redis 큐, Tokio 워커 파싱, DB 저장) 검증
 yarn test:pipeline
 
 # SMTP 수신 및 연결 e2e 테스트
@@ -391,9 +390,9 @@ yarn dist:package
   ├── packages/shared-types: tsc 타입 빌드
   ├── apps/api: Rust 릴리즈 바이너리 빌드 (cargo build --release)
   ├── services/imap: Rust 릴리즈 바이너리 빌드 (cargo build --release)
-  ├── apps/web: Next.js 15 프로덕션 최적화 빌드 (next build)
-  ├── apps/console: Next.js 15 관리자 콘솔 프로덕션 빌드 (next build)
-  └── apps/mobile: Next.js 15 모바일 PWA 프로덕션 빌드 (next build)
+  ├── apps/web: Next.js 16 프로덕션 최적화 빌드 (next build)
+  ├── apps/console: Next.js 16 관리자 콘솔 프로덕션 빌드 (next build)
+  └── apps/mobile: Next.js 16 모바일 PWA 프로덕션 빌드 (next build)
         │
         ▼
 [2/5] bin 스테이징 디렉터리 초기화
@@ -438,11 +437,11 @@ bin/
     ├── packages/shared-types/              # 공용 타입 빌드 산출물
     ├── apps/
     │   ├── api/                            # Rust 백엔드 바이너리 (bin/, scripts/, package.json)
-    │   ├── web/                            # 프로덕션 빌드 Next.js 15 웹메일 (.next/, public/)
-    │   ├── console/                        # 프로덕션 빌드 Next.js 15 관리자 콘솔 (.next/, public/)
-    │   └── mobile/                         # 프로덕션 빌드 Next.js 15 모바일 PWA (.next/, public/)
+    │   ├── web/                            # 프로덕션 빌드 Next.js 16 웹메일 (.next/, public/)
+    │   ├── console/                        # 프로덕션 빌드 Next.js 16 관리자 콘솔 (.next/, public/)
+    │   └── mobile/                         # 프로덕션 빌드 Next.js 16 모바일 PWA (.next/, public/)
     └── services/
-        ├── imap/                           # 난독화된 Node.js IMAP4rev1 또는 Rust v2 바이너리(bin/)
+        ├── imap/                           # Rust IMAP4rev1 바이너리 (bin/, keys/, package.json)
         └── haraka/                         # 난독화된 Haraka MTA 엔진
 ```
 
@@ -463,10 +462,8 @@ yarn install --production
 cp .env.example .env
 # vi .env (MySQL, Redis, ClamAV, 공유 디스크 경로 등 인프라 정보 입력)
 
-# 4. 데이터베이스 스키마 초기화
-node apps/api/dist/modules/database/scripts/init-schema.js
-
-# 5. PM2 프로세스 매니저로 전체 6개 서비스 백그라운드 기동 (권장)
+# 4. PM2 프로세스 매니저로 전체 6개 서비스 백그라운드 기동 (권장)
+#    (lemail-api 기동 시 DB 스키마 동기화 및 초기 관리자 시딩이 자동 수행됩니다)
 pm2 start ecosystem.config.js
 pm2 save
 pm2 startup
@@ -484,36 +481,21 @@ yarn pm2:restart  # 전체 서비스 재시작
 ```
 LE-Mail/
 ├── apps/
-│   ├── api/                      # NestJS 11 백엔드 & SMTP 엔진
+│   ├── api/                      # Rust (Axum/Tokio/SQLx) 백엔드 & SMTP 엔진
 │   │   ├── src/
-│   │   │   ├── config/           # 환경설정 및 Joi 유효성 검증
-│   │   │   ├── modules/
-│   │   │   │   ├── auth/         # JWT 인증 및 가드
-│   │   │   │   ├── calendar/     # 일정, .ics 연동, 리마인더, 한국 공휴일
-│   │   │   │   ├── contacts/     # 주소록, CSV/Excel/vCard 가져오기·내보내기
-│   │   │   │   ├── database/     # TypeORM 엔티티 및 스키마 초기화 스크립트
-│   │   │   │   ├── domain/       # 다중 도메인 관리
-│   │   │   │   ├── license/      # 엔터프라이즈 라이선스 검증 및 관리
-│   │   │   │   ├── mail/         # 메일 조회, 발송, 첨부파일, EML 다운로드
-│   │   │   │   ├── mail-backup/  # 암호화 ZIP 메일 백업 및 자동 정리
-│   │   │   │   ├── mail-folder/  # 계층형 메일함 폴더 관리
-│   │   │   │   ├── mailbox/      # 사서함 및 할당량 관리
-│   │   │   │   ├── monitoring/   # 큐 및 시스템 리소스 모니터링
-│   │   │   │   ├── org/          # 부서 계층 및 조직도 동기화
-│   │   │   │   ├── queue/        # BullMQ Producer 및 Processor
-│   │   │   │   ├── seed/         # 초기 시스템 관리자 및 도메인 시딩
-│   │   │   │   ├── settings/     # AES-256-GCM 암호화 기반 동적 DB 설정
-│   │   │   │   ├── smtp-ingestion/ # SMTPServer 기반 인바운드 수신 엔진
-│   │   │   │   ├── spam/         # 베이지안 스팸 필터, 격리함, ClamAV, DKIM/DMARC, 계정 방어
-│   │   │   │   ├── users/        # 사용자 계정 관리
-│   │   │   │   └── worker-pool/  # Piscina 멀티스레드 MIME 파서
-│   │   │   └── main.ts
-│   │   └── test/                 # e2e 파이프라인, 보안 및 라이선스 테스트 스크립트
-│   ├── web/                      # Next.js 15 / React 19 데스크톱 웹메일
+│   │   │   ├── config/           # 환경설정 로드
+│   │   │   ├── db/               # SQLx MySQL 연결 풀 및 자동 스키마 동기화
+│   │   │   ├── middleware/       # JWT 인증, 라이선스 및 보안 미들웨어
+│   │   │   ├── routes/           # REST API 라우터 (auth, mail, contacts, calendar, admin, ai 등)
+│   │   │   ├── services/         # SMTP 수신, 워커 풀, 발송, 스팸, 백업, 라이선스, 시딩
+│   │   │   └── main.rs
+│   │   ├── Cargo.toml
+│   │   └── Dockerfile.linux-build
+│   ├── web/                      # Next.js 16 / React 19 데스크톱 웹메일
 │   │   └── src/app/              # App Router (mail, login, offline)
-│   ├── console/                  # Next.js 15 / React 19 시스템 관리자 콘솔 (포트 9100)
+│   ├── console/                  # Next.js 16 / React 19 시스템 관리자 콘솔 (포트 9100)
 │   │   └── src/app/              # App Router ((console), login)
-│   └── mobile/                   # Next.js 15 / React 19 모바일 전용 웹메일 & PWA
+│   └── mobile/                   # Next.js 16 / React 19 모바일 전용 웹메일 & PWA
 │       └── src/app/              # App Router (mail, login, offline, manifest.ts)
 ├── services/
 │   ├── haraka/                   # Haraka 기반 아웃바운드 MTA (릴레이, 라이선스 체크)

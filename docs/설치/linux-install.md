@@ -132,7 +132,7 @@ echo -e "zPING\0" | nc 127.0.0.1 3310
 
 ## 3. Redis 캐시 & 큐 서버 구성 (requirepass 필수)
 
-LEMail은 대용량 메일 수발신 큐(BullMQ)와 고속 사서함 캐시를 위해 Redis를 사용합니다. 큐 데이터 유실 방지와 보안을 위해 **인증 비밀번호(`requirepass`) 및 지속성 설정**을 반드시 적용해야 합니다.
+LEMail은 대용량 메일 수발신 비동기 큐(Redis List)와 고속 사서함 캐시를 위해 Redis를 사용합니다. 큐 데이터 유실 방지와 보안을 위해 **인증 비밀번호(`requirepass`) 및 지속성 설정**을 반드시 적용해야 합니다.
 
 ### 3.1 Redis 설정 파일 수정
 * **Ubuntu**: `/etc/redis/redis.conf`
@@ -152,7 +152,7 @@ requirepass YourSuperSecureRedisPassword123!
 appendonly yes
 appendfsync everysec
 
-# [필수 3] BullMQ 큐 메시지가 임의 삭제되지 않도록 noeviction 정책 지정
+# [필수 3] 인바운드 큐 메시지가 임의 삭제되지 않도록 noeviction 정책 지정
 maxmemory 2gb
 maxmemory-policy noeviction
 ```
@@ -301,12 +301,8 @@ LICENSE_FILE_PATH=/opt/lemail/license/lemail-license.lic
 > LEMail은 Core API, Webmail UI, Admin Console, Mobile PWA, IMAP Microservice, Haraka MTA가 프로세스별로 분리 구동됩니다.
 > 메일 본문(EML) 및 첨부파일 저장소가 각 서비스별 작업 디렉터리로 격리되지 않고 공유될 수 있도록, `MAIL_ARCHIVE_DIR`, `MAIL_ATTACHMENT_DIR`, `MAIL_SPOOL_DIR`는 반드시 `/opt/lemail/...`과 같은 **절대 경로(Absolute Path)**로 구성하십시오.
 
-### 5.4 데이터베이스 스키마 및 초기 시드 실행
-컴파일된 배포 스크립트를 직접 실행하여 DB 테이블 생성 및 관리자 계정을 초기화합니다:
-```bash
-node apps/api/dist/modules/database/scripts/init-schema.js
-```
-> 스크립트 실행 후 `[Database] Schema synchronization & initial seeding completed successfully!` 메시지를 확인합니다.
+### 5.4 데이터베이스 스키마 및 초기 시드 (자동 초기화)
+Rust 기반 `lemail-api`는 기동 시 MySQL 스키마 동기화 및 초기 관리자 계정·기본 도메인 시딩을 **자동으로 수행**합니다. 별도의 수동 스크립트 실행 없이 아래 PM2 또는 `systemd` 서비스 기동 시 자동 초기화됩니다.
 
 > [!TIP]
 > **`Connections using insecure transport are prohibited while --require_secure_transport=ON` 에러 발생 시**
@@ -581,19 +577,20 @@ module.exports = {
     {
       name: 'lemail-api',
       cwd: './apps/api',
-      script: 'dist/index.js',
+      script: 'bin/lemail-api',
+      interpreter: 'none',
       instances: 1,
       exec_mode: 'fork',
-      node_args: '--max-old-space-size=4096',
       autorestart: true,
       max_restarts: 10,
       restart_delay: 5000,
       watch: false,
-      max_memory_restart: '4G',
+      max_memory_restart: '1G',
       time: true,
       env: {
         NODE_ENV: 'production',
         PORT: 9200,
+        RUST_LOG: 'info',
       },
     },
     {
@@ -780,8 +777,8 @@ Type=simple
 User=lemail
 WorkingDirectory=/opt/lemail/apps/api
 Environment=NODE_ENV=production
-Environment=NODE_OPTIONS="--max-old-space-size=4096"
-ExecStart=/usr/bin/node dist/index.js
+Environment=RUST_LOG=info
+ExecStart=/opt/lemail/apps/api/bin/lemail-api
 Restart=always
 RestartSec=5
 LimitNOFILE=65536
@@ -867,7 +864,7 @@ Environment=RUST_LOG=info
 ExecStart=/opt/lemail/services/imap/bin/lemail-imap
 # (--imap-v1 Node.js 패키지 사용 시 위 ExecStart 대신 아래 줄 사용)
 # Environment=NODE_ENV=production
-# ExecStart=/usr/bin/node dist/index.js
+# ExecStart=/opt/lemail/apps/api/bin/lemail-api
 Restart=always
 RestartSec=5
 LimitNOFILE=65536

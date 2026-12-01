@@ -135,7 +135,7 @@ services:
       retries: 5
       start_period: 60s
 
-  # 4. Core API & Inbound ESMTP (NestJS)
+  # 4. Core API & Inbound ESMTP (Rust)
   api:
     image: lemail/api:latest
     build:
@@ -501,8 +501,8 @@ docker compose up -d
 # 2. 실행 상태 및 헬스체크 확인
 docker compose ps
 
-# 3. 데이터베이스 스키마 및 초기 관리자 시드 초기화 (배포 산출물 스크립트 실행)
-docker compose exec api node dist/modules/database/scripts/init-schema.js
+# 3. Core API 기동 로그 확인 (DB 스키마 동기화 및 초기 관리자 시드는 기동 시 자동 수행됨)
+docker compose logs -f api
 ```
 
 ---

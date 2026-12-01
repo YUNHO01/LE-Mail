@@ -27,7 +27,7 @@ LEMail은 **사전 빌드/난독화된 배포 패키지 파일(`lemail_vX.Y.Z_*.
    * 첨부파일 바이러스/악성코드 실시간 검사를 위한 `clamd` TCP 포트(`3310`) 활성화
    * `freshclam` 바이러스 시그니처 최신 업데이트
 3. **Redis 캐시 & 작업 큐 (requirepass 필수)**:
-   * 메일 비동기 처리 큐(BullMQ) 보호를 위해 인증 패스워드(`requirepass`) 반드시 적용
+   * 메일 비동기 처리 큐(Redis List) 보호를 위해 인증 패스워드(`requirepass`) 반드시 적용
    * 메시지 유실 방지를 위한 AOF(`appendonly yes`) 및 메모리 정책(`maxmemory-policy noeviction`) 구성
 4. **SSL / TLS 보안 인증서**:
    * **웹 SSL**: Nginx HTTPS(443) 인증서 (`fullchain.pem`, `privkey.pem`)
@@ -35,8 +35,8 @@ LEMail은 **사전 빌드/난독화된 배포 패키지 파일(`lemail_vX.Y.Z_*.
    * **SMTP TLS**: Haraka MTA (`services/haraka/config/tls_cert.pem`, `tls_key.pem`) 아웃바운드 암호화
 5. **공식 배포 패키지(ZIP) 기반 배포**:
    * 개발 환경 소스코드 빌드(`yarn build`) 불필요
-   * 배포 압축 해제 ➔ 운영 의존성 설치(`yarn install --production`) ➔ 스키마 초기화(`node apps/api/dist/modules/database/scripts/init-schema.js`) ➔ 서비스 기동
-   * 기본 배포 패키지는 Rust 기반 고성능 IMAP 바이너리(`services/imap/bin/lemail-imap`, `lemail-imap.exe`)를 함께 포함하며 `pm2 start ecosystem.config.js` 실행 시 OS에 맞게 자동 감지되어 기동됩니다.
+   * 배포 압축 해제 ➔ 운영 의존성 설치(`yarn install --production`) ➔ 서비스 기동 (`lemail-api` 기동 시 DB 스키마 자동 동기화 및 초기 시드 수행)
+   * 기본 배포 패키지는 Rust 기반 고성능 Core API(`apps/api/bin/lemail-api`, `.exe`) 및 IMAP 바이너리(`services/imap/bin/lemail-imap`, `.exe`)를 함께 포함하며 `pm2 start ecosystem.config.js` 실행 시 OS에 맞게 자동 감지되어 기동됩니다.
 
 ---
 
@@ -64,18 +64,15 @@ LEMail은 **사전 빌드/난독화된 배포 패키지 파일(`lemail_vX.Y.Z_*.
 1. **인프라 기동**: MySQL ➔ Redis (`requirepass` 적용) ➔ ClamAV (`3310` 포트 활성화).
 2. **배포 패키지 압축 해제 & 의존성 설치**: `yarn install --production`.
 3. **환경 변수(.env) 설정**: DB, Redis 패스워드, ClamAV 포트, TLS 인증서 경로 등록.
-4. **DB 스키마 초기화 실행**:
-   ```bash
-   node apps/api/dist/modules/database/scripts/init-schema.js
-   ```
-5. **Core Services 기동**:
+4. **Core Services 기동 (DB 스키마 자동 초기화 포함)**:
+   * `lemail-api`(Rust 바이너리) 기동 시 MySQL 스키마 동기화 및 초기 관리자 계정·기본 도메인 시딩이 자동으로 수행됩니다.
    * **PM2 프로세스 매니저 사용 시 (권장)**:
      ```bash
      pm2 start ecosystem.config.js
      pm2 save
      ```
    * **systemd / NSSM 사용 시**: 가이드에 따라 개별 서비스 등록 및 활성화 (`systemctl` / `nssm`).
-6. **관리자 웹 콘솔 접속 & 검증**:
+5. **관리자 웹 콘솔 접속 & 검증**:
    * 분리된 관리자 콘솔(`https://console.yourdomain.com` 또는 포트 `9100`) 접속 후 `SYSTEM_ADMIN` 계정 로그인.
    * **스팸 & 보안 관리 (`/spam-rules`)**에서 ClamAV 연결 테스트 실행 (정상 확인).
    * **도메인 관리 (`/domains`)**에서 도메인 등록 후 **도메인 헬스체크**를 실행하여 SPF/DKIM/DMARC 및 **Spamhaus RBL 평판(미등재)** 상태 확인.

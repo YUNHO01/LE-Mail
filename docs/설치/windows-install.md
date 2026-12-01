@@ -79,7 +79,7 @@ nssm start ClamAV-Daemon
 
 ## 3. Redis (Memurai) 비밀번호 및 큐 지속성 구성
 
-BullMQ 작업 큐와 세션 캐시 보호를 위해 인증 비밀번호(`requirepass`) 및 지속성을 설정합니다.
+인바운드 메일 비동기 큐와 세션 캐시 보호를 위해 인증 비밀번호(`requirepass`) 및 지속성을 설정합니다.
 
 ### 3.1 `memurai.conf` 설정
 `C:\Program Files\Memurai\memurai.conf` 파일을 메모장(관리자 권한)으로 엽니다:
@@ -201,12 +201,8 @@ MAIL_ATTACHMENT_DIR=C:/LEMail/mail-attachments
 LICENSE_FILE_PATH=C:/LEMail/license/lemail-license.lic
 ```
 
-### 5.4 데이터베이스 스키마 및 초기 시드 초기화
-컴파일된 배포 스크립트를 직접 실행합니다:
-```powershell
-node apps\api\dist\modules\database\scripts\init-schema.js
-```
-> `[Database] Schema synchronization & initial seeding completed successfully!` 출력을 확인합니다.
+### 5.4 데이터베이스 스키마 및 초기 시드 (자동 초기화)
+Rust 기반 `lemail-api.exe`는 기동 시 MySQL 스키마 동기화 및 초기 관리자 계정·기본 도메인 시딩을 **자동으로 수행**합니다. 별도의 수동 스크립트 실행 없이 아래 PM2 또는 NSSM 서비스 기동 시 자동 초기화됩니다.
 
 ---
 
@@ -389,19 +385,20 @@ module.exports = {
     {
       name: 'lemail-api',
       cwd: './apps/api',
-      script: 'dist/index.js',
+      script: 'bin/lemail-api.exe',
+      interpreter: 'none',
       instances: 1,
       exec_mode: 'fork',
-      node_args: '--max-old-space-size=4096',
       autorestart: true,
       max_restarts: 10,
       restart_delay: 5000,
       watch: false,
-      max_memory_restart: '4G',
+      max_memory_restart: '1G',
       time: true,
       env: {
         NODE_ENV: 'production',
         PORT: 9200,
+        RUST_LOG: 'info',
       },
     },
     {
@@ -579,9 +576,9 @@ pm2 set pm2-logrotate:compress true
 
 #### (1) `LEMail-API` 등록
 ```powershell
-nssm install LEMail-API "C:\Program Files\nodejs\node.exe" "C:\LEMail\apps\api\dist\index.js"
+nssm install LEMail-API "C:\LEMail\apps\api\bin\lemail-api.exe"
 nssm set LEMail-API AppDirectory "C:\LEMail\apps\api"
-nssm set LEMail-API AppEnvironmentExtra "NODE_ENV=production"
+nssm set LEMail-API AppEnvironmentExtra "NODE_ENV=production" "RUST_LOG=info"
 nssm set LEMail-API Description "LEMail Core REST API & Inbound ESMTP Service"
 nssm set LEMail-API Start SERVICE_AUTO_START
 ```
