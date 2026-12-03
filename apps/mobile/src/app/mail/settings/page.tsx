@@ -56,6 +56,16 @@ function SettingsContent() {
   const usagePercent =
     user?.usagePercent ??
     (quotaMb > 0 ? Math.min(100, Math.round((usedMb / quotaMb) * 100)) : 100);
+  const tenantUsedBytes = user?.tenantStorageUsedBytes ?? 0;
+  const tenantLimitBytes = user?.tenantStorageLimitBytes ?? null;
+  const tenantUsagePercent = user?.tenantStorageUsagePercent ?? null;
+
+  const formatBytesShort = (bytes: number) => {
+    if (!bytes || bytes <= 0) return '0 MB';
+    const gb = bytes / (1024 ** 3);
+    if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
+    return `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
+  };
 
   if (section !== 'menu') {
     return (
@@ -117,6 +127,28 @@ function SettingsContent() {
               style={{ width: `${Math.min(100, usagePercent)}%` }}
             />
           </div>
+          {user?.tenantStorageUsedBytes !== undefined && (
+            <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums">
+              <span className="text-slate-500">조직 전체</span>
+              <span
+                className={
+                  tenantUsagePercent !== null && tenantUsagePercent >= 100
+                    ? 'font-semibold text-rose-600'
+                    : tenantUsagePercent !== null && tenantUsagePercent >= 80
+                    ? 'font-semibold text-amber-600'
+                    : 'font-medium text-slate-600'
+                }
+              >
+                {formatBytesShort(tenantUsedBytes)} /{' '}
+                {tenantLimitBytes ? formatBytesShort(tenantLimitBytes) : '무제한'}
+                {tenantUsagePercent !== null && tenantUsagePercent >= 100
+                  ? ' (한도 초과)'
+                  : tenantUsagePercent !== null && tenantUsagePercent >= 80
+                  ? ' (임박)'
+                  : ''}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

@@ -155,6 +155,16 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
     (quotaMb > 0 ? Math.min(100, Math.round((usedMb / quotaMb) * 100)) : 100);
   const messageCount = user?.messageCount ?? 0;
   const freeMb = Math.max(0, Math.round((quotaMb - usedMb) * 10) / 10);
+  const tenantUsedBytes = user?.tenantStorageUsedBytes ?? 0;
+  const tenantLimitBytes = user?.tenantStorageLimitBytes ?? null;
+  const tenantUsagePercent = user?.tenantStorageUsagePercent ?? null;
+
+  const formatBytesShort = (bytes: number) => {
+    if (!bytes || bytes <= 0) return '0 MB';
+    const gb = bytes / (1024 ** 3);
+    if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
+    return `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
+  };
 
   return (
     <aside
@@ -556,6 +566,29 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             </span>
             <span>{freeMb} MB 남음</span>
           </div>
+
+          {user?.tenantStorageUsedBytes !== undefined && (
+            <div className="mt-1.5 flex items-center justify-between text-[10px] tabular-nums">
+              <span className="text-[#86868b]">조직 전체</span>
+              <span
+                className={
+                  tenantUsagePercent !== null && tenantUsagePercent >= 100
+                    ? 'font-semibold text-[#ff3b30]'
+                    : tenantUsagePercent !== null && tenantUsagePercent >= 80
+                    ? 'font-semibold text-[#ff9500]'
+                    : 'text-[#6e6e73]'
+                }
+              >
+                {formatBytesShort(tenantUsedBytes)} /{' '}
+                {tenantLimitBytes ? formatBytesShort(tenantLimitBytes) : '무제한'}
+                {tenantUsagePercent !== null && tenantUsagePercent >= 100
+                  ? ' (한도 초과)'
+                  : tenantUsagePercent !== null && tenantUsagePercent >= 80
+                  ? ' (임박)'
+                  : ''}
+              </span>
+            </div>
+          )}
 
           <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center justify-between text-[10px] text-[#86868b]">
             <span>메일 {messageCount.toLocaleString()}통 보관 중</span>

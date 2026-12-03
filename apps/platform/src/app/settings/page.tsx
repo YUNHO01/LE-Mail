@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PlatformShell } from '@/components/PlatformShell';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -216,12 +217,16 @@ const FIELD_HELP: Record<string, { title: string; desc: string; recommended: str
 export default function PlatformSettingsPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<PlatformTabKey>('server');
+  const [pendingTab, setPendingTab] = useState<PlatformTabKey | null>(null);
   const [tabData, setTabData] = useState<StepResponse | null>(null);
   const [formValues, setFormValues] = useState<Record<string, any>>({});
+  const [initialValues, setInitialValues] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [showPassword, setShowPassword] = useState<Record<string, boolean>>({});
   const [modulesStatus, setModulesStatus] = useState<any>(null);
+  const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   // 플랫폼 관리자 암호 변경 상태
@@ -236,6 +241,29 @@ export default function PlatformSettingsPage() {
   const [pwMessage, setPwMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const activeTabMeta = TABS.find((t) => t.key === activeTab) || TABS[0];
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const tabParam = new URLSearchParams(window.location.search).get('tab') as PlatformTabKey | null;
+    if (tabParam && TABS.some((t) => t.key === tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
+  const isDirty = useMemo(() => {
+    if (activeTab === 'password') return false;
+    return JSON.stringify(formValues) !== JSON.stringify(initialValues);
+  }, [activeTab, formValues, initialValues]);
+
+  const handleTabSelect = (nextTab: PlatformTabKey) => {
+    if (nextTab === activeTab) return;
+    if (isDirty) {
+      setPendingTab(nextTab);
+      return;
+    }
+    setSaveNotice(null);
+    setActiveTab(nextTab);
+  };
 
   const loadProfile = useCallback(async () => {
     try {
@@ -263,8 +291,10 @@ export default function PlatformSettingsPage() {
           return;
         }
         const json: StepResponse = await res.json();
+        const loaded = json.settings || {};
         setTabData(json);
-        setFormValues(json.settings || {});
+        setFormValues(loaded);
+        setInitialValues(loaded);
       } catch {
         // ignore
       } finally {
@@ -383,23 +413,42 @@ export default function PlatformSettingsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveNotice(null);
     try {
+      const normalizedSettings: Record<string, any> = { ...formValues };
+      for (const key of Object.keys(normalizedSettings)) {
+        const meta = tabData?.metadata?.[key];
+        if (meta?.valueType === 'number') {
+          const num = Number(normalizedSettings[key]);
+          normalizedSettings[key] = Number.isFinite(num) ? num : 0;
+        }
+      }
       const res = await fetch(`/api/platform/settings/step/${activeTabMeta.step}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ settings: formValues }),
+        body: JSON.stringify({ settings: normalizedSettings }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        alert(json?.message || '설정 저장에 실패했습니다.');
+      if (res.status === 401 || res.status === 403) {
+        router.push('/login');
         return;
       }
-      alert(
-        json.restartRequired
-          ? `설정이 저장되었습니다. 반영 대상 모듈: ${(json.targetModules || []).join(', ')}`
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveNotice({
+          type: 'error',
+          message: json?.message || '설정 저장에 실패했습니다.',
+        });
+        return;
+      }
+      setSaveNotice({
+        type: 'success',
+        message: json.restartRequired
+          ? `설정이 저장되었습니다. 반영 대상 모듈(재기동 필요): ${(json.targetModules || []).join(', ')}`
           : '설정이 성공적으로 저장되었습니다.',
-      );
+      });
       await loadStep(activeTabMeta.step);
+    } catch {
+      setSaveNotice({ type: 'error', message: '설정 저장 중 네트워크 오류가 발생했습니다.' });
     } finally {
       setSaving(false);
     }
@@ -418,35 +467,70 @@ export default function PlatformSettingsPage() {
     if (res.ok) {
       const json = await res.json();
       setFormValues((prev) => ({ ...prev, [key]: json.value ?? '' }));
+      setInitialValues((prev) => ({ ...prev, [key]: json.value ?? '' }));
       setShowPassword((p) => ({ ...p, [key]: true }));
     }
   };
 
   const handleTestRelay = async () => {
-    const res = await fetch('/api/platform/settings/test-relay', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        host: formValues.SMTP_RELAY_HOST,
-        port: Number(formValues.SMTP_RELAY_PORT || 587),
-        user: formValues.SMTP_RELAY_USER,
-        pass: formValues.SMTP_RELAY_PASS,
-      }),
-    });
-    if (res.ok) setTestResult(await res.json());
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/platform/settings/test-relay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: formValues.SMTP_RELAY_HOST,
+          port: Number(formValues.SMTP_RELAY_PORT || 587),
+          user: formValues.SMTP_RELAY_USER,
+          pass: formValues.SMTP_RELAY_PASS,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTestResult({
+          success: false,
+          message: json?.message || 'SMTP 릴레이 연결 테스트에 실패했습니다.',
+        });
+        return;
+      }
+      setTestResult(json);
+    } catch {
+      setTestResult({ success: false, message: '네트워크 연결 오류가 발생했습니다.' });
+    } finally {
+      setTesting(false);
+    }
   };
 
   const handleTestRedis = async () => {
-    const res = await fetch('/api/platform/settings/test-redis', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        host: formValues.REDIS_HOST,
-        port: Number(formValues.REDIS_PORT || 6379),
-        password: formValues.REDIS_PASSWORD,
-      }),
-    });
-    if (res.ok) setTestResult(await res.json());
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/platform/settings/test-redis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: formValues.REDIS_HOST,
+          port: Number(formValues.REDIS_PORT || 6379),
+          password: formValues.REDIS_PASSWORD,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTestResult({
+          success: false,
+          message: json?.message || 'Redis 연결 테스트에 실패했습니다.',
+        });
+        return;
+      }
+      setTestResult(json);
+    } catch {
+      setTestResult({ success: false, message: '네트워크 연결 오류가 발생했습니다.' });
+    } finally {
+      setTesting(false);
+    }
   };
 
   return (
@@ -470,19 +554,47 @@ export default function PlatformSettingsPage() {
         </div>
 
         {/* 탭 바 */}
-        <div className="flex flex-wrap gap-2">
-          {TABS.map((tab) => {
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            {TABS.filter((t) => t.step > 0).map((tab) => {
+              const Icon = tab.icon;
+              const active = tab.key === activeTab;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => handleTabSelect(tab.key)}
+                  className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-[#0071e3] text-white shadow-sm'
+                      : 'bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-slate-50'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                  {active && isDirty && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-amber-300"
+                      title="저장되지 않은 변경사항 있음"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {TABS.filter((t) => t.step === 0).map((tab) => {
             const Icon = tab.icon;
             const active = tab.key === activeTab;
             return (
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => handleTabSelect(tab.key)}
                 className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   active
-                    ? 'bg-[#0071e3] text-white shadow-sm'
-                    : 'bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-slate-50'
+                    ? 'bg-[#1d1d1f] text-white shadow-sm'
+                    : 'bg-white border border-black/[0.08] text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-slate-50'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -746,21 +858,32 @@ export default function PlatformSettingsPage() {
 
                       <div className="lg:col-span-6 flex items-center justify-end gap-2">
                         {meta?.valueType === 'boolean' || typeof val === 'boolean' ? (
-                          <label className="inline-flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(val)}
-                              onChange={(e) =>
-                                setFormValues((prev) => ({ ...prev, [key]: e.target.checked }))
-                              }
-                              className="h-4 w-4 rounded border-slate-300 text-[#0071e3]"
-                            />
-                            <span className="text-xs font-medium text-[#1d1d1f]">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(val)}
+                            onClick={() =>
+                              setFormValues((prev) => ({ ...prev, [key]: !Boolean(val) }))
+                            }
+                            className="inline-flex items-center gap-2.5 cursor-pointer group"
+                          >
+                            <span
+                              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                                Boolean(val) ? 'bg-[#0071e3]' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                                  Boolean(val) ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </span>
+                            <span className="text-xs font-medium text-[#1d1d1f] min-w-[46px] text-left">
                               {val ? '활성화' : '비활성화'}
                             </span>
-                          </label>
+                          </button>
                         ) : (
-                          <div className="relative flex w-full max-w-xs items-center gap-1.5">
+                          <div className="relative flex w-full max-w-md items-center gap-1.5">
                             <input
                               type={isSecret && !showPassword[key] ? 'password' : meta?.valueType === 'number' ? 'number' : 'text'}
                               value={val ?? ''}
@@ -769,7 +892,9 @@ export default function PlatformSettingsPage() {
                                   ...prev,
                                   [key]:
                                     meta?.valueType === 'number'
-                                      ? Number(e.target.value)
+                                      ? e.target.value === ''
+                                        ? ''
+                                        : Number(e.target.value)
                                       : e.target.value,
                                 }))
                               }
@@ -798,6 +923,32 @@ export default function PlatformSettingsPage() {
             )}
           </div>
 
+          {saveNotice && (
+            <div
+              className={`flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs font-medium ${
+                saveNotice.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-red-200 bg-red-50 text-red-700'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {saveNotice.type === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <XCircle className="h-4 w-4 shrink-0" />
+                )}
+                <span>{saveNotice.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveNotice(null)}
+                className="text-[11px] opacity-70 hover:opacity-100"
+              >
+                닫기
+              </button>
+            </div>
+          )}
+
           {testResult && (
             <div
               className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium ${
@@ -815,27 +966,63 @@ export default function PlatformSettingsPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {activeTab === 'outbound' && (
-              <button type="button" onClick={handleTestRelay} className="btn btn-secondary gap-1.5">
-                <Wifi className="h-4 w-4" />
-                <span>SMTP 릴레이 연결 테스트</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-[#86868b]">
+              {isDirty && (
+                <span className="inline-flex items-center gap-1.5 font-medium text-amber-600">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  <span>저장되지 않은 변경사항이 있습니다.</span>
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {activeTab === 'outbound' && (
+                <button
+                  type="button"
+                  disabled={testing || loading}
+                  onClick={handleTestRelay}
+                  className="btn btn-secondary gap-1.5"
+                >
+                  <Wifi className="h-4 w-4" />
+                  <span>{testing ? '연결 테스트 중...' : 'SMTP 릴레이 연결 테스트'}</span>
+                </button>
+              )}
+              {activeTab === 'infra' && (
+                <button
+                  type="button"
+                  disabled={testing || loading}
+                  onClick={handleTestRedis}
+                  className="btn btn-secondary gap-1.5"
+                >
+                  <Wifi className="h-4 w-4" />
+                  <span>{testing ? '연결 테스트 중...' : 'Redis 연결 테스트'}</span>
+                </button>
+              )}
+              <button type="submit" disabled={saving || loading} className="btn btn-primary gap-1.5 px-5">
+                <Save className="h-4 w-4" />
+                <span>{saving ? '저장 중...' : '설정 저장'}</span>
               </button>
-            )}
-            {activeTab === 'infra' && (
-              <button type="button" onClick={handleTestRedis} className="btn btn-secondary gap-1.5">
-                <Wifi className="h-4 w-4" />
-                <span>Redis 연결 테스트</span>
-              </button>
-            )}
-            <button type="submit" disabled={saving || loading} className="btn btn-primary gap-1.5 px-5">
-              <Save className="h-4 w-4" />
-              <span>{saving ? '저장 중...' : '설정 저장'}</span>
-            </button>
+            </div>
           </div>
         </form>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingTab)}
+        onClose={() => setPendingTab(null)}
+        onConfirm={() => {
+          if (!pendingTab) return;
+          const target = pendingTab;
+          setPendingTab(null);
+          setSaveNotice(null);
+          setActiveTab(target);
+        }}
+        variant="warning"
+        title="저장하지 않은 변경사항"
+        confirmLabel="저장 안 하고 이동"
+        description="현재 탭에서 수정한 설정이 아직 저장되지 않았습니다. 저장하지 않고 다른 탭으로 이동하면 변경 내용이 사라집니다."
+      />
     </PlatformShell>
   );
 }

@@ -95,6 +95,14 @@ pub struct UpdateUserDto {
     pub employment_status: Option<String>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkUpdateMailboxQuotaDto {
+    pub user_ids: Option<Vec<String>>,
+    pub apply_all: Option<bool>,
+    pub mailbox_quota_mb: i32,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageUsageDto {
@@ -104,6 +112,10 @@ pub struct StorageUsageDto {
     pub free_mb: f64,
     pub usage_percent: f64,
     pub message_count: i64,
+    pub tenant_used_bytes: i64,
+    pub tenant_limit_bytes: Option<i64>,
+    pub tenant_usage_percent: Option<f64>,
+    pub tenant_storage_mode: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -422,6 +434,37 @@ pub async fn get_my_storage_usage(
     }
     .min(100.0);
 
+    let breakdown = crate::services::entitlement::get_tenant_storage_breakdown(&state, &user.tenant_id)
+        .await
+        .unwrap_or(crate::services::entitlement::TenantStorageBreakdownDto {
+            tenant_id: user.tenant_id.clone(),
+            limit_bytes: None,
+            used_bytes: 0,
+            mail_used_bytes: 0,
+            non_mail_used_bytes: 0,
+            mailbox_quota_total_bytes: 0,
+            effective_allocated_bytes: 0,
+            remaining_bytes: None,
+            is_over_allocated: false,
+            active_user_count: 0,
+            storage_override_mode: "INHERIT".to_string(),
+            storage_override_bytes: None,
+            services: Vec::new(),
+        });
+
+    let tenant_usage_percent = breakdown
+        .limit_bytes
+        .filter(|&l| l > 0)
+        .map(|l| (((breakdown.used_bytes as f64 / l as f64) * 1000.0).round() / 10.0).min(100.0));
+
+    let tenant_storage_mode = if breakdown.limit_bytes.is_none() {
+        "UNLIMITED".to_string()
+    } else if breakdown.storage_override_mode == "PER_USER" {
+        "PER_USER".to_string()
+    } else {
+        "TOTAL".to_string()
+    };
+
     Ok(Json(StorageUsageDto {
         quota_mb,
         used_bytes,
@@ -429,6 +472,10 @@ pub async fn get_my_storage_usage(
         free_mb,
         usage_percent,
         message_count,
+        tenant_used_bytes: breakdown.used_bytes,
+        tenant_limit_bytes: breakdown.limit_bytes,
+        tenant_usage_percent,
+        tenant_storage_mode,
     }))
 }
 
@@ -622,6 +669,18 @@ pub async fn create_user(
     let user_id = uuid::Uuid::new_v4().to_string();
     let role = dto.role.unwrap_or_else(|| "USER".to_string());
     let quota = dto.mailbox_quota_mb.unwrap_or(512);
+    if quota < 1 {
+        return Err(AppError::BadRequest("메일함 용량은 최소 1 MB 이상이어야 합니다.".to_string()));
+    }
+    let current_quota_mb: i64 = sqlx::query_scalar(
+        "SELECT CAST(COALESCE(SUM(`mailbox_quota_mb`), 0) AS SIGNED) FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE",
+    )
+    .bind(tenant_id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    let projected_mailbox_bytes = (current_quota_mb + quota as i64).saturating_mul(1024 * 1024);
+    crate::services::entitlement::check_mailbox_quota_allocation(&state, tenant_id, projected_mailbox_bytes).await?;
     let lang = dto.preferred_language.unwrap_or_else(|| "ko".to_string());
     let tz = dto.timezone.unwrap_or_else(|| "Asia/Seoul".to_string());
 
@@ -829,7 +888,7 @@ pub async fn update_user(
     Json(dto): Json<UpdateUserDto>,
 ) -> Result<Json<UserItemDto>, AppError> {
     let tenant_id = &admin.0.tenant_id;
-    let existing_row = sqlx::query("SELECT `email`, `employee_id`, `resigned_at`, `is_active` FROM `user` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
+    let existing_row = sqlx::query("SELECT `email`, `employee_id`, `resigned_at`, `is_active`, `mailbox_quota_mb` FROM `user` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
         .bind(&id)
         .bind(tenant_id)
         .fetch_optional(&state.db)
@@ -837,9 +896,36 @@ pub async fn update_user(
         .ok_or_else(|| AppError::NotFound("사용자를 찾을 수 없습니다.".to_string()))?;
     let user_email: String = existing_row.try_get("email").unwrap_or_default();
     let was_active: bool = existing_row.try_get("is_active").unwrap_or(true);
+    let old_quota_mb: i32 = existing_row.try_get("mailbox_quota_mb").unwrap_or(512);
 
     if dto.is_active == Some(true) && !was_active {
         crate::services::entitlement::check_seat_quota(&state, tenant_id).await?;
+    }
+
+    let will_be_active = dto.is_active.unwrap_or(was_active);
+    let target_quota_mb = dto.mailbox_quota_mb.unwrap_or(old_quota_mb);
+    if target_quota_mb < 1 {
+        return Err(AppError::BadRequest("메일함 용량은 최소 1 MB 이상이어야 합니다.".to_string()));
+    }
+    let delta_mb: i64 = if !was_active && will_be_active {
+        target_quota_mb as i64
+    } else if was_active && !will_be_active {
+        -(old_quota_mb as i64)
+    } else if will_be_active {
+        (target_quota_mb - old_quota_mb) as i64
+    } else {
+        0
+    };
+    if delta_mb > 0 {
+        let current_quota_mb: i64 = sqlx::query_scalar(
+            "SELECT CAST(COALESCE(SUM(`mailbox_quota_mb`), 0) AS SIGNED) FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE",
+        )
+        .bind(tenant_id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+        let projected_bytes = (current_quota_mb + delta_mb).saturating_mul(1024 * 1024);
+        crate::services::entitlement::check_mailbox_quota_allocation(&state, tenant_id, projected_bytes).await?;
     }
 
     if let Some(emp_id) = dto.employee_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -990,4 +1076,99 @@ pub async fn delete_user(
         .await;
 
     Ok(Json(serde_json::json!({ "success": true, "id": id })))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/users/bulk-quota",
+    tag = "Users",
+    security(("bearerAuth" = [])),
+    request_body = BulkUpdateMailboxQuotaDto,
+    responses((status = 200, description = "사용자 메일함 용량 일괄 변경"))
+)]
+pub async fn bulk_update_mailbox_quota(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+    Json(dto): Json<BulkUpdateMailboxQuotaDto>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    if dto.mailbox_quota_mb < 1 {
+        return Err(AppError::BadRequest(
+            "메일함 용량은 최소 1 MB 이상이어야 합니다.".to_string(),
+        ));
+    }
+
+    let tenant_id = &admin.tenant_id;
+    let apply_all = dto.apply_all.unwrap_or(false);
+    let ids: Vec<String> = dto
+        .user_ids
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    if !apply_all && ids.is_empty() {
+        return Err(AppError::BadRequest(
+            "대상 사용자를 선택하거나 전체 적용을 지정해 주세요.".to_string(),
+        ));
+    }
+
+    let projected_total_mb: i64 = if apply_all {
+        let active_cnt: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE",
+        )
+        .bind(tenant_id)
+        .fetch_one(&state.db)
+        .await?;
+        active_cnt.saturating_mul(dto.mailbox_quota_mb as i64)
+    } else {
+        let placeholders = vec!["?"; ids.len()].join(", ");
+        let sql_other = format!(
+            "SELECT CAST(COALESCE(SUM(`mailbox_quota_mb`), 0) AS SIGNED)
+             FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `id` NOT IN ({placeholders})"
+        );
+        let mut q_other = sqlx::query_scalar::<_, i64>(&sql_other).bind(tenant_id);
+        for id in &ids {
+            q_other = q_other.bind(id);
+        }
+        let other_mb = q_other.fetch_one(&state.db).await.unwrap_or(0);
+
+        let sql_target = format!(
+            "SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `id` IN ({placeholders})"
+        );
+        let mut q_target = sqlx::query_scalar::<_, i64>(&sql_target).bind(tenant_id);
+        for id in &ids {
+            q_target = q_target.bind(id);
+        }
+        let target_active_cnt = q_target.fetch_one(&state.db).await.unwrap_or(0);
+        other_mb.saturating_add(target_active_cnt.saturating_mul(dto.mailbox_quota_mb as i64))
+    };
+
+    let projected_bytes = projected_total_mb.saturating_mul(1024 * 1024);
+    crate::services::entitlement::check_mailbox_quota_allocation(&state, tenant_id, projected_bytes).await?;
+
+    let updated_count: u64 = if apply_all {
+        sqlx::query("UPDATE `user` SET `mailbox_quota_mb` = ? WHERE `tenant_id` = ? AND `is_active` = TRUE")
+            .bind(dto.mailbox_quota_mb)
+            .bind(tenant_id)
+            .execute(&state.db)
+            .await?
+            .rows_affected()
+    } else {
+        let placeholders = vec!["?"; ids.len()].join(", ");
+        let sql_upd = format!(
+            "UPDATE `user` SET `mailbox_quota_mb` = ? WHERE `tenant_id` = ? AND `id` IN ({placeholders})"
+        );
+        let mut q_upd = sqlx::query(&sql_upd).bind(dto.mailbox_quota_mb).bind(tenant_id);
+        for id in &ids {
+            q_upd = q_upd.bind(id);
+        }
+        q_upd.execute(&state.db).await?.rows_affected()
+    };
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "updatedCount": updated_count,
+        "mailboxQuotaMb": dto.mailbox_quota_mb,
+    })))
 }

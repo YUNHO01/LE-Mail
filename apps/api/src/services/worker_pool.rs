@@ -101,6 +101,7 @@ async fn process_inbound_job(
     .await;
 
     // Extract & store attachments
+    let mut total_att_bytes: i64 = 0;
     if let Some(ref msg) = parsed {
         let att_dir = archive_dir.join("attachments").join(&job.message_id);
         for (idx, att) in msg.attachments().enumerate() {
@@ -115,6 +116,7 @@ async fn process_inbound_job(
             let att_path = att_dir.join(&safe_name);
             let contents = att.contents();
             if fs::write(&att_path, contents).is_ok() {
+                total_att_bytes += contents.len() as i64;
                 let ctype = att
                     .content_type()
                     .map(|ct| match &ct.c_subtype {
@@ -186,6 +188,15 @@ async fn process_inbound_job(
                 .bind(&folder_id)
                 .execute(pool)
                 .await;
+            let msg_logical_bytes = (raw_bytes.len() as i64) + total_att_bytes;
+            crate::services::entitlement::adjust_service_storage_usage_db(
+                pool,
+                &user_tenant_id,
+                "MAIL",
+                msg_logical_bytes,
+                1,
+            )
+            .await;
 
             if target_folder_type == "INBOX" {
                 if let Some(mut conn) = redis_mgr.clone() {

@@ -93,6 +93,24 @@ export default function UsersManagementPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [targetUser, setTargetUser] = useState<UserDto | null>(null);
 
+  // 메일함 용량 일괄 변경 모달 상태
+  const [isBulkQuotaOpen, setIsBulkQuotaOpen] = useState(false);
+  const [bulkQuotaTargetMode, setBulkQuotaTargetMode] = useState<'ALL' | 'SELECTED'>('ALL');
+  const [bulkQuotaMb, setBulkQuotaMb] = useState<number>(512);
+  const [bulkQuotaSaving, setBulkQuotaSaving] = useState(false);
+  const [bulkQuotaError, setBulkQuotaError] = useState<string | null>(null);
+  const [tenantStorage, setTenantStorage] = useState<{
+    limitBytes: number | null;
+    usedBytes: number;
+    mailUsedBytes: number;
+    nonMailUsedBytes: number;
+    mailboxQuotaTotalBytes: number;
+    effectiveAllocatedBytes: number;
+    remainingBytes: number | null;
+    isOverAllocated: boolean;
+    activeUserCount: number;
+  } | null>(null);
+
   // 등록 폼 상태
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const departmentTreeOptions = useMemo(() => {
@@ -706,6 +724,61 @@ export default function UsersManagementPage() {
     }
   };
 
+  const openBulkQuotaModal = async (preferSelected = false) => {
+    setBulkQuotaError(null);
+    setBulkQuotaTargetMode(preferSelected && selectedIds.length > 0 ? 'SELECTED' : 'ALL');
+    setIsBulkQuotaOpen(true);
+    try {
+      const data = await fetchApi<NonNullable<typeof tenantStorage>>('/billing/storage');
+      setTenantStorage(data);
+      if (data.activeUserCount > 0 && data.mailboxQuotaTotalBytes > 0) {
+        setBulkQuotaMb(
+          Math.max(1, Math.round(data.mailboxQuotaTotalBytes / data.activeUserCount / (1024 * 1024))),
+        );
+      } else {
+        setBulkQuotaMb(512);
+      }
+    } catch (err: any) {
+      setBulkQuotaError(err?.message || '테넌트 용량 정보를 불러오지 못했습니다.');
+    }
+  };
+
+  const handleBulkQuotaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (bulkQuotaSaving) return;
+    setBulkQuotaError(null);
+
+    if (!bulkQuotaMb || bulkQuotaMb < 1) {
+      setBulkQuotaError('메일함 용량은 최소 1 MB 이상이어야 합니다.');
+      return;
+    }
+
+    setBulkQuotaSaving(true);
+    try {
+      const res = await fetchApi<{ success: boolean; updatedCount: number; mailboxQuotaMb: number }>(
+        '/users/bulk-quota',
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            applyAll: bulkQuotaTargetMode === 'ALL',
+            userIds: bulkQuotaTargetMode === 'SELECTED' ? selectedIds : undefined,
+            mailboxQuotaMb: Number(bulkQuotaMb),
+          }),
+        },
+      );
+      setIsBulkQuotaOpen(false);
+      setMessage({
+        type: 'success',
+        text: `${res.updatedCount}명의 메일함 용량이 ${res.mailboxQuotaMb} MB로 일괄 변경되었습니다.`,
+      });
+      await fetchUsers();
+    } catch (err: any) {
+      setBulkQuotaError(err?.message || '메일함 용량 일괄 변경에 실패했습니다.');
+    } finally {
+      setBulkQuotaSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -715,6 +788,14 @@ export default function UsersManagementPage() {
         subtitle="부서 계층 구조를 구성하고 메일 시스템 접속 계정과 사서함 할당량 등 조직원 프로필을 관리합니다."
         action={
           <div className="flex items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => openBulkQuotaModal(false)}
+              className="btn btn-sm btn-secondary inline-flex items-center gap-1.5 text-xs font-semibold"
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>메일함 용량 일괄 변경</span>
+            </button>
             <button
               type="button"
               onClick={() => deptTreeRef.current?.openCreateModal()}
@@ -911,6 +992,13 @@ export default function UsersManagementPage() {
                 <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-lg border border-sky-200">
                   {selectedIds.length}명 선택
                 </span>
+                <button
+                  type="button"
+                  onClick={() => openBulkQuotaModal(true)}
+                  className="btn btn-sm btn-secondary text-[11px] font-medium text-sky-700 hover:text-sky-800 border-sky-200 hover:border-sky-300 bg-sky-50/50"
+                >
+                  용량 일괄 변경
+                </button>
                 <button
                   type="button"
                   onClick={handleBulkDelete}
@@ -1888,6 +1976,222 @@ export default function UsersManagementPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 메일함 용량 일괄 변경 모달 */}
+      {isBulkQuotaOpen && (
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/80">
+              <div className="flex items-center gap-2">
+                <HardDrive className="h-4 w-4 text-sky-600" />
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">메일함 용량 일괄 변경</h2>
+                  <p className="text-[11px] text-slate-500">
+                    방안 B 엄격 배정 기준에 따라 테넌트 통합 가용 용량 내에서 일괄 변경합니다.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !bulkQuotaSaving && setIsBulkQuotaOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const fmtBytes = (bytes: number | null) => {
+                if (bytes === null) return '무제한';
+                if (bytes <= 0) return '0 MB';
+                const gb = bytes / (1024 ** 3);
+                if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
+                return `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
+              };
+              const limitBytes = tenantStorage?.limitBytes ?? null;
+              const nonMailBytes = tenantStorage?.nonMailUsedBytes ?? 0;
+              const mailUsedBytes = tenantStorage?.mailUsedBytes ?? 0;
+              const currentMailQuotaBytes = tenantStorage?.mailboxQuotaTotalBytes ?? 0;
+              const activeUsers = tenantStorage?.activeUserCount ?? 0;
+
+              const selectedActiveUsers = users.filter(
+                (u) => selectedIds.includes(u.id) && u.isActive,
+              );
+              const targetCount =
+                bulkQuotaTargetMode === 'ALL' ? activeUsers : selectedActiveUsers.length;
+              const selectedCurrentBytes = selectedActiveUsers.reduce(
+                (acc, u) => acc + (u.mailboxQuotaMb || 512) * 1024 * 1024,
+                0,
+              );
+              const otherMailQuotaBytes =
+                bulkQuotaTargetMode === 'ALL'
+                  ? 0
+                  : Math.max(0, currentMailQuotaBytes - selectedCurrentBytes);
+
+              const projectedMailQuotaBytes =
+                otherMailQuotaBytes + targetCount * Math.max(0, bulkQuotaMb) * 1024 * 1024;
+              const projectedEffectiveBytes =
+                Math.max(projectedMailQuotaBytes, mailUsedBytes) + nonMailBytes;
+              const projectedRemainingBytes =
+                limitBytes !== null ? limitBytes - projectedEffectiveBytes : null;
+              const maxPerUserMb =
+                limitBytes !== null && targetCount > 0
+                  ? Math.max(
+                      0,
+                      Math.floor(
+                        (limitBytes - nonMailBytes - otherMailQuotaBytes) /
+                          targetCount /
+                          (1024 * 1024),
+                      ),
+                    )
+                  : null;
+              const isExceeding = projectedRemainingBytes !== null && projectedRemainingBytes < 0;
+              const isNoRoomForOtherServices =
+                projectedRemainingBytes !== null && projectedRemainingBytes <= 0;
+
+              return (
+                <form onSubmit={handleBulkQuotaSubmit} className="p-6 space-y-4">
+                  {/* 대상 선택 */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">적용 대상</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setBulkQuotaTargetMode('ALL')}
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                          bulkQuotaTargetMode === 'ALL'
+                            ? 'border-sky-600 bg-sky-50 text-sky-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        전체 활성 사용자 ({activeUsers}명)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedIds.length === 0}
+                        onClick={() => setBulkQuotaTargetMode('SELECTED')}
+                        className={`rounded-xl border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed ${
+                          bulkQuotaTargetMode === 'SELECTED'
+                            ? 'border-sky-600 bg-sky-50 text-sky-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        선택된 사용자 ({selectedActiveUsers.length}명)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 가용 용량 정보 패널 */}
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50 p-3.5 space-y-2 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">테넌트 전체 할당 용량</span>
+                      <span className="font-semibold text-slate-900">{fmtBytes(limitBytes)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">현재 메일함 배정 합계 / 타 서비스 사용</span>
+                      <span className="font-medium text-slate-700">
+                        {fmtBytes(currentMailQuotaBytes)} / {fmtBytes(nonMailBytes)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between border-t border-slate-200/70 pt-2">
+                      <span className="text-slate-600 font-medium">
+                        일괄 변경 후 남은 가용 용량 (타 서비스용)
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          isNoRoomForOtherServices ? 'text-rose-600' : 'text-emerald-600'
+                        }`}
+                      >
+                        {projectedRemainingBytes === null
+                          ? '무제한'
+                          : isExceeding
+                            ? `초과 (${fmtBytes(Math.abs(projectedRemainingBytes))})`
+                            : fmtBytes(projectedRemainingBytes)}
+                      </span>
+                    </div>
+                    {maxPerUserMb !== null && (
+                      <div className="flex items-center justify-between text-[11px] pt-1">
+                        <span className="text-sky-700 font-medium">
+                          1인당 최대 배정 가능 용량: {maxPerUserMb} MB
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setBulkQuotaMb(Math.max(1, maxPerUserMb))}
+                          className="rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-200 transition"
+                        >
+                          최대치 적용
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 1인당 용량 입력 */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      1인당 메일함 용량 (MB)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={bulkQuotaMb}
+                      onChange={(e) => setBulkQuotaMb(Math.max(1, Number(e.target.value) || 1))}
+                      className="form-input w-full"
+                    />
+                  </div>
+
+                  {/* 타 서비스 여유 용량 부족 및 요금제 변경 가이드 */}
+                  {isNoRoomForOtherServices && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                        <span>
+                          {isExceeding
+                            ? '테넌트 전체 할당 용량을 초과하여 적용할 수 없습니다. 1인당 용량을 줄이거나 요금제(플랜)를 업그레이드해 주세요.'
+                            : '메일을 제외한 나머지 서비스(드라이브·일정·결재·게시판·칸반)에서 사용할 용량이 남아있지 않습니다. 요금제 플랜을 변경해 주세요.'}
+                        </span>
+                      </div>
+                      <div className="flex justify-end">
+                        <Link
+                          href="/billing"
+                          className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-700 transition"
+                        >
+                          요금제 확인/변경
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+
+                  {bulkQuotaError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{bulkQuotaError}</span>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-200/80">
+                    <button
+                      type="button"
+                      disabled={bulkQuotaSaving}
+                      onClick={() => setIsBulkQuotaOpen(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={bulkQuotaSaving || isExceeding || targetCount === 0}
+                      className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                    >
+                      {bulkQuotaSaving ? '적용 중...' : '일괄 변경 적용'}
+                    </button>
+                  </div>
+                </form>
+              );
+            })()}
           </div>
         </div>
       )}

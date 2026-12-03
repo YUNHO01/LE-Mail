@@ -38,6 +38,8 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `status` ENUM('ACTIVE', 'TRIAL', 'PAST_DUE', 'CANCELED', 'EXPIRED') NOT NULL DEFAULT 'ACTIVE',
     `billing_cycle` ENUM('FREE', 'MONTHLY', 'ANNUAL', 'CUSTOM') NOT NULL DEFAULT 'FREE',
     `seat_count` INT NOT NULL DEFAULT 10,
+    `storage_override_mode` ENUM('INHERIT', 'TOTAL', 'PER_USER', 'UNLIMITED') NOT NULL DEFAULT 'INHERIT',
+    `storage_override_bytes` BIGINT NULL,
     `started_at` DATETIME NULL,
     `expires_at` DATETIME NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -53,8 +55,18 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `storage_used_bytes` BIGINT NOT NULL DEFAULT 0,
     `mcp_month_key` VARCHAR(7) NOT NULL DEFAULT '2026-01',
     `mcp_call_count` INT NOT NULL DEFAULT 0,
+    `last_reconciled_at` DATETIME NULL,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_tuc_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `tenant_service_storage` (
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `service_code` VARCHAR(32) NOT NULL,
+    `used_bytes` BIGINT NOT NULL DEFAULT 0,
+    `file_count` BIGINT NOT NULL DEFAULT 0,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`tenant_id`, `service_code`),
+    CONSTRAINT `fk_tss_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `domain` (
     `id` VARCHAR(36) PRIMARY KEY,
@@ -610,6 +622,9 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `push_subscription` ADD INDEX `idx_ps_tenant` (`tenant_id`);",
     "ALTER TABLE `spam_rules` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
     "ALTER TABLE `spam_rules` ADD INDEX `idx_sr_tenant` (`tenant_id`);",
+    "ALTER TABLE `tenant_subscriptions` ADD COLUMN `storage_override_mode` ENUM('INHERIT', 'TOTAL', 'PER_USER', 'UNLIMITED') NOT NULL DEFAULT 'INHERIT' AFTER `seat_count`;",
+    "ALTER TABLE `tenant_subscriptions` ADD COLUMN `storage_override_bytes` BIGINT NULL AFTER `storage_override_mode`;",
+    "ALTER TABLE `tenant_usage_counters` ADD COLUMN `last_reconciled_at` DATETIME NULL AFTER `mcp_call_count`;",
 ];
 
 pub async fn create_pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {

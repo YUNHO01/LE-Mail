@@ -34,3 +34,9 @@ trigger: always_on
 ## 6. Swagger 명세 및 프로젝트 문서 현행화
 - `apps/api`의 컨트롤러/DTO를 추가하거나 수정할 때는 `@nestjs/swagger` 데코레이터를 빠짐없이 작성하여 `/api/docs` 및 `swagger.json` 명세가 실제 API와 일치하도록 유지합니다.
 - 신규 서비스, 포트, 환경 변수, 주요 모듈, CLI 스크립트가 추가·변경되면 `README.md` 및 `docs/` 내 관련 가이드 문서를 함께 최신화합니다.
+
+## 7. 테넌트 통합 스토리지 용량 관리 규약 (신규 서비스 필수)
+- 향후 추가되는 모든 웹 서비스(드라이브, 일정 첨부, 전자결재, 게시판, 칸반, 문서 등)는 별도의 독립 용량 풀을 두지 않고 **테넌트 통합 스토리지 풀(`tenant_usage_counters.storage_used_bytes`)**을 공유하며, 서비스별 세부 사용량은 `tenant_service_storage` 테이블에 기록합니다.
+- **업로드/저장 전 차단**: 파일 업로드 또는 첨부 저장 직전에 반드시 `entitlement::check_storage_quota(&state, &tenant_id, add_bytes)`를 호출하여 테넌트 통합 한도 초과 시 `403 Forbidden`으로 차단합니다. (단, 외부 인바운드 SMTP 메일 수신은 유실 방지를 위해 차단하지 않고 사용량만 합산합니다.)
+- **사용량 증감 반영**: 파일 저장 확정 시 `entitlement::adjust_service_storage_usage(&state, &tenant_id, service_code, +bytes, +files)`를 호출하고, 영구 삭제 시 `-bytes, -files`를 호출하여 `tenant_service_storage`와 `tenant_usage_counters`를 동시에 갱신합니다.
+- **메일 공유 파일 과금 규칙**: 내부 조직 구성원 다수에게 발송되어 물리 파일(첨부/EML)이 공유되더라도, 테넌트 용량은 **논리적 보유 기준(`발송/수신자별 복사본 × 파일 용량`)**으로 계산하며, 각 사용자(발신자/수신자)가 메일을 완전 삭제할 때마다 해당 몫만큼 `-size` 차감합니다.

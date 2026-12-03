@@ -108,6 +108,7 @@ impl Modify for SecurityAddon {
         users::get_user,
         users::create_user,
         users::update_user,
+        users::bulk_update_mailbox_quota,
         users::delete_user,
         domain::list_domains,
         domain::list_active_domains,
@@ -264,6 +265,10 @@ impl Modify for SecurityAddon {
         platform::list_platform_plans,
         platform::update_platform_plan,
         platform::get_my_subscription,
+        platform::get_my_storage_breakdown,
+        platform::get_platform_tenant_storage,
+        platform::reconcile_platform_tenant_storage,
+        platform::bulk_update_platform_tenant_mailbox_quota,
         platform::list_public_plans,
     ),
     components(schemas(
@@ -283,6 +288,7 @@ impl Modify for SecurityAddon {
         users::PaginatedUsersResponse,
         users::CreateUserDto,
         users::UpdateUserDto,
+        users::BulkUpdateMailboxQuotaDto,
         users::StorageUsageDto,
         users::SignatureDto,
         users::ChangePasswordDto,
@@ -330,6 +336,9 @@ impl Modify for SecurityAddon {
         ai::UpdateUserAiSettingsDto,
         ai::SummarizeMailDto,
         crate::services::entitlement::TenantEntitlement,
+        crate::services::entitlement::ServiceStorageUsageDto,
+        crate::services::entitlement::TenantStorageBreakdownDto,
+        crate::services::entitlement::TenantStorageReconcileResult,
         platform::PlatformTenantDto,
         platform::PlatformPlanDto,
         platform::CreatePlatformTenantDto,
@@ -337,6 +346,7 @@ impl Modify for SecurityAddon {
         platform::UpdateTenantStatusDto,
         platform::UpdateTenantSubscriptionDto,
         platform::UpdatePlanDto,
+        platform::BulkPlatformTenantMailboxQuotaDto,
     ))
 )]
 pub struct ApiDoc;
@@ -396,6 +406,10 @@ pub fn api_router() -> Router<AppState> {
         )
         // Users
         .route("/users", get(users::list_users).post(users::create_user))
+        .route(
+            "/users/bulk-quota",
+            axum::routing::patch(users::bulk_update_mailbox_quota),
+        )
         .route("/users/me/storage-usage", get(users::get_my_storage_usage))
         .route(
             "/users/me/signature",
@@ -700,12 +714,25 @@ pub fn api_router() -> Router<AppState> {
             "/platform/tenants/{id}/subscription",
             axum::routing::patch(platform::update_tenant_subscription),
         )
+        .route(
+            "/platform/tenants/{id}/storage",
+            get(platform::get_platform_tenant_storage),
+        )
+        .route(
+            "/platform/tenants/{id}/storage/reconcile",
+            post(platform::reconcile_platform_tenant_storage),
+        )
+        .route(
+            "/platform/tenants/{id}/mailbox-quota",
+            axum::routing::patch(platform::bulk_update_platform_tenant_mailbox_quota),
+        )
         .route("/platform/plans", get(platform::list_platform_plans))
         .route(
             "/platform/plans/{id}",
             axum::routing::patch(platform::update_platform_plan),
         )
         .route("/billing/subscription", get(platform::get_my_subscription))
+        .route("/billing/storage", get(platform::get_my_storage_breakdown))
         .route("/billing/plans", get(platform::list_public_plans))
         .route("/auth/platform/login", post(auth::platform_login))
         .route("/auth/saas/register", post(auth::saas_register))

@@ -4,6 +4,12 @@ use sqlx::Row;
 use std::time::Duration;
 
 pub fn start_background_schedulers(state: AppState) {
+    // 0. Daily storage reconciliation (runs at most once per day on startup)
+    let st_reconcile = state.clone();
+    tokio::spawn(async move {
+        crate::services::entitlement::reconcile_all_tenants_daily(&st_reconcile.db).await;
+    });
+
     // 1. Expired mail backup cleanup (every 1 hour)
     let st_backup = state.clone();
     tokio::spawn(async move {

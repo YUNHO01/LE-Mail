@@ -1184,6 +1184,31 @@
         }
       }
     },
+    "/api/billing/storage": {
+      "get": {
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_my_storage_breakdown",
+        "responses": {
+          "200": {
+            "description": "현재 테넌트 통합 스토리지 및 서비스별 사용량 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantStorageBreakdownDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/billing/subscription": {
       "get": {
         "tags": [
@@ -4146,6 +4171,44 @@
         ]
       }
     },
+    "/api/platform/tenants/{id}/mailbox-quota": {
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "bulk_update_platform_tenant_mailbox_quota",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkPlatformTenantMailboxQuotaDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 전체 활성 사용자 메일함 용량 일괄 변경"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/platform/tenants/{id}/status": {
       "patch": {
         "tags": [
@@ -4175,6 +4238,76 @@
         "responses": {
           "200": {
             "description": "테넌트 상태 변경"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/tenants/{id}/storage": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_tenant_storage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "테넌트별 통합 스토리지 및 서비스별 사용량 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantStorageBreakdownDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/tenants/{id}/storage/reconcile": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "reconcile_platform_tenant_storage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "테넌트 통합 스토리지 용량 재산정 (1일 1회 제한)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantStorageReconcileResult"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4729,6 +4862,34 @@
         ]
       }
     },
+    "/api/users/bulk-quota": {
+      "patch": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "bulk_update_mailbox_quota",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateMailboxQuotaDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "사용자 메일함 용량 일괄 변경"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/users/me/password": {
       "put": {
         "tags": [
@@ -5008,6 +5169,45 @@
           },
           "targetFolderId": {
             "type": "string"
+          }
+        }
+      },
+      "BulkPlatformTenantMailboxQuotaDto": {
+        "type": "object",
+        "required": [
+          "mailboxQuotaMb"
+        ],
+        "properties": {
+          "mailboxQuotaMb": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BulkUpdateMailboxQuotaDto": {
+        "type": "object",
+        "required": [
+          "mailboxQuotaMb"
+        ],
+        "properties": {
+          "applyAll": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mailboxQuotaMb": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "userIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -5606,6 +5806,19 @@
           },
           "slug": {
             "type": "string"
+          },
+          "storageOverrideBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageOverrideMode": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -6296,6 +6509,12 @@
           "seatCount",
           "activeUsers",
           "storageUsedBytes",
+          "mailUsedBytes",
+          "nonMailUsedBytes",
+          "mailboxQuotaTotalMb",
+          "effectiveAllocatedBytes",
+          "isOverAllocated",
+          "storageOverrideMode",
           "mcpCallCount",
           "createdAt"
         ],
@@ -6310,8 +6529,23 @@
           "deploymentMode": {
             "type": "string"
           },
+          "effectiveAllocatedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
           "id": {
             "type": "string"
+          },
+          "isOverAllocated": {
+            "type": "boolean"
+          },
+          "mailUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxQuotaTotalMb": {
+            "type": "integer",
+            "format": "int64"
           },
           "mcpCallCount": {
             "type": "integer",
@@ -6320,11 +6554,22 @@
           "name": {
             "type": "string"
           },
+          "nonMailUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
           "planCode": {
             "type": "string"
           },
           "planName": {
             "type": "string"
+          },
+          "remainingStorageBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           },
           "seatCount": {
             "type": "integer",
@@ -6334,6 +6579,23 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          },
+          "storageLimitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageOverrideBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageOverrideMode": {
             "type": "string"
           },
           "storageUsedBytes": {
@@ -6559,6 +6821,27 @@
           }
         }
       },
+      "ServiceStorageUsageDto": {
+        "type": "object",
+        "required": [
+          "serviceCode",
+          "usedBytes",
+          "fileCount"
+        ],
+        "properties": {
+          "fileCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serviceCode": {
+            "type": "string"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "SettingMetadataDto": {
         "type": "object",
         "required": [
@@ -6690,7 +6973,9 @@
           "usedMb",
           "freeMb",
           "usagePercent",
-          "messageCount"
+          "messageCount",
+          "tenantUsedBytes",
+          "tenantStorageMode"
         ],
         "properties": {
           "freeMb": {
@@ -6704,6 +6989,27 @@
           "quotaMb": {
             "type": "integer",
             "format": "int32"
+          },
+          "tenantLimitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "tenantStorageMode": {
+            "type": "string"
+          },
+          "tenantUsagePercent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "tenantUsedBytes": {
+            "type": "integer",
+            "format": "int64"
           },
           "usagePercent": {
             "type": "number",
@@ -6905,6 +7211,113 @@
           },
           "tenantId": {
             "type": "string"
+          }
+        }
+      },
+      "TenantStorageBreakdownDto": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "usedBytes",
+          "mailUsedBytes",
+          "nonMailUsedBytes",
+          "mailboxQuotaTotalBytes",
+          "effectiveAllocatedBytes",
+          "isOverAllocated",
+          "activeUserCount",
+          "storageOverrideMode",
+          "services"
+        ],
+        "properties": {
+          "activeUserCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effectiveAllocatedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isOverAllocated": {
+            "type": "boolean"
+          },
+          "limitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "mailUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailboxQuotaTotalBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "nonMailUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "remainingBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceStorageUsageDto"
+            }
+          },
+          "storageOverrideBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageOverrideMode": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TenantStorageReconcileResult": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "mailUsedBytes",
+          "mailFileCount",
+          "totalUsedBytes",
+          "reconciledAt"
+        ],
+        "properties": {
+          "mailFileCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mailUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reconciledAt": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "totalUsedBytes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -7213,6 +7626,19 @@
             "format": "int32"
           },
           "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "storageOverrideBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "storageOverrideMode": {
             "type": [
               "string",
               "null"

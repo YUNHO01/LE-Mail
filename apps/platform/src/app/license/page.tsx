@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PlatformShell } from '@/components/PlatformShell';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { SystemLicenseInfo } from '@lemail/shared-types';
 import {
   AlertTriangle,
@@ -21,17 +23,27 @@ import {
 export default function PlatformLicensePage() {
   const router = useRouter();
   const [licenseInfo, setLicenseInfo] = useState<SystemLicenseInfo | null>(null);
+  const [allocatedSeats, setAllocatedSeats] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadLicenseStatus = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/platform/license/status');
-      if (res.status === 401 || res.status === 403) {
+      const [res, tenantsRes] = await Promise.all([
+        fetch('/api/platform/license/status'),
+        fetch('/api/platform/tenants'),
+      ]);
+      if (
+        res.status === 401 ||
+        res.status === 403 ||
+        tenantsRes.status === 401 ||
+        tenantsRes.status === 403
+      ) {
         router.push('/login');
         return;
       }
@@ -44,6 +56,12 @@ export default function PlatformLicensePage() {
         return;
       }
       setLicenseInfo(data);
+      if (tenantsRes.ok) {
+        const tJson = await tenantsRes.json().catch(() => null);
+        if (typeof tJson?.totalAllocatedSeats === 'number') {
+          setAllocatedSeats(tJson.totalAllocatedSeats);
+        }
+      }
     } catch {
       setFeedback({ type: 'error', message: '네트워크 연결 오류가 발생했습니다.' });
     } finally {
@@ -55,7 +73,8 @@ export default function PlatformLicensePage() {
     loadLicenseStatus();
   }, [loadLicenseStatus]);
 
-  const processLicenseFile = async (file: File) => {
+  const queueLicenseFile = (file: File) => {
+    if (uploading) return;
     if (!file.name.endsWith('.lic') && !file.name.endsWith('.json')) {
       setFeedback({
         type: 'error',
@@ -63,7 +82,13 @@ export default function PlatformLicensePage() {
       });
       return;
     }
+    setFeedback(null);
+    setPendingFile(file);
+  };
 
+  const confirmRegisterLicense = async () => {
+    if (!pendingFile || uploading) return;
+    const file = pendingFile;
     setUploading(true);
     setFeedback(null);
     try {
@@ -94,6 +119,7 @@ export default function PlatformLicensePage() {
       setFeedback({ type: 'error', message: '라이선스 등록 중 네트워크 오류가 발생했습니다.' });
     } finally {
       setUploading(false);
+      setPendingFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
@@ -101,6 +127,7 @@ export default function PlatformLicensePage() {
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (uploading) return;
     if (e.type === 'dragenter' || e.type === 'dragover') {
       setDragActive(true);
     } else if (e.type === 'dragleave') {
@@ -112,14 +139,15 @@ export default function PlatformLicensePage() {
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
+    if (uploading) return;
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processLicenseFile(e.dataTransfer.files[0]);
+      queueLicenseFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      processLicenseFile(e.target.files[0]);
+      queueLicenseFile(e.target.files[0]);
     }
   };
 
@@ -216,7 +244,7 @@ export default function PlatformLicensePage() {
             <div className="flex items-baseline gap-1.5">
               <span className="text-lg font-bold text-[#0071e3]">{currentUsers}</span>
               <span className="text-xs text-[#6e6e73]">
-                / {maxUsers}명
+                / {maxUsers > 0 ? `${maxUsers}명` : '-'}
               </span>
             </div>
             {maxUsers > 0 && (
@@ -236,6 +264,14 @@ export default function PlatformLicensePage() {
                 <div className="text-[11px] text-[#6e6e73]">사용률 {usagePercent}% (모든 테넌트 합산)</div>
               </div>
             )}
+            <div className="flex items-center justify-between pt-1 text-[11px] text-[#6e6e73]">
+              <span>
+                테넌트 할당 좌석: <strong className="text-[#1d1d1f]">{allocatedSeats ?? '-'}석</strong>
+              </span>
+              <Link href="/tenants" className="text-[#0071e3] hover:underline font-medium">
+                정원 관리 →
+              </Link>
+            </div>
           </div>
 
           <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-sm space-y-2">
@@ -278,16 +314,19 @@ export default function PlatformLicensePage() {
             onDragOver={handleDrag}
             onDrop={handleDrop}
             onClick={() => !uploading && fileInputRef.current?.click()}
-            className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
-              dragActive
-                ? 'border-[#0071e3] bg-[#0071e3]/5'
-                : 'border-slate-200 hover:border-[#0071e3]/50 hover:bg-slate-50/70'
+            className={`rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+              uploading
+                ? 'cursor-not-allowed opacity-60 border-slate-200 bg-slate-50'
+                : dragActive
+                  ? 'cursor-pointer border-[#0071e3] bg-[#0071e3]/5'
+                  : 'cursor-pointer border-slate-200 hover:border-[#0071e3]/50 hover:bg-slate-50/70'
             }`}
           >
             <input
               ref={fileInputRef}
               type="file"
               accept=".lic,.json"
+              disabled={uploading}
               onChange={handleFileChange}
               className="hidden"
             />
@@ -308,6 +347,26 @@ export default function PlatformLicensePage() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingFile)}
+        onClose={() => {
+          setPendingFile(null);
+          if (fileInputRef.current) fileInputRef.current.value = '';
+        }}
+        onConfirm={confirmRegisterLicense}
+        loading={uploading}
+        title="전역 라이선스 등록 확인"
+        confirmLabel="등록 및 적용"
+        description={
+          pendingFile ? (
+            <>
+              선택한 파일 <strong>{pendingFile.name}</strong> ({Math.max(1, Math.round(pendingFile.size / 1024))} KB)을
+              플랫폼 전역 라이선스로 등록하시겠습니까? 기존 라이선스 정보는 새 파일로 덮어써집니다.
+            </>
+          ) : null
+        }
+      />
     </PlatformShell>
   );
 }

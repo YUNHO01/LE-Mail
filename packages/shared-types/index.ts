@@ -235,6 +235,10 @@ export interface UserDto {
   usedMb?: number;
   usagePercent?: number;
   messageCount?: number;
+  tenantStorageUsedBytes?: number;
+  tenantStorageLimitBytes?: number | null;
+  tenantStorageUsagePercent?: number | null;
+  tenantStorageMode?: 'TOTAL' | 'PER_USER' | 'UNLIMITED' | string;
   preferredLanguage: string;
   timezone: string;
   employeeId: string | null;

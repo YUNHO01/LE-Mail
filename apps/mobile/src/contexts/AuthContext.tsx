@@ -152,6 +152,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     usedMb: usage.usedMb ?? 0,
                     usagePercent: usage.usagePercent ?? 0,
                     messageCount: usage.messageCount ?? 0,
+                    tenantStorageUsedBytes: usage.tenantUsedBytes ?? 0,
+                    tenantStorageLimitBytes: usage.tenantLimitBytes ?? null,
+                    tenantStorageUsagePercent: usage.tenantUsagePercent ?? null,
+                    tenantStorageMode: usage.tenantStorageMode ?? 'TOTAL',
                   };
                   localStorage.setItem('lemail_user', JSON.stringify(updated));
                   return updated;
@@ -191,6 +195,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             usedMb: usage.usedMb ?? 0,
             usagePercent: usage.usagePercent ?? 0,
             messageCount: usage.messageCount ?? 0,
+            tenantStorageUsedBytes: usage.tenantUsedBytes ?? 0,
+            tenantStorageLimitBytes: usage.tenantLimitBytes ?? null,
+            tenantStorageUsagePercent: usage.tenantUsagePercent ?? null,
+            tenantStorageMode: usage.tenantStorageMode ?? 'TOTAL',
           };
           if (typeof window !== 'undefined') {
             localStorage.setItem('lemail_user', JSON.stringify(updated));
@@ -233,6 +241,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               usedMb: usage.usedMb ?? 0,
               usagePercent: usage.usagePercent ?? 0,
               messageCount: usage.messageCount ?? 0,
+              tenantStorageUsedBytes: usage.tenantUsedBytes ?? 0,
+              tenantStorageLimitBytes: usage.tenantLimitBytes ?? null,
+              tenantStorageUsagePercent: usage.tenantUsagePercent ?? null,
+              tenantStorageMode: usage.tenantStorageMode ?? 'TOTAL',
             };
             localStorage.setItem('lemail_user', JSON.stringify(updated));
             return updated;

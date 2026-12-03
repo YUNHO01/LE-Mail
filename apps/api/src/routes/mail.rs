@@ -860,6 +860,10 @@ pub async fn send_mail(
         }
     }
 
+    let total_att_bytes: i64 = final_attachments.iter().map(|(_, _, b)| b.len() as i64).sum();
+    let expected_msg_bytes: i64 = (eml_bytes.len() as i64) + total_att_bytes;
+    crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, expected_msg_bytes).await?;
+
     sqlx::query(
         "INSERT INTO `mail_message` (`id`, `tenant_id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`, `failure_reason`, `is_secure`, `is_important`)
          VALUES (?, ?, 'OUTBOUND', ?, ?, ?, ?, ?, ?, ?)",
@@ -876,10 +880,8 @@ pub async fn send_mail(
     .execute(&state.db)
     .await?;
 
+    let mut stored_att_bytes: i64 = 0;
     if !final_attachments.is_empty() {
-        let total_att_bytes: i64 = final_attachments.iter().map(|(_, _, b)| b.len() as i64).sum();
-        crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, total_att_bytes).await?;
-        let mut stored_bytes: i64 = 0;
         for (filename, content_type, bytes) in &final_attachments {
             let att_id = uuid::Uuid::new_v4().to_string();
             let safe_name = filename.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
@@ -890,7 +892,7 @@ pub async fn send_mail(
                 &safe_name,
             );
             if let Ok(storage_path) = state.storage.put_object(&obj_key, bytes, content_type).await {
-                stored_bytes += bytes.len() as i64;
+                stored_att_bytes += bytes.len() as i64;
                 let _ = sqlx::query(
                     "INSERT INTO `mail_attachment` (`id`, `tenant_id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`)
                      VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -906,10 +908,8 @@ pub async fn send_mail(
                 .await;
             }
         }
-        if stored_bytes > 0 {
-            crate::services::entitlement::adjust_storage_usage(&state, &user.tenant_id, stored_bytes).await;
-        }
     }
+    let msg_logical_bytes: i64 = (eml_bytes.len() as i64) + stored_att_bytes;
 
     for addr in &dto.to {
         let (_, bare_email) = parse_addr_parts(addr);
@@ -1008,6 +1008,14 @@ pub async fn send_mail(
                     .bind(&inbox_fid)
                     .execute(&state.db)
                     .await;
+                crate::services::entitlement::adjust_service_storage_usage(
+                    &state,
+                    &rcpt_tenant_id,
+                    "MAIL",
+                    msg_logical_bytes,
+                    1,
+                )
+                .await;
 
                 if let Some(ref redis_client) = state.redis {
                     let mut conn = redis_client.clone();
@@ -1067,7 +1075,7 @@ pub async fn send_mail(
         let folder_id: String = sent_row.try_get("id").unwrap_or_default();
         let uidnext: u32 = sent_row.try_get("uidnext").unwrap_or(1);
         let um_id = uuid::Uuid::new_v4().to_string();
-        let _ = sqlx::query(
+        let sent_res = sqlx::query(
             "INSERT INTO `user_mail` (`id`, `tenant_id`, `user_id`, `folder_id`, `message_id`, `uid`, `is_read`, `is_seen`, `is_starred`) VALUES (?, ?, ?, ?, ?, ?, TRUE, TRUE, ?)",
         )
         .bind(um_id)
@@ -1079,6 +1087,16 @@ pub async fn send_mail(
         .bind(is_important)
         .execute(&state.db)
         .await;
+        if sent_res.is_ok() {
+            crate::services::entitlement::adjust_service_storage_usage(
+                &state,
+                &user.tenant_id,
+                "MAIL",
+                msg_logical_bytes,
+                1,
+            )
+            .await;
+        }
         let _ = sqlx::query("UPDATE `mail_folder` SET `uidnext` = `uidnext` + 1 WHERE `id` = ?")
             .bind(&folder_id)
             .execute(&state.db)
@@ -1338,6 +1356,31 @@ async fn purge_unreferenced_message(db: &sqlx::MySqlPool, mid: &str) {
         .await;
 }
 
+async fn compute_message_storage_bytes(db: &sqlx::MySqlPool, mid: &str) -> i64 {
+    let att_bytes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(CAST(SUM(`size_bytes`) AS SIGNED), 0) FROM `mail_attachment` WHERE `message_id` = ?",
+    )
+    .bind(mid)
+    .fetch_one(db)
+    .await
+    .unwrap_or(0);
+
+    let eml_bytes: i64 = if let Ok(Some(raw_path)) = sqlx::query_scalar::<_, String>(
+        "SELECT `raw_file_path` FROM `mail_message` WHERE `id` = ? LIMIT 1",
+    )
+    .bind(mid)
+    .fetch_optional(db)
+    .await
+    {
+        let resolved = crate::routes::mail::resolve_storage_path(&raw_path);
+        fs::metadata(resolved).map(|m| m.len() as i64).unwrap_or(0)
+    } else {
+        0
+    };
+
+    att_bytes + eml_bytes
+}
+
 #[utoipa::path(
     delete,
     path = "/api/mails/{id}",
@@ -1400,12 +1443,30 @@ pub async fn delete_mail(
         msg_ids.sort();
         msg_ids.dedup();
 
+        let mut size_cache: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        for mid in &msg_ids {
+            size_cache.insert(mid.clone(), compute_message_storage_bytes(&state.db, mid).await);
+        }
+
         for um_row in &um_rows {
             if let Ok(um_id) = um_row.try_get::<String, _>("id") {
-                sqlx::query("DELETE FROM `user_mail` WHERE `id` = ?")
+                let del_res = sqlx::query("DELETE FROM `user_mail` WHERE `id` = ?")
                     .bind(&um_id)
                     .execute(&state.db)
                     .await?;
+                if del_res.rows_affected() > 0 {
+                    if let Ok(mid) = um_row.try_get::<String, _>("message_id") {
+                        let msg_bytes = size_cache.get(&mid).copied().unwrap_or(0);
+                        crate::services::entitlement::adjust_service_storage_usage(
+                            &state,
+                            &user.tenant_id,
+                            "MAIL",
+                            -msg_bytes,
+                            -1,
+                        )
+                        .await;
+                    }
+                }
             }
         }
 
@@ -1460,6 +1521,7 @@ pub async fn bulk_delete(
 
     let mut um_ids_to_trash: Vec<String> = Vec::new();
     let mut msg_ids_to_purge: Vec<String> = Vec::new();
+    let mut size_cache: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
 
     for id in &dto.ids {
         let um_rows = if let Some(fid) = folder_filter {
@@ -1490,11 +1552,29 @@ pub async fn bulk_delete(
 
         if permanent || already_in_trash {
             for um_row in &um_rows {
+                if let Ok(mid) = um_row.try_get::<String, _>("message_id") {
+                    if !size_cache.contains_key(&mid) {
+                        size_cache.insert(mid.clone(), compute_message_storage_bytes(&state.db, &mid).await);
+                    }
+                }
                 if let Ok(um_id) = um_row.try_get::<String, _>("id") {
-                    sqlx::query("DELETE FROM `user_mail` WHERE `id` = ?")
+                    let del_res = sqlx::query("DELETE FROM `user_mail` WHERE `id` = ?")
                         .bind(&um_id)
                         .execute(&state.db)
                         .await?;
+                    if del_res.rows_affected() > 0 {
+                        if let Ok(mid) = um_row.try_get::<String, _>("message_id") {
+                            let msg_bytes = size_cache.get(&mid).copied().unwrap_or(0);
+                            crate::services::entitlement::adjust_service_storage_usage(
+                                &state,
+                                &user.tenant_id,
+                                "MAIL",
+                                -msg_bytes,
+                                -1,
+                            )
+                            .await;
+                        }
+                    }
                 }
                 if let Ok(mid) = um_row.try_get::<String, _>("message_id") {
                     msg_ids_to_purge.push(mid);

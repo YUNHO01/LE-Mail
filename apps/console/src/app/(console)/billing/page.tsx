@@ -30,9 +30,21 @@ interface PublicPlan {
   mcpMonthlyLimit: number;
 }
 
+interface StorageBreakdown {
+  limitBytes: number | null;
+  usedBytes: number;
+  mailUsedBytes: number;
+  nonMailUsedBytes: number;
+  mailboxQuotaTotalBytes: number;
+  effectiveAllocatedBytes: number;
+  remainingBytes: number | null;
+  isOverAllocated: boolean;
+}
+
 export default function ConsoleBillingPage() {
   const [sub, setSub] = useState<BillingResponse | null>(null);
   const [plans, setPlans] = useState<PublicPlan[]>([]);
+  const [storage, setStorage] = useState<StorageBreakdown | null>(null);
 
   useEffect(() => {
     fetch('/api/billing/subscription')
@@ -42,6 +54,10 @@ export default function ConsoleBillingPage() {
     fetch('/api/billing/plans')
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => Array.isArray(d) && setPlans(d))
+      .catch(() => {});
+    fetch('/api/billing/storage')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setStorage(d))
       .catch(() => {});
   }, []);
 
@@ -87,6 +103,51 @@ export default function ConsoleBillingPage() {
             <div className="mt-1 text-lg font-bold text-slate-900">
               {sub.usage.mcpCallCount.toLocaleString()} /{' '}
               {sub.entitlement.mcpMonthlyLimit.toLocaleString()}건
+            </div>
+          </div>
+        </div>
+      )}
+
+      {storage && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">통합 스토리지 배정 현황 (방안 B 기준)</h2>
+            {storage.limitBytes !== null && (storage.isOverAllocated || (storage.remainingBytes ?? 0) === 0) && (
+              <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                {storage.isOverAllocated ? '초과 배정 · 요금제 변경 필요' : '타 서비스 여유 용량 없음'}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">메일함 배정 합계</div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {formatGb(storage.mailboxQuotaTotalBytes)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">메일 실제 사용량</div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {formatGb(storage.mailUsedBytes)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">타 서비스 사용량</div>
+              <div className="mt-1 text-sm font-bold text-slate-900">
+                {formatGb(storage.nonMailUsedBytes)}
+              </div>
+            </div>
+            <div className="rounded-lg bg-slate-50 p-3">
+              <div className="text-slate-500">남은 가용 용량</div>
+              <div
+                className={`mt-1 text-sm font-bold ${
+                  storage.limitBytes !== null && (storage.isOverAllocated || (storage.remainingBytes ?? 0) === 0)
+                    ? 'text-rose-600'
+                    : 'text-emerald-600'
+                }`}
+              >
+                {storage.remainingBytes === null ? '무제한' : formatGb(storage.remainingBytes)}
+              </div>
             </div>
           </div>
         </div>

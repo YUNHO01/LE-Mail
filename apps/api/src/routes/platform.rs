@@ -1,7 +1,11 @@
 use crate::config::DeploymentMode;
 use crate::error::AppError;
 use crate::middleware::auth::{AdminUser, PlatformAdminUser};
-use crate::services::entitlement::{get_entitlement, invalidate_entitlement_cache, TenantEntitlement};
+use crate::services::entitlement::{
+    get_entitlement, get_tenant_storage_breakdown, invalidate_entitlement_cache,
+    reconcile_tenant_storage, TenantEntitlement, TenantStorageBreakdownDto,
+    TenantStorageReconcileResult,
+};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -33,6 +37,15 @@ pub struct PlatformTenantDto {
     pub seat_count: i32,
     pub active_users: i64,
     pub storage_used_bytes: i64,
+    pub mail_used_bytes: i64,
+    pub non_mail_used_bytes: i64,
+    pub mailbox_quota_total_mb: i64,
+    pub effective_allocated_bytes: i64,
+    pub remaining_storage_bytes: Option<i64>,
+    pub is_over_allocated: bool,
+    pub storage_limit_bytes: Option<i64>,
+    pub storage_override_mode: String,
+    pub storage_override_bytes: Option<i64>,
     pub mcp_call_count: i32,
     pub created_at: String,
 }
@@ -61,6 +74,8 @@ pub struct CreatePlatformTenantDto {
     pub admin_name: Option<String>,
     pub plan_code: Option<String>,
     pub seat_count: Option<i32>,
+    pub storage_override_mode: Option<String>,
+    pub storage_override_bytes: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -85,6 +100,8 @@ pub struct UpdatePlatformTenantDto {
     pub plan_code: Option<String>,
     pub seat_count: Option<i32>,
     pub admin_password: Option<String>,
+    pub storage_override_mode: Option<String>,
+    pub storage_override_bytes: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -243,14 +260,21 @@ pub async fn list_tenants(
         "SELECT t.`id`, t.`slug`, t.`name`, t.`status`, t.`deployment_mode`, t.`created_at`,
                 COALESCE(p.`code`, 'FREE') AS `plan_code`,
                 COALESCE(p.`name`, 'Free') AS `plan_name`,
+                p.`storage_limit_total_bytes`,
+                p.`storage_limit_per_user_bytes`,
                 COALESCE(ts.`seat_count`, 10) AS `seat_count`,
+                CAST(COALESCE(ts.`storage_override_mode`, 'INHERIT') AS CHAR) AS `storage_override_mode`,
+                ts.`storage_override_bytes`,
                 COALESCE(tuc.`storage_used_bytes`, 0) AS `storage_used_bytes`,
+                COALESCE(tss_mail.`used_bytes`, 0) AS `mail_used_bytes`,
                 COALESCE(tuc.`mcp_call_count`, 0) AS `mcp_call_count`,
-                (SELECT COUNT(*) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `active_users`
+                (SELECT COUNT(*) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `active_users`,
+                (SELECT CAST(COALESCE(SUM(u.`mailbox_quota_mb`), 0) AS SIGNED) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `mailbox_quota_total_mb`
          FROM `tenants` t
          LEFT JOIN `tenant_subscriptions` ts ON ts.`tenant_id` = t.`id` AND ts.`status` IN ('ACTIVE', 'TRIAL')
          LEFT JOIN `plans` p ON p.`id` = ts.`plan_id`
          LEFT JOIN `tenant_usage_counters` tuc ON tuc.`tenant_id` = t.`id`
+         LEFT JOIN `tenant_service_storage` tss_mail ON tss_mail.`tenant_id` = t.`id` AND tss_mail.`service_code` = 'MAIL'
          WHERE (? IS NULL OR t.`name` LIKE ? OR t.`slug` LIKE ?)
            AND (? IS NULL OR t.`status` = ?)
          ORDER BY t.`created_at` DESC
@@ -268,21 +292,59 @@ pub async fn list_tenants(
 
     let items: Vec<PlatformTenantDto> = rows
         .into_iter()
-        .map(|r| PlatformTenantDto {
-            id: r.try_get("id").unwrap_or_default(),
-            slug: r.try_get("slug").unwrap_or_default(),
-            name: r.try_get("name").unwrap_or_default(),
-            status: r.try_get("status").unwrap_or_else(|_| "ACTIVE".to_string()),
-            deployment_mode: r
-                .try_get("deployment_mode")
-                .unwrap_or_else(|_| "SAAS".to_string()),
-            plan_code: r.try_get("plan_code").unwrap_or_else(|_| "FREE".to_string()),
-            plan_name: r.try_get("plan_name").unwrap_or_else(|_| "Free".to_string()),
-            seat_count: r.try_get("seat_count").unwrap_or(10),
-            active_users: r.try_get("active_users").unwrap_or(0),
-            storage_used_bytes: r.try_get("storage_used_bytes").unwrap_or(0),
-            mcp_call_count: r.try_get("mcp_call_count").unwrap_or(0),
-            created_at: dt_to_iso(r.try_get("created_at").ok().flatten()),
+        .map(|r| {
+            let seat_count: i32 = r.try_get("seat_count").unwrap_or(10);
+            let total_limit: Option<i64> = r.try_get("storage_limit_total_bytes").ok().flatten();
+            let per_user_limit: Option<i64> = r.try_get("storage_limit_per_user_bytes").ok().flatten();
+            let override_mode: String = r
+                .try_get::<Option<String>, _>("storage_override_mode")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "INHERIT".to_string());
+            let override_bytes: Option<i64> = r.try_get("storage_override_bytes").ok().flatten();
+            let storage_limit_bytes = match override_mode.as_str() {
+                "UNLIMITED" => None,
+                "TOTAL" => override_bytes,
+                "PER_USER" => override_bytes.map(|u| u.saturating_mul((seat_count as i64).max(1))),
+                _ => total_limit.or_else(|| per_user_limit.map(|u| u.saturating_mul((seat_count as i64).max(1)))),
+            };
+            let storage_used_bytes: i64 = r.try_get("storage_used_bytes").unwrap_or(0);
+            let mail_used_bytes: i64 = r.try_get("mail_used_bytes").unwrap_or(0);
+            let non_mail_used_bytes: i64 = (storage_used_bytes - mail_used_bytes).max(0);
+            let mailbox_quota_total_mb: i64 = r.try_get("mailbox_quota_total_mb").unwrap_or(0);
+            let mailbox_quota_bytes = mailbox_quota_total_mb.saturating_mul(1024 * 1024);
+            let effective_allocated_bytes = mailbox_quota_bytes
+                .max(mail_used_bytes)
+                .saturating_add(non_mail_used_bytes);
+            let remaining_storage_bytes =
+                storage_limit_bytes.map(|limit| (limit - effective_allocated_bytes).max(0));
+            let is_over_allocated =
+                storage_limit_bytes.is_some_and(|limit| effective_allocated_bytes > limit);
+            PlatformTenantDto {
+                id: r.try_get("id").unwrap_or_default(),
+                slug: r.try_get("slug").unwrap_or_default(),
+                name: r.try_get("name").unwrap_or_default(),
+                status: r.try_get("status").unwrap_or_else(|_| "ACTIVE".to_string()),
+                deployment_mode: r
+                    .try_get("deployment_mode")
+                    .unwrap_or_else(|_| "SAAS".to_string()),
+                plan_code: r.try_get("plan_code").unwrap_or_else(|_| "FREE".to_string()),
+                plan_name: r.try_get("plan_name").unwrap_or_else(|_| "Free".to_string()),
+                seat_count,
+                active_users: r.try_get("active_users").unwrap_or(0),
+                storage_used_bytes,
+                mail_used_bytes,
+                non_mail_used_bytes,
+                mailbox_quota_total_mb,
+                effective_allocated_bytes,
+                remaining_storage_bytes,
+                is_over_allocated,
+                storage_limit_bytes,
+                storage_override_mode: override_mode,
+                storage_override_bytes: override_bytes,
+                mcp_call_count: r.try_get("mcp_call_count").unwrap_or(0),
+                created_at: dt_to_iso(r.try_get("created_at").ok().flatten()),
+            }
         })
         .collect();
 
@@ -412,15 +474,31 @@ pub async fn create_tenant(
     .execute(&mut *tx)
     .await?;
 
+    let override_mode = dto
+        .storage_override_mode
+        .as_deref()
+        .map(|s| s.trim().to_uppercase())
+        .unwrap_or_else(|| "INHERIT".to_string());
+    if !matches!(override_mode.as_str(), "INHERIT" | "TOTAL" | "PER_USER" | "UNLIMITED") {
+        return Err(AppError::BadRequest("유효하지 않은 스토리지 기준입니다.".to_string()));
+    }
+    let override_bytes = if matches!(override_mode.as_str(), "TOTAL" | "PER_USER") {
+        dto.storage_override_bytes
+    } else {
+        None
+    };
+
     sqlx::query(
-        "INSERT INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `started_at`)
-         VALUES (?, ?, ?, 'ACTIVE', ?, ?, NOW())",
+        "INSERT INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `storage_override_mode`, `storage_override_bytes`, `started_at`)
+         VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, NOW())",
     )
     .bind(&sub_id)
     .bind(&tenant_id)
     .bind(&plan_id)
     .bind(if plan_code == "FREE" { "FREE" } else { "MONTHLY" })
     .bind(dto.seat_count.unwrap_or(10))
+    .bind(&override_mode)
+    .bind(override_bytes)
     .execute(&mut *tx)
     .await?;
 
@@ -585,7 +663,21 @@ pub async fn update_tenant(
         check_license_seat_allocation_limit(&state.db, Some(&id), seat_count).await?;
     }
 
-    if dto.plan_code.is_some() || dto.seat_count.is_some() {
+    if dto.plan_code.is_some()
+        || dto.seat_count.is_some()
+        || dto.storage_override_mode.is_some()
+        || dto.storage_override_bytes.is_some()
+    {
+        let override_mode_opt = dto
+            .storage_override_mode
+            .as_deref()
+            .map(|s| s.trim().to_uppercase());
+        if let Some(ref mode) = override_mode_opt {
+            if !matches!(mode.as_str(), "INHERIT" | "TOTAL" | "PER_USER" | "UNLIMITED") {
+                return Err(AppError::BadRequest("유효하지 않은 스토리지 기준입니다.".to_string()));
+            }
+        }
+
         let plan_id = if let Some(ref code) = dto.plan_code {
             let pid: String = sqlx::query_scalar("SELECT `id` FROM `plans` WHERE `code` = ? LIMIT 1")
                 .bind(code.trim())
@@ -608,11 +700,22 @@ pub async fn update_tenant(
             sqlx::query(
                 "UPDATE `tenant_subscriptions`
                  SET `plan_id` = COALESCE(?, `plan_id`),
-                     `seat_count` = COALESCE(?, `seat_count`)
+                     `seat_count` = COALESCE(?, `seat_count`),
+                     `storage_override_mode` = COALESCE(?, `storage_override_mode`),
+                     `storage_override_bytes` = CASE
+                         WHEN ? IN ('INHERIT', 'UNLIMITED') THEN NULL
+                         WHEN ? IN ('TOTAL', 'PER_USER') THEN ?
+                         ELSE COALESCE(?, `storage_override_bytes`)
+                     END
                  WHERE `id` = ?",
             )
             .bind(plan_id.as_deref())
             .bind(dto.seat_count)
+            .bind(override_mode_opt.as_deref())
+            .bind(override_mode_opt.as_deref())
+            .bind(override_mode_opt.as_deref())
+            .bind(dto.storage_override_bytes)
+            .bind(dto.storage_override_bytes)
             .bind(&sub_id)
             .execute(&state.db)
             .await?;
@@ -624,14 +727,22 @@ pub async fn update_tenant(
                     .await?
                     .unwrap_or_else(|| "00000000-0000-0000-0000-000000000101".to_string()),
             };
+            let ins_mode = override_mode_opt.unwrap_or_else(|| "INHERIT".to_string());
+            let ins_bytes = if matches!(ins_mode.as_str(), "TOTAL" | "PER_USER") {
+                dto.storage_override_bytes
+            } else {
+                None
+            };
             sqlx::query(
-                "INSERT INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `started_at`)
-                 VALUES (?, ?, ?, 'ACTIVE', 'CUSTOM', ?, NOW())",
+                "INSERT INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `storage_override_mode`, `storage_override_bytes`, `started_at`)
+                 VALUES (?, ?, ?, 'ACTIVE', 'CUSTOM', ?, ?, ?, NOW())",
             )
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(&id)
             .bind(&fallback_plan_id)
             .bind(dto.seat_count.unwrap_or(10))
+            .bind(&ins_mode)
+            .bind(ins_bytes)
             .execute(&state.db)
             .await?;
         }
@@ -880,4 +991,105 @@ pub async fn list_public_plans(
         })
         .collect();
     Ok(Json(items))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/platform/tenants/{id}/storage",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "테넌트별 통합 스토리지 및 서비스별 사용량 조회", body = TenantStorageBreakdownDto))
+)]
+pub async fn get_platform_tenant_storage(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<TenantStorageBreakdownDto>, AppError> {
+    let breakdown = get_tenant_storage_breakdown(&state, &id).await?;
+    Ok(Json(breakdown))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkPlatformTenantMailboxQuotaDto {
+    pub mailbox_quota_mb: i32,
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/platform/tenants/{id}/mailbox-quota",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    request_body = BulkPlatformTenantMailboxQuotaDto,
+    responses((status = 200, description = "테넌트 전체 활성 사용자 메일함 용량 일괄 변경"))
+)]
+pub async fn bulk_update_platform_tenant_mailbox_quota(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(dto): Json<BulkPlatformTenantMailboxQuotaDto>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    if dto.mailbox_quota_mb < 1 {
+        return Err(AppError::BadRequest(
+            "메일함 용량은 최소 1 MB 이상이어야 합니다.".to_string(),
+        ));
+    }
+    let active_cnt: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE",
+    )
+    .bind(&id)
+    .fetch_one(&state.db)
+    .await?;
+
+    let projected_bytes = active_cnt
+        .saturating_mul(dto.mailbox_quota_mb as i64)
+        .saturating_mul(1024 * 1024);
+    crate::services::entitlement::check_mailbox_quota_allocation(&state, &id, projected_bytes).await?;
+
+    let updated = sqlx::query(
+        "UPDATE `user` SET `mailbox_quota_mb` = ? WHERE `tenant_id` = ? AND `is_active` = TRUE",
+    )
+    .bind(dto.mailbox_quota_mb)
+    .bind(&id)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "tenantId": id,
+        "updatedCount": updated,
+        "mailboxQuotaMb": dto.mailbox_quota_mb,
+    })))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/platform/tenants/{id}/storage/reconcile",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "테넌트 통합 스토리지 용량 재산정 (1일 1회 제한)", body = TenantStorageReconcileResult))
+)]
+pub async fn reconcile_platform_tenant_storage(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<TenantStorageReconcileResult>, AppError> {
+    let res = reconcile_tenant_storage(&state.db, &id).await?;
+    Ok(Json(res))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/billing/storage",
+    tag = "Billing",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "현재 테넌트 통합 스토리지 및 서비스별 사용량 조회", body = TenantStorageBreakdownDto))
+)]
+pub async fn get_my_storage_breakdown(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<TenantStorageBreakdownDto>, AppError> {
+    let breakdown = get_tenant_storage_breakdown(&state, &admin.tenant_id).await?;
+    Ok(Json(breakdown))
 }
