@@ -1041,6 +1041,7 @@ export interface UpdateHolidayDto {
 
 export interface HolidaySyncSettingsDto {
   autoSyncEnabled: boolean;
+  hasKasiApiKey?: boolean;
   kasiApiKey: string;
   icsFeedUrl: string;
   lastSyncedAt: string | null;

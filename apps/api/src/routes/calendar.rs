@@ -925,18 +925,57 @@ pub async fn import_ics(
     Ok(Json(serde_json::json!({ "success": true, "imported": imported })))
 }
 
-#[utoipa::path(get, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 조회")))]
-pub async fn get_holiday_settings(
-    AdminUser(admin): AdminUser,
-    State(state): State<AppState>,
-) -> Json<serde_json::Value> {
-    let rows = sqlx::query(
-        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN ('HOLIDAY_KASI_API_KEY', 'HOLIDAY_AUTO_SYNC', 'HOLIDAY_ICS_URL')",
+struct HolidaySettingKeys;
+
+impl HolidaySettingKeys {
+    const KASI_API_KEY: &'static str = "HOLIDAY_KASI_API_KEY";
+    const AUTO_SYNC: &'static str = "HOLIDAY_AUTO_SYNC";
+    const ICS_URL: &'static str = "HOLIDAY_ICS_URL";
+    const LAST_SYNCED_AT: &'static str = "HOLIDAY_LAST_SYNCED_AT";
+    const LAST_SYNC_STATUS: &'static str = "HOLIDAY_LAST_SYNC_STATUS";
+}
+
+async fn upsert_holiday_setting(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+    key: &str,
+    value: &str,
+    value_type: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO `system_settings` (`id`, `tenant_id`, `key`, `value`, `category`, `value_type`)
+         VALUES (?, ?, ?, ?, 'SERVER', ?)
+         ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
     )
-    .bind(&admin.tenant_id)
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(tenant_id)
+    .bind(key)
+    .bind(value)
+    .bind(value_type)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn load_holiday_settings_dto(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+) -> Result<serde_json::Value, AppError> {
+    let rows = sqlx::query(
+        "SELECT `key`, `value` FROM `system_settings`
+         WHERE `tenant_id` = ?
+           AND `key` IN (
+             'HOLIDAY_KASI_API_KEY',
+             'HOLIDAY_AUTO_SYNC',
+             'HOLIDAY_ICS_URL',
+             'HOLIDAY_LAST_SYNCED_AT',
+             'HOLIDAY_LAST_SYNC_STATUS'
+           )",
+    )
+    .bind(tenant_id)
+    .fetch_all(db)
+    .await?;
+
     let mut map = std::collections::HashMap::<String, String>::new();
     for r in rows {
         let k: String = r.try_get("key").unwrap_or_default();
@@ -944,15 +983,262 @@ pub async fn get_holiday_settings(
             map.insert(k, v);
         }
     }
-    let has_key = map.get("HOLIDAY_KASI_API_KEY").is_some_and(|v| !v.is_empty());
-    let auto_sync = map.get("HOLIDAY_AUTO_SYNC").is_some_and(|v| v == "true" || v == "1");
-    let ics_url = map.get("HOLIDAY_ICS_URL").cloned().unwrap_or_default();
-    Json(serde_json::json!({
-        "kasiApiEnabled": has_key,
-        "hasKasiApiKey": has_key,
-        "autoSync": auto_sync,
-        "icsUrl": ics_url,
+
+    let auto_sync_enabled = map
+        .get(HolidaySettingKeys::AUTO_SYNC)
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(true);
+    let has_kasi_api_key = map
+        .get(HolidaySettingKeys::KASI_API_KEY)
+        .is_some_and(|v| !v.trim().is_empty());
+    let ics_feed_url = map
+        .get(HolidaySettingKeys::ICS_URL)
+        .cloned()
+        .unwrap_or_default();
+    let last_synced_at = map
+        .get(HolidaySettingKeys::LAST_SYNCED_AT)
+        .filter(|v| !v.is_empty())
+        .cloned();
+    let last_sync_status = map
+        .get(HolidaySettingKeys::LAST_SYNC_STATUS)
+        .filter(|v| !v.is_empty())
+        .cloned();
+
+    Ok(serde_json::json!({
+        "autoSyncEnabled": auto_sync_enabled,
+        "hasKasiApiKey": has_kasi_api_key,
+        "kasiApiKey": "",
+        "icsFeedUrl": ics_feed_url,
+        "lastSyncedAt": last_synced_at,
+        "lastSyncStatus": last_sync_status,
     }))
+}
+
+fn encode_service_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    // Encoding keys from data.go.kr already contain percent-encoded sequences (e.g. %2B, %2F, %3D)
+    if trimmed.contains('%') {
+        return trimmed.to_string();
+    }
+    let mut out = String::with_capacity(trimmed.len() * 2);
+    for b in trimmed.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => {
+                out.push_str(&format!("%{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let start_tag = format!("<{}>", tag);
+    let end_tag = format!("</{}>", tag);
+    let start = xml.find(&start_tag)? + start_tag.len();
+    let end = xml[start..].find(&end_tag)? + start;
+    Some(xml[start..end].trim().to_string())
+}
+
+async fn fetch_kasi_holidays(
+    client: &reqwest::Client,
+    api_key: &str,
+    year: i32,
+) -> Result<Vec<(String, i32, String, bool)>, String> {
+    let encoded_key = encode_service_key(api_key);
+    let url = format!(
+        "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo?serviceKey={}&solYear={}&numOfRows=100&_type=json",
+        encoded_key, year
+    );
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("천문연 API 호출 실패 ({}년): {}", year, e))?;
+
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("천문연 API 응답 읽기 실패 ({}년): {}", year, e))?;
+
+    if !status.is_success() {
+        return Err(format!("천문연 API HTTP 오류 ({}): {}", status.as_u16(), text));
+    }
+
+    let json: serde_json::Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => {
+            let auth_msg = extract_xml_tag(&text, "returnAuthMsg")
+                .or_else(|| extract_xml_tag(&text, "errMsg"))
+                .unwrap_or_else(|| "JSON 파싱 실패".to_string());
+            return Err(format!("천문연 API 오류 ({}년): {}", year, auth_msg));
+        }
+    };
+
+    let header = &json["response"]["header"];
+    let result_code = header["resultCode"].as_str().unwrap_or("");
+    if !result_code.is_empty() && result_code != "00" {
+        let result_msg = header["resultMsg"].as_str().unwrap_or("알 수 없는 오류");
+        return Err(format!(
+            "천문연 API 오류 ({}년, {}): {}",
+            year, result_code, result_msg
+        ));
+    }
+
+    let items_val = &json["response"]["body"]["items"]["item"];
+    let item_list: Vec<&serde_json::Value> = match items_val {
+        serde_json::Value::Array(arr) => arr.iter().collect(),
+        serde_json::Value::Object(_) => vec![items_val],
+        _ => vec![],
+    };
+
+    let mut results = Vec::new();
+    for item in item_list {
+        let is_holiday = item
+            .get("isHoliday")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Y");
+        if is_holiday != "Y" {
+            continue;
+        }
+        let name = item
+            .get("dateName")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let loc_str = if let Some(n) = item.get("locdate").and_then(|v| v.as_i64()) {
+            n.to_string()
+        } else if let Some(s) = item.get("locdate").and_then(|v| v.as_str()) {
+            s.trim().to_string()
+        } else {
+            continue;
+        };
+        if loc_str.len() != 8 {
+            continue;
+        }
+        let holiday_date = format!("{}-{}-{}", &loc_str[0..4], &loc_str[4..6], &loc_str[6..8]);
+        let item_year = loc_str[0..4].parse::<i32>().unwrap_or(year);
+        let is_sub = name.contains("대체");
+        results.push((holiday_date, item_year, name, is_sub));
+    }
+
+    Ok(results)
+}
+
+fn parse_ics_holidays(ics_text: &str, filter_years: Option<&[i32]>) -> Vec<(String, i32, String, bool)> {
+    let unfolded = ics_text.replace("\r\n ", "").replace("\n ", "");
+    let mut results = Vec::new();
+    for block in unfolded.split("BEGIN:VEVENT").skip(1) {
+        let end_block = block.split("END:VEVENT").next().unwrap_or("");
+        let mut summary = String::new();
+        let mut dt_opt: Option<NaiveDateTime> = None;
+        for line in end_block.lines() {
+            let l = line.trim();
+            if let Some(v) = l.strip_prefix("SUMMARY:") {
+                summary = v
+                    .trim()
+                    .replace("\\,", ",")
+                    .replace("\\;", ";");
+            } else if l.starts_with("DTSTART") {
+                dt_opt = parse_ics_dt(l);
+            }
+        }
+        if !summary.is_empty() {
+            if let Some(dt) = dt_opt {
+                let y = chrono::Datelike::year(&dt);
+                if let Some(years) = filter_years {
+                    if !years.contains(&y) {
+                        continue;
+                    }
+                }
+                let hd = dt.format("%Y-%m-%d").to_string();
+                let is_sub = summary.contains("대체");
+                results.push((hd, y, summary, is_sub));
+            }
+        }
+    }
+    results
+}
+
+async fn upsert_holiday_record(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+    holiday_date: &str,
+    year: i32,
+    name: &str,
+    is_substitute: bool,
+    source: &str,
+) -> Result<(i32, i32), AppError> {
+    let exact = sqlx::query(
+        "SELECT `id`, `source` FROM `system_holiday` WHERE `tenant_id` = ? AND `holiday_date` = ? AND `name` = ? LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(holiday_date)
+    .bind(name)
+    .fetch_optional(db)
+    .await?;
+
+    let existing = if exact.is_some() {
+        exact
+    } else {
+        sqlx::query(
+            "SELECT `id`, `source` FROM `system_holiday` WHERE `tenant_id` = ? AND `holiday_date` = ? LIMIT 1",
+        )
+        .bind(tenant_id)
+        .bind(holiday_date)
+        .fetch_optional(db)
+        .await?
+    };
+
+    if let Some(row) = existing {
+        let existing_source: String = row.try_get("source").unwrap_or_default();
+        if existing_source == "ADMIN_MANUAL" {
+            return Ok((0, 1));
+        }
+        let existing_id: String = row.try_get("id").unwrap_or_default();
+        sqlx::query(
+            "UPDATE `system_holiday` SET `name` = ?, `year` = ?, `is_substitute` = ?, `source` = ? WHERE `id` = ? AND `tenant_id` = ?",
+        )
+        .bind(name)
+        .bind(year)
+        .bind(is_substitute)
+        .bind(source)
+        .bind(&existing_id)
+        .bind(tenant_id)
+        .execute(db)
+        .await?;
+        Ok((1, 0))
+    } else {
+        sqlx::query(
+            "INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(tenant_id)
+        .bind(holiday_date)
+        .bind(year)
+        .bind(name)
+        .bind(is_substitute)
+        .bind(source)
+        .execute(db)
+        .await?;
+        Ok((1, 0))
+    }
+}
+
+#[utoipa::path(get, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 조회")))]
+pub async fn get_holiday_settings(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let dto = load_holiday_settings_dto(&state.db, &admin.tenant_id).await?;
+    Ok(Json(dto))
 }
 
 #[utoipa::path(patch, path = "/api/admin/holidays/settings", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화 설정 저장")))]
@@ -961,25 +1247,67 @@ pub async fn update_holiday_settings(
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let pairs: [(&str, Option<String>); 3] = [
-        ("HOLIDAY_KASI_API_KEY", body.get("kasiApiKey").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && !s.contains("••••")).map(|s| s.to_string())),
-        ("HOLIDAY_AUTO_SYNC", body.get("autoSync").and_then(|v| v.as_bool()).map(|b| b.to_string())),
-        ("HOLIDAY_ICS_URL", body.get("icsUrl").and_then(|v| v.as_str()).map(|s| s.to_string())),
-    ];
-    for (k, v_opt) in pairs {
-        if let Some(v) = v_opt {
-            let _ = sqlx::query(
-                "INSERT INTO `system_settings` (`id`, `tenant_id`, `key`, `value`, `category`, `value_type`) VALUES (?, ?, ?, ?, 'SERVER', 'string') ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
-            )
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(&admin.tenant_id)
-            .bind(k)
-            .bind(v)
-            .execute(&state.db)
-            .await;
-        }
+    if body
+        .get("clearKasiApiKey")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        upsert_holiday_setting(
+            &state.db,
+            &admin.tenant_id,
+            HolidaySettingKeys::KASI_API_KEY,
+            "",
+            "string",
+        )
+        .await?;
+    } else if let Some(kasi_key) = body
+        .get("kasiApiKey")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.contains("••••"))
+    {
+        upsert_holiday_setting(
+            &state.db,
+            &admin.tenant_id,
+            HolidaySettingKeys::KASI_API_KEY,
+            kasi_key,
+            "string",
+        )
+        .await?;
     }
-    Ok(Json(serde_json::json!({ "success": true, "settings": body })))
+
+    if let Some(auto_sync) = body
+        .get("autoSyncEnabled")
+        .or_else(|| body.get("autoSync"))
+        .and_then(|v| v.as_bool())
+    {
+        upsert_holiday_setting(
+            &state.db,
+            &admin.tenant_id,
+            HolidaySettingKeys::AUTO_SYNC,
+            if auto_sync { "true" } else { "false" },
+            "boolean",
+        )
+        .await?;
+    }
+
+    if let Some(ics_url) = body
+        .get("icsFeedUrl")
+        .or_else(|| body.get("icsUrl"))
+        .and_then(|v| v.as_str())
+    {
+        upsert_holiday_setting(
+            &state.db,
+            &admin.tenant_id,
+            HolidaySettingKeys::ICS_URL,
+            ics_url.trim(),
+            "string",
+        )
+        .await?;
+    }
+
+    let dto = load_holiday_settings_dto(&state.db, &admin.tenant_id).await?;
+    Ok(Json(dto))
 }
 
 #[utoipa::path(post, path = "/api/admin/holidays/sync", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 동기화")))]
@@ -989,70 +1317,178 @@ pub async fn sync_holidays(
     raw_body: String,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let body = serde_json::from_str::<serde_json::Value>(&raw_body).ok();
-    let target_year = body
+    let current_year = chrono::Datelike::year(&Utc::now());
+    let target_years: Vec<i32> = if let Some(arr) = body
+        .as_ref()
+        .and_then(|b| b.get("years"))
+        .and_then(|v| v.as_array())
+    {
+        let parsed: Vec<i32> = arr
+            .iter()
+            .filter_map(|v| v.as_i64().map(|y| y as i32))
+            .collect();
+        if parsed.is_empty() {
+            vec![current_year, current_year + 1]
+        } else {
+            parsed
+        }
+    } else if let Some(y) = body
         .as_ref()
         .and_then(|b| b.get("year"))
         .and_then(|v| v.as_i64())
-        .unwrap_or_else(|| chrono::Datelike::year(&Utc::now()) as i64) as i32;
+    {
+        vec![y as i32]
+    } else {
+        vec![current_year, current_year + 1]
+    };
 
-    let ics_url: Option<String> = sqlx::query_scalar(
-        "SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'HOLIDAY_ICS_URL' LIMIT 1",
+    let rows = sqlx::query(
+        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN ('HOLIDAY_KASI_API_KEY', 'HOLIDAY_ICS_URL')",
     )
     .bind(&admin.tenant_id)
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()
-    .filter(|s: &String| !s.trim().is_empty());
+    .fetch_all(&state.db)
+    .await?;
 
-    let mut synced = 0i32;
-    if let Some(url) = ics_url {
-        if let Ok(resp) = reqwest::Client::new().get(&url).send().await {
-            if let Ok(ics_text) = resp.text().await {
-                for block in ics_text.split("BEGIN:VEVENT").skip(1) {
-                    let end_block = block.split("END:VEVENT").next().unwrap_or("");
-                    let mut summary = String::new();
-                    let mut dt_opt: Option<NaiveDateTime> = None;
-                    for line in end_block.lines() {
-                        let l = line.trim();
-                        if let Some(v) = l.strip_prefix("SUMMARY:") {
-                            summary = v.trim().to_string();
-                        } else if l.starts_with("DTSTART") {
-                            dt_opt = parse_ics_dt(l);
-                        }
-                    }
-                    if !summary.is_empty() {
-                        if let Some(dt) = dt_opt {
-                            let y = chrono::Datelike::year(&dt);
-                            if y == target_year {
-                                let hd = dt.format("%Y-%m-%d").to_string();
-                                let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `system_holiday` WHERE `tenant_id` = ? AND `holiday_date` = ? AND `name` = ?")
-                                    .bind(&admin.tenant_id)
-                                    .bind(&hd)
-                                    .bind(&summary)
-                                    .fetch_one(&state.db)
-                                    .await
-                                    .unwrap_or(0);
-                                if exists == 0 {
-                                    let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, 'ICS_IMPORT')")
-                                        .bind(uuid::Uuid::new_v4().to_string())
-                                        .bind(&admin.tenant_id)
-                                        .bind(&hd)
-                                        .bind(y)
-                                        .bind(&summary)
-                                        .bind(summary.contains("대체"))
-                                        .execute(&state.db)
-                                        .await;
-                                    synced += 1;
-                                }
-                            }
-                        }
-                    }
+    let mut kasi_key: Option<String> = None;
+    let mut ics_url: Option<String> = None;
+    for r in rows {
+        let k: String = r.try_get("key").unwrap_or_default();
+        let v: String = r.try_get::<Option<String>, _>("value").ok().flatten().unwrap_or_default();
+        let trimmed = v.trim().to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if k == HolidaySettingKeys::KASI_API_KEY {
+            kasi_key = Some(trimmed);
+        } else if k == HolidaySettingKeys::ICS_URL {
+            ics_url = Some(trimmed);
+        }
+    }
+
+    if kasi_key.is_none() && ics_url.is_none() {
+        return Err(AppError::BadRequest(
+            "KASI API 인증키 또는 보조 ICS 피드 URL을 먼저 저장해 주세요.".to_string(),
+        ));
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| AppError::Internal(format!("HTTP 클라이언트 초기화 실패: {}", e)))?;
+
+    let mut collected: Vec<(String, i32, String, bool)> = Vec::new();
+    let mut used_source = "KASI_API";
+    let mut kasi_error: Option<String> = None;
+
+    if let Some(ref key) = kasi_key {
+        let mut all_ok = true;
+        let mut temp = Vec::new();
+        for &y in &target_years {
+            match fetch_kasi_holidays(&client, key, y).await {
+                Ok(items) => temp.extend(items),
+                Err(e) => {
+                    all_ok = false;
+                    kasi_error = Some(e);
+                    break;
                 }
             }
         }
+        if all_ok {
+            collected = temp;
+            used_source = "KASI_API";
+        }
     }
-    Ok(Json(serde_json::json!({ "success": true, "year": target_year, "synced": synced })))
+
+    if collected.is_empty() && (kasi_key.is_none() || kasi_error.is_some()) {
+        if let Some(ref url) = ics_url {
+            match client.get(url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    let ics_text = resp.text().await.map_err(|e| {
+                        AppError::BadRequest(format!("ICS 피드 응답 읽기 실패: {}", e))
+                    })?;
+                    collected = parse_ics_holidays(&ics_text, Some(&target_years));
+                    used_source = "ICS_IMPORT";
+                }
+                Ok(resp) => {
+                    let err_msg = format!(
+                        "ICS 피드 호출 실패 (HTTP {}){}",
+                        resp.status().as_u16(),
+                        kasi_error
+                            .as_ref()
+                            .map(|e| format!(" / {}", e))
+                            .unwrap_or_default()
+                    );
+                    let synced_at = Utc::now().to_rfc3339();
+                    let _ = upsert_holiday_setting(&state.db, &admin.tenant_id, HolidaySettingKeys::LAST_SYNCED_AT, &synced_at, "string").await;
+                    let _ = upsert_holiday_setting(&state.db, &admin.tenant_id, HolidaySettingKeys::LAST_SYNC_STATUS, &format!("실패: {}", err_msg), "string").await;
+                    return Err(AppError::BadRequest(err_msg));
+                }
+                Err(e) => {
+                    let err_msg = format!(
+                        "ICS 피드 연결 실패: {}{}",
+                        e,
+                        kasi_error
+                            .as_ref()
+                            .map(|ke| format!(" / {}", ke))
+                            .unwrap_or_default()
+                    );
+                    let synced_at = Utc::now().to_rfc3339();
+                    let _ = upsert_holiday_setting(&state.db, &admin.tenant_id, HolidaySettingKeys::LAST_SYNCED_AT, &synced_at, "string").await;
+                    let _ = upsert_holiday_setting(&state.db, &admin.tenant_id, HolidaySettingKeys::LAST_SYNC_STATUS, &format!("실패: {}", err_msg), "string").await;
+                    return Err(AppError::BadRequest(err_msg));
+                }
+            }
+        } else if let Some(err_msg) = kasi_error {
+            let synced_at = Utc::now().to_rfc3339();
+            let _ = upsert_holiday_setting(&state.db, &admin.tenant_id, HolidaySettingKeys::LAST_SYNCED_AT, &synced_at, "string").await;
+            let _ = upsert_holiday_setting(&state.db, &admin.tenant_id, HolidaySettingKeys::LAST_SYNC_STATUS, &format!("실패: {}", err_msg), "string").await;
+            return Err(AppError::BadRequest(err_msg));
+        }
+    }
+
+    let mut upserted = 0i32;
+    let mut skipped_manual = 0i32;
+    for (hd, y, name, is_sub) in collected {
+        let (u, s) = upsert_holiday_record(
+            &state.db,
+            &admin.tenant_id,
+            &hd,
+            y,
+            &name,
+            is_sub,
+            used_source,
+        )
+        .await?;
+        upserted += u;
+        skipped_manual += s;
+    }
+
+    let synced_at = Utc::now().to_rfc3339();
+    let status_text = format!("성공 ({}, 반영 {}건)", used_source, upserted);
+    upsert_holiday_setting(
+        &state.db,
+        &admin.tenant_id,
+        HolidaySettingKeys::LAST_SYNCED_AT,
+        &synced_at,
+        "string",
+    )
+    .await?;
+    upsert_holiday_setting(
+        &state.db,
+        &admin.tenant_id,
+        HolidaySettingKeys::LAST_SYNC_STATUS,
+        &status_text,
+        "string",
+    )
+    .await?;
+
+    Ok(Json(serde_json::json!({
+        "syncedYears": target_years,
+        "upserted": upserted,
+        "skippedManual": skipped_manual,
+        "source": used_source,
+        "syncedAt": synced_at,
+    })))
 }
 
 #[utoipa::path(post, path = "/api/admin/holidays/import-ics", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 ICS 가져오기")))]
@@ -1067,37 +1503,35 @@ pub async fn import_holidays_ics(
         .or_else(|| body.get("ics"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let mut imported = 0i32;
-    for block in ics.split("BEGIN:VEVENT").skip(1) {
-        let end_block = block.split("END:VEVENT").next().unwrap_or("");
-        let mut summary = String::new();
-        let mut dt_opt: Option<NaiveDateTime> = None;
-        for line in end_block.lines() {
-            let l = line.trim();
-            if let Some(v) = l.strip_prefix("SUMMARY:") {
-                summary = v.trim().to_string();
-            } else if l.starts_with("DTSTART") {
-                dt_opt = parse_ics_dt(l);
-            }
+    let parsed = parse_ics_holidays(ics, None);
+    let mut upserted = 0i32;
+    let mut skipped_manual = 0i32;
+    let mut synced_years = Vec::new();
+    for (hd, y, name, is_sub) in parsed {
+        if !synced_years.contains(&y) {
+            synced_years.push(y);
         }
-        if !summary.is_empty() {
-            if let Some(dt) = dt_opt {
-                let hd = dt.format("%Y-%m-%d").to_string();
-                let y = chrono::Datelike::year(&dt);
-                let _ = sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, 'ICS_IMPORT')")
-                    .bind(uuid::Uuid::new_v4().to_string())
-                    .bind(&admin.tenant_id)
-                    .bind(&hd)
-                    .bind(y)
-                    .bind(&summary)
-                    .bind(summary.contains("대체"))
-                    .execute(&state.db)
-                    .await;
-                imported += 1;
-            }
-        }
+        let (u, s) = upsert_holiday_record(
+            &state.db,
+            &admin.tenant_id,
+            &hd,
+            y,
+            &name,
+            is_sub,
+            "ICS_IMPORT",
+        )
+        .await?;
+        upserted += u;
+        skipped_manual += s;
     }
-    Ok(Json(serde_json::json!({ "success": true, "imported": imported })))
+    let synced_at = Utc::now().to_rfc3339();
+    Ok(Json(serde_json::json!({
+        "syncedYears": synced_years,
+        "upserted": upserted,
+        "skippedManual": skipped_manual,
+        "source": "ICS_IMPORT",
+        "syncedAt": synced_at,
+    })))
 }
 
 #[utoipa::path(post, path = "/api/admin/holidays", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 201, description = "공휴일 추가")))]
@@ -1107,14 +1541,66 @@ pub async fn create_holiday(
     Json(body): Json<serde_json::Value>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let id = uuid::Uuid::new_v4().to_string();
-    let holiday_date = body.get("holidayDate").and_then(|v| v.as_str()).unwrap_or("2026-01-01");
-    let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("공휴일");
-    let year = body.get("year").and_then(|v| v.as_i64()).unwrap_or(2026) as i32;
-    let is_sub = body.get("isSubstitute").and_then(|v| v.as_bool()).unwrap_or(false);
-    sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`) VALUES (?, ?, ?, ?, ?, ?, 'ADMIN_MANUAL')")
-        .bind(&id).bind(&admin.tenant_id).bind(holiday_date).bind(year).bind(name).bind(is_sub)
-        .execute(&state.db).await?;
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id, "holidayDate": holiday_date, "name": name, "year": year }))))
+    let holiday_date = body
+        .get("holidayDate")
+        .and_then(|v| v.as_str())
+        .unwrap_or("2026-01-01");
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("공휴일");
+    let parsed_year = holiday_date
+        .get(0..4)
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or_else(|| chrono::Datelike::year(&Utc::now()));
+    let year = body
+        .get("year")
+        .and_then(|v| v.as_i64())
+        .map(|y| y as i32)
+        .unwrap_or(parsed_year);
+    let is_sub = body
+        .get("isSubstitute")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let is_active = body
+        .get("isActive")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let existing_name: Option<String> = sqlx::query_scalar(
+        "SELECT `name` FROM `system_holiday` WHERE `tenant_id` = ? AND `holiday_date` = ? LIMIT 1",
+    )
+    .bind(&admin.tenant_id)
+    .bind(holiday_date)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some(dup_name) = existing_name {
+        return Err(AppError::Conflict(format!(
+            "{} 날짜에 이미 공휴일({})이 등록되어 있습니다.",
+            holiday_date, dup_name
+        )));
+    }
+    sqlx::query("INSERT INTO `system_holiday` (`id`, `tenant_id`, `holiday_date`, `year`, `name`, `is_substitute`, `source`, `is_active`) VALUES (?, ?, ?, ?, ?, ?, 'ADMIN_MANUAL', ?)")
+        .bind(&id)
+        .bind(&admin.tenant_id)
+        .bind(holiday_date)
+        .bind(year)
+        .bind(name)
+        .bind(is_sub)
+        .bind(is_active)
+        .execute(&state.db)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "id": id,
+            "holidayDate": holiday_date,
+            "year": year,
+            "name": name,
+            "isSubstitute": is_sub,
+            "source": "ADMIN_MANUAL",
+            "isActive": is_active,
+        })),
+    ))
 }
 
 #[utoipa::path(patch, path = "/api/admin/holidays/{id}", tag = "Holidays", security(("bearerAuth" = [])), responses((status = 200, description = "공휴일 수정")))]

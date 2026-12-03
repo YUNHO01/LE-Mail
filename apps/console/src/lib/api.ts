@@ -69,6 +69,7 @@ export const adminHolidaysApi = {
   saveSyncSettings: (dto: {
     autoSyncEnabled?: boolean;
     kasiApiKey?: string;
+    clearKasiApiKey?: boolean;
     icsFeedUrl?: string;
   }) =>
     fetchApi<import('@lemail/shared-types').HolidaySyncSettingsDto>(

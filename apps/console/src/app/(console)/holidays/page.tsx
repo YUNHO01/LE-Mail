@@ -75,7 +75,7 @@ export default function AdminHolidaysPage() {
       setHolidays(list || []);
       setSettings(syncCfg);
       setAutoSyncEnabled(syncCfg.autoSyncEnabled);
-      setKasiApiKey(syncCfg.kasiApiKey);
+      setKasiApiKey('');
       setIcsFeedUrl(syncCfg.icsFeedUrl);
     } catch (err: any) {
       console.error('Failed to load holiday data:', err);
@@ -94,13 +94,31 @@ export default function AdminHolidaysPage() {
     try {
       const updated = await adminHolidaysApi.saveSyncSettings({
         autoSyncEnabled,
-        kasiApiKey,
+        ...(kasiApiKey.trim() ? { kasiApiKey: kasiApiKey.trim() } : {}),
         icsFeedUrl,
       });
       setSettings(updated);
+      setKasiApiKey('');
       alert('공휴일 동기화 설정이 저장되었습니다.');
     } catch (err: any) {
       alert(err?.message || '설정 저장에 실패했습니다.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleClearApiKey = async () => {
+    if (!confirm('등록된 KASI API 인증키를 삭제하시겠습니까?')) return;
+    setSavingSettings(true);
+    try {
+      const updated = await adminHolidaysApi.saveSyncSettings({
+        clearKasiApiKey: true,
+      });
+      setSettings(updated);
+      setKasiApiKey('');
+      alert('KASI API 인증키가 삭제되었습니다.');
+    } catch (err: any) {
+      alert(err?.message || '인증키 삭제에 실패했습니다.');
     } finally {
       setSavingSettings(false);
     }
@@ -268,32 +286,91 @@ export default function AdminHolidaysPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div>
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5">
-              <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-              <span>공공데이터포털(KASI) API 인증키</span>
-            </label>
+          {/* 1순위: 공공데이터포털(KASI) API */}
+          <div className="rounded-xl border border-sky-100 bg-sky-50/30 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <KeyRound className="h-3.5 w-3.5 text-sky-600" />
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
+                  1순위
+                </span>
+                <span>공공데이터포털(KASI) API 인증키</span>
+                {settings?.hasKasiApiKey ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-3 w-3" />
+                    등록됨
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    미등록
+                  </span>
+                )}
+              </label>
+              {settings?.hasKasiApiKey && (
+                <button
+                  type="button"
+                  onClick={handleClearApiKey}
+                  disabled={savingSettings}
+                  className="text-[11px] font-medium text-rose-600 hover:text-rose-700 disabled:opacity-50"
+                >
+                  인증키 삭제
+                </button>
+              )}
+            </div>
             <input
-              type="text"
+              type="password"
+              autoComplete="new-password"
               value={kasiApiKey}
               onChange={(e) => setKasiApiKey(e.target.value)}
-              placeholder="Decoding 또는 Encoding ServiceKey"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-mono text-slate-800 focus:border-sky-500 focus:outline-none"
+              placeholder={
+                settings?.hasKasiApiKey
+                  ? '인증키가 등록되어 있습니다 (변경 시에만 새 키 입력)'
+                  : 'Decoding 또는 Encoding ServiceKey'
+              }
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-mono text-slate-800 focus:border-sky-500 focus:outline-none"
             />
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              공공데이터포털 <span className="font-medium text-slate-700">한국천문연구원 특일 정보</span> 서비스의{' '}
+              <span className="font-medium text-slate-700">ServiceKey</span>만 입력하세요. (API URL은 서버에 기본 내장되어 있어 별도 입력이 필요하지 않습니다.)
+            </p>
           </div>
 
-          <div>
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5">
-              <Globe className="h-3.5 w-3.5 text-slate-400" />
-              <span>보조 ICS 피드 URL (선택 사항)</span>
-            </label>
+          {/* 2순위: 보조 ICS 피드 URL */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <Globe className="h-3.5 w-3.5 text-slate-500" />
+                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                  2순위 (보조)
+                </span>
+                <span>외부 ICS 피드 URL (선택 사항)</span>
+                {icsFeedUrl.trim() ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    설정됨
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                    미설정
+                  </span>
+                )}
+              </label>
+            </div>
             <input
               type="url"
               value={icsFeedUrl}
               onChange={(e) => setIcsFeedUrl(e.target.value)}
-              placeholder="https://.../ko.south_korea.official#holiday@group.v.calendar.google.com/public/basic.ics"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-800 focus:border-sky-500 focus:outline-none"
+              placeholder="https://calendar.google.com/calendar/ical/ko.south_korea%23holiday%40group.v.calendar.google.com/public/basic.ics"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-800 focus:border-sky-500 focus:outline-none"
             />
+            <div className="text-[11px] leading-relaxed text-slate-500 space-y-1">
+              <p>
+                <span className="font-medium text-slate-700">KASI API 인증키가 없거나 호출이 실패할 때</span> 대신 사용하는{' '}
+                <span className="font-medium text-slate-700">표준 iCalendar(.ics) 공개 피드 주소</span>입니다. (공공데이터포털 API 주소를 입력하는 항목이 아닙니다.)
+              </p>
+              <p className="text-slate-400">
+                예: Google 캘린더 대한민국 공휴일 공개 <code>basic.ics</code> URL 입력 또는 상단 &lsquo;.ics 일괄 업로드&rsquo; 사용
+              </p>
+            </div>
           </div>
         </div>
 
