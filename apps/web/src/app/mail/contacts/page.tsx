@@ -28,7 +28,7 @@ import {
 import { contactsApi, orgApi, DepartmentTreeNodeDto, fetchApi } from '@/lib/api';
 import { openComposeWindow } from '@/lib/composeWindow';
 import { ContactDto, ContactGroupDto, UserDto } from '@lemail/shared-types';
-import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown } from '@/components/common';
+import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown, DepartmentTreeSelect } from '@/components/common';
 import { exportTableToExcel } from '@/lib/excel';
 import { ContactModal } from '@/components/contacts/ContactModal';
 import { ContactImportModal } from '@/components/contacts/ContactImportModal';
@@ -153,13 +153,9 @@ export default function ContactsPage() {
     return ids.size > 1;
   }, [companyUsers]);
 
-  // 부서 트리 평탄화 및 하위 부서 ID 맵 생성
-  const { departmentFilterOptions, deptDescendantsMap } = useMemo(() => {
-    const options: { value: string; label: string; indent?: number; treePrefix?: string }[] = [
-      { value: 'all', label: '전체 부서' },
-    ];
+  // 하위 부서 ID 맵 생성
+  const deptDescendantsMap = useMemo(() => {
     const descMap = new Map<string, Set<string>>();
-    const multiTenantTree = new Set(departmentTree.map((d) => d.tenantId).filter(Boolean)).size > 1;
 
     const collectDescendants = (node: DepartmentTreeNodeDto): Set<string> => {
       const ids = new Set<string>([node.id]);
@@ -171,36 +167,12 @@ export default function ContactsPage() {
       return ids;
     };
 
-    const walk = (nodes: DepartmentTreeNodeDto[], depth = 0) => {
-      nodes.forEach((node, idx) => {
-        const isLast = idx === nodes.length - 1;
-        const label =
-          depth === 0 && multiTenantTree && node.tenantName
-            ? `[${node.tenantName}] ${node.name}`
-            : node.name;
-        options.push({
-          value: node.id,
-          label,
-          indent: depth > 0 ? depth - 1 : 0,
-          treePrefix: depth > 0 ? (isLast ? '└' : '├') : undefined,
-        });
-        if (node.children?.length) {
-          walk(node.children, depth + 1);
-        }
-      });
-    };
-
     for (const root of departmentTree) {
       collectDescendants(root);
     }
-    walk(departmentTree);
 
-    if (companyUsers.some((u) => !u.departmentId)) {
-      options.push({ value: 'unassigned', label: '소속 미지정' });
-    }
-
-    return { departmentFilterOptions: options, deptDescendantsMap: descMap };
-  }, [departmentTree, companyUsers]);
+    return descMap;
+  }, [departmentTree]);
 
   // 사내 임직원 검색 및 부서 필터링
   const filteredCompanyUsers = useMemo(() => {
@@ -549,16 +521,17 @@ export default function ContactsPage() {
             </div>
             {currentGroupId === 'company' ? (
               <div className="shrink-0 flex items-center gap-1.5">
-                <SelectDropdown
-                  options={departmentFilterOptions}
+                <DepartmentTreeSelect
+                  tree={departmentTree}
                   value={selectedDeptId}
                   onChange={(val) => {
                     setSelectedDeptId(val);
                     setPage(1);
                   }}
+                  hasUnassigned={companyUsers.some((u) => !u.departmentId)}
                   headerLabel="부서 필터"
                   size="sm"
-                  menuWidthClass="w-60"
+                  menuWidthClass="w-64"
                 />
                 <button
                   type="button"

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Search, UserPlus, Star, Mail, Users, X, Trash2, Building2, Tag, Edit, Phone } from 'lucide-react';
 import { contactsApi, orgApi, DepartmentTreeNodeDto } from '@/lib/api';
 import { ContactDto, ContactGroupDto, UserDto } from '@lemail/shared-types';
+import { DepartmentTreeSelect } from '@/components/common';
 import { ContactModal } from '@/components/contacts/ContactModal';
 
 const AVATAR_COLORS = [
@@ -93,10 +94,8 @@ function ContactsContent() {
     [companyUsers],
   );
 
-  const { departmentFilterOptions, deptDescendantsMap } = useMemo(() => {
-    const options: { value: string; label: string }[] = [{ value: 'all', label: '전체 부서' }];
+  const deptDescendantsMap = useMemo(() => {
     const descMap = new Map<string, Set<string>>();
-    const multiTenantTree = new Set(departmentTree.map((d) => d.tenantId).filter(Boolean)).size > 1;
 
     const collectDescendants = (node: DepartmentTreeNodeDto): Set<string> => {
       const ids = new Set<string>([node.id]);
@@ -108,28 +107,9 @@ function ContactsContent() {
       return ids;
     };
 
-    const walk = (nodes: DepartmentTreeNodeDto[], depth = 0) => {
-      for (const node of nodes) {
-        const baseLabel =
-          depth === 0 && multiTenantTree && node.tenantName
-            ? `[${node.tenantName}] ${node.name}`
-            : node.name;
-        options.push({
-          value: node.id,
-          label: depth > 0 ? `${'·'.repeat(depth)} ${baseLabel}` : baseLabel,
-        });
-        if (node.children?.length) walk(node.children, depth + 1);
-      }
-    };
-
     for (const root of departmentTree) collectDescendants(root);
-    walk(departmentTree);
-
-    if (companyUsers.some((u) => !u.departmentId)) {
-      options.push({ value: 'unassigned', label: '소속 미지정' });
-    }
-    return { departmentFilterOptions: options, deptDescendantsMap: descMap };
-  }, [departmentTree, companyUsers]);
+    return descMap;
+  }, [departmentTree]);
 
   const items = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -291,28 +271,20 @@ function ContactsContent() {
         })}
       </div>
 
-      {/* 하위 부서 / 개인 그룹 필터 칩 */}
-      {tab === 'company' && departmentFilterOptions.length > 1 && (
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto px-3 pb-3">
-          {departmentFilterOptions.map((opt) => {
-            const active = selectedDeptId === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setSelectedDeptId(opt.value)}
-                className={`flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                  active
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* 하위 부서 / 개인 그룹 필터 */}
+      {tab === 'company' &&
+        (departmentTree.length > 0 || companyUsers.some((u) => !u.departmentId)) && (
+          <div className="px-3 pb-3">
+            <DepartmentTreeSelect
+              tree={departmentTree}
+              value={selectedDeptId}
+              onChange={setSelectedDeptId}
+              hasUnassigned={companyUsers.some((u) => !u.departmentId)}
+              headerLabel="부서 필터"
+              fullWidth
+            />
+          </div>
+        )}
 
       {tab === 'personal' && (
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto px-3 pb-3">

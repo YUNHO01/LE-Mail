@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { contactsApi, orgApi, DepartmentTreeNodeDto } from '@/lib/api';
 import { ContactDto, ContactGroupDto, UserDto } from '@lemail/shared-types';
-import { SelectDropdown } from '@/components/common';
+import { SelectDropdown, DepartmentTreeSelect } from '@/components/common';
 import { extractPureEmail } from './RecipientInput';
 
 export type RecipientTarget = 'to' | 'cc' | 'bcc';
@@ -223,23 +223,9 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
     [companyUsers],
   );
 
-  // 부서 트리 평탄화 및 하위 부서 ID 맵 생성
-  const { departmentFilterOptions, deptDescendantsMap } = useMemo(() => {
-    const options: Array<{
-      value: string;
-      label: string;
-      icon?: React.ReactNode;
-      indent?: number;
-      treePrefix?: string;
-    }> = [
-      {
-        value: 'all',
-        label: '전체 부서',
-        icon: <Building2 className="h-3.5 w-3.5 text-sky-600" />,
-      },
-    ];
+  // 하위 부서 ID 맵 생성
+  const deptDescendantsMap = useMemo(() => {
     const descMap = new Map<string, Set<string>>();
-    const multiTenantTree = new Set(departmentTree.map((d) => d.tenantId).filter(Boolean)).size > 1;
 
     const collectDescendants = (node: DepartmentTreeNodeDto): Set<string> => {
       const ids = new Set<string>([node.id]);
@@ -251,36 +237,12 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
       return ids;
     };
 
-    const walk = (nodes: DepartmentTreeNodeDto[], depth = 0) => {
-      nodes.forEach((node, idx) => {
-        const isLast = idx === nodes.length - 1;
-        const label =
-          depth === 0 && multiTenantTree && node.tenantName
-            ? `[${node.tenantName}] ${node.name}`
-            : node.name;
-        options.push({
-          value: node.id,
-          label,
-          indent: depth > 0 ? depth - 1 : 0,
-          treePrefix: depth > 0 ? (isLast ? '└' : '├') : undefined,
-        });
-        if (node.children?.length) {
-          walk(node.children, depth + 1);
-        }
-      });
-    };
-
     for (const root of departmentTree) {
       collectDescendants(root);
     }
-    walk(departmentTree);
 
-    if (companyUsers.some((u) => !u.departmentId)) {
-      options.push({ value: 'unassigned', label: '소속 미지정' });
-    }
-
-    return { departmentFilterOptions: options, deptDescendantsMap: descMap };
-  }, [departmentTree, companyUsers]);
+    return descMap;
+  }, [departmentTree]);
 
   // 사내 임직원 클라이언트 필터링
   const filteredCompanyUsers = useMemo(() => {
@@ -462,13 +424,14 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
             title="주소록 필터 선택"
           />
         ) : (
-          <SelectDropdown
-            options={departmentFilterOptions}
+          <DepartmentTreeSelect
+            tree={departmentTree}
             value={selectedDeptId}
             onChange={(val) => {
               setSelectedDeptId(val);
               setSelectedKeys([]);
             }}
+            hasUnassigned={companyUsers.some((u) => !u.departmentId)}
             headerLabel="부서 필터"
             size="sm"
             fullWidth
