@@ -23,8 +23,10 @@ import {
   User,
   Phone,
   FileSpreadsheet,
+  ExternalLink,
 } from 'lucide-react';
 import { contactsApi, orgApi, DepartmentTreeNodeDto, fetchApi } from '@/lib/api';
+import { openComposeWindow } from '@/lib/composeWindow';
 import { ContactDto, ContactGroupDto, UserDto } from '@lemail/shared-types';
 import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown } from '@/components/common';
 import { exportTableToExcel } from '@/lib/excel';
@@ -422,7 +424,16 @@ export default function ContactsPage() {
   // 메일 쓰기로 바로 이동
   const handleComposeMail = (email: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (e.shiftKey) {
+      openComposeWindow({ to: email });
+      return;
+    }
     router.push(`/mail/compose?to=${encodeURIComponent(email)}`);
+  };
+
+  const handleComposeMailNewWindow = (email: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    openComposeWindow({ to: email });
   };
 
   // 카테고리 제목
@@ -902,10 +913,19 @@ export default function ContactsPage() {
                       type="button"
                       onClick={(e) => handleComposeMail(activeContact.email!, e)}
                       className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition"
-                      title="메일 쓰기"
+                      title="메일 쓰기 (Shift+클릭 시 새창)"
                     >
                       <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
                       <span>메일 쓰기</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleComposeMailNewWindow(activeContact.email!, e)}
+                      className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#0071e3] transition"
+                      title="새창으로 메일 쓰기"
+                      aria-label="새창으로 메일 쓰기"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </button>
                     <div className="h-4 w-px bg-black/[0.08] mx-1" />
                   </>
@@ -1123,15 +1143,26 @@ export default function ContactsPage() {
         ) : activeCompanyUser ? (
           <>
             <div className="h-12 shrink-0 px-4 sm:px-6 border-b border-black/[0.06] flex items-center justify-between gap-2 bg-white/95 backdrop-blur-md">
-              <button
-                type="button"
-                onClick={(e) => handleComposeMail(activeCompanyUser.email, e)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition"
-                title="메일 쓰기"
-              >
-                <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
-                <span>메일 쓰기</span>
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={(e) => handleComposeMail(activeCompanyUser.email, e)}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition"
+                  title="메일 쓰기 (Shift+클릭 시 새창)"
+                >
+                  <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>메일 쓰기</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleComposeMailNewWindow(activeCompanyUser.email, e)}
+                  className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#0071e3] transition"
+                  title="새창으로 메일 쓰기"
+                  aria-label="새창으로 메일 쓰기"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </button>
+              </div>
               <span className="text-xs text-[#86868b]">사내 임직원 디렉토리</span>
             </div>
 

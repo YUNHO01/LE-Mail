@@ -1,18 +1,20 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import React, { useState, useEffect, Suspense } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { useNavigation } from '../../contexts/NavigationContext';
 import { useAuth } from '../../contexts/AuthContext';
 
-export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const DashboardLayoutInner: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const pathname = usePathname();
+    const searchParams = useSearchParams();
     const router = useRouter();
     const { isNavigating } = useNavigation();
     const { isAuthenticated, isLoading } = useAuth();
+    const isComposePopup = pathname === '/mail/compose' && searchParams.get('popup') === '1';
 
     // /login, /offline 경로가 아닐 때 세션 또는 미인증 상태 감지 시 로그인 페이지로 즉시 이동
     useEffect(() => {
@@ -29,6 +31,17 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
     // 미인증 상태이거나 세션 확인 중일 때는 대시보드 화면 노출 방지
     if (isLoading || !isAuthenticated) {
         return null;
+    }
+
+    // 새창 메일 쓰기(?popup=1)에서는 Sidebar/Header 없이 전체 화면 캔버스만 표시
+    if (isComposePopup) {
+        return (
+            <div className="flex h-screen flex-col overflow-hidden bg-white text-[#1d1d1f]">
+                <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">
+                    {children}
+                </main>
+            </div>
+        );
     }
 
     const isMailPaneRoute =
@@ -116,5 +129,13 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ child
                 </main>
             </div>
         </div>
+    );
+};
+
+export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    return (
+        <Suspense fallback={null}>
+            <DashboardLayoutInner>{children}</DashboardLayoutInner>
+        </Suspense>
     );
 };

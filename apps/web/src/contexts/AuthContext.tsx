@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatBrandName, SystemLicenseInfo, UserDto, UserRole } from '@lemail/shared-types';
+import { subscribeComposeEvents } from '../lib/composeWindow';
 
 interface AuthContextType {
   user: UserDto | null;
@@ -201,6 +202,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {}
   };
+
+  useEffect(() => {
+    if (!user) return;
+    return subscribeComposeEvents((event) => {
+      if (event.type === 'MAIL_SENT') {
+        refreshStorageUsage();
+      }
+    });
+  }, [user?.id]);
 
   const login = async (
     email: string,

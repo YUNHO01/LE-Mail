@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { fetchApi, calendarApi, contactsApi } from '@/lib/api';
+import { openComposeWindow } from '@/lib/composeWindow';
 import { SandboxedMailBody } from '@/components/mail/SandboxedMailBody';
 import {
   MailMessageDto,
@@ -577,9 +578,14 @@ function MailMultiViewContent() {
                   <div className="flex flex-wrap items-center gap-2 border-b border-black/[0.06] bg-white px-6 py-3">
                     <button
                       type="button"
-                      onClick={() =>
-                        router.push(`/mail/compose?mode=reply&replyId=${mail.id}`)
-                      }
+                      onClick={(e) => {
+                        if (e.shiftKey) {
+                          openComposeWindow({ mode: 'reply', replyId: mail.id });
+                        } else {
+                          router.push(`/mail/compose?mode=reply&replyId=${mail.id}`);
+                        }
+                      }}
+                      title="답장 (Shift+클릭 시 새창)"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1 text-xs font-semibold text-[#1d1d1f] shadow-xs hover:bg-black/[0.03] transition"
                     >
                       <Reply className="h-3.5 w-3.5 text-[#0071e3]" />
@@ -588,9 +594,14 @@ function MailMultiViewContent() {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        router.push(`/mail/compose?mode=replyAll&replyId=${mail.id}`)
-                      }
+                      onClick={(e) => {
+                        if (e.shiftKey) {
+                          openComposeWindow({ mode: 'replyAll', replyId: mail.id });
+                        } else {
+                          router.push(`/mail/compose?mode=replyAll&replyId=${mail.id}`);
+                        }
+                      }}
+                      title="전체답장 (Shift+클릭 시 새창)"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1 text-xs font-semibold text-[#1d1d1f] shadow-xs hover:bg-black/[0.03] transition"
                     >
                       <ReplyAll className="h-3.5 w-3.5 text-[#6e6e73]" />
@@ -599,13 +610,28 @@ function MailMultiViewContent() {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        router.push(`/mail/compose?mode=forward&replyId=${mail.id}`)
-                      }
+                      onClick={(e) => {
+                        if (e.shiftKey) {
+                          openComposeWindow({ mode: 'forward', replyId: mail.id });
+                        } else {
+                          router.push(`/mail/compose?mode=forward&replyId=${mail.id}`);
+                        }
+                      }}
+                      title="전달 (Shift+클릭 시 새창)"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1 text-xs font-semibold text-[#1d1d1f] shadow-xs hover:bg-black/[0.03] transition"
                     >
                       <Forward className="h-3.5 w-3.5 text-[#6e6e73]" />
                       <span>전달</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openComposeWindow({ mode: 'reply', replyId: mail.id })}
+                      title="새창으로 답장"
+                      aria-label="새창으로 답장"
+                      className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2 py-1 text-xs font-semibold text-[#6e6e73] shadow-xs hover:bg-black/[0.03] hover:text-[#0071e3] transition"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </button>
 
                     <button

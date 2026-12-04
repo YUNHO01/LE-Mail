@@ -25,6 +25,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { contactsApi, calendarApi } from '../../lib/api';
+import { openComposeWindow } from '../../lib/composeWindow';
 import { ContactGroupDto, CalendarDto, formatBrandName } from '@lemail/shared-types';
 
 interface UserSidebarProps {
@@ -195,7 +196,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
       <div className="flex flex-col flex-1 min-h-0 px-3 py-3">
         <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5">
           {/* Compose Mail Button */}
-          <div>
+          <div className="flex items-center gap-1.5">
             <Link
               href="/mail/compose"
               data-testid="sidebar-compose-link"
@@ -204,7 +205,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
                 startNavigation('/mail/compose');
               }}
               onMouseDown={() => startNavigation('/mail/compose')}
-              className={`flex items-center justify-center gap-2 w-full py-2 px-3.5 rounded-xl font-medium text-[13px] shadow-xs transition-all duration-150 ${
+              className={`flex items-center justify-center gap-2 flex-1 py-2 px-3.5 rounded-xl font-medium text-[13px] shadow-xs transition-all duration-150 ${
                 isCompose
                   ? 'bg-[#0071e3] text-white ring-2 ring-[#0071e3]/30'
                   : 'bg-[#0071e3] text-white hover:bg-[#0077ed] active:scale-[0.98]'
@@ -213,6 +214,19 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
               <PenSquare className="h-4 w-4" />
               <span>메일 쓰기</span>
             </Link>
+            <button
+              type="button"
+              data-testid="sidebar-compose-new-window"
+              onClick={() => {
+                setSidebarOpen(false);
+                openComposeWindow();
+              }}
+              title="새창으로 메일 쓰기"
+              aria-label="새창으로 메일 쓰기"
+              className="shrink-0 p-2 rounded-xl bg-white border border-black/[0.08] text-[#1d1d1f] hover:bg-black/[0.04] hover:text-[#0071e3] shadow-xs transition-all duration-150 active:scale-[0.98]"
+            >
+              <ExternalLink className="h-4 w-4" />
+            </button>
           </div>
 
           {/* Admin Switcher (NEXT_PUBLIC_CONSOLE_URL 설정 + 관리자일 때만 외부 링크 노출) */}

@@ -10,6 +10,7 @@ import { SearchInput, TableUtilityButtons, SelectDropdown } from '@/components/c
 import { MailReadingPane } from '@/components/mail/MailReadingPane';
 import { exportTableToExcel } from '@/lib/excel';
 import { groupMailsByDate } from '@/lib/mail-date-groups';
+import { openComposeWindow, subscribeComposeEvents } from '@/lib/composeWindow';
 import {
   Search,
   Copy,
@@ -39,6 +40,7 @@ import {
   Lock,
   Reply,
   Forward,
+  ExternalLink,
 } from 'lucide-react';
 
 export interface MailDataTableProps {
@@ -494,6 +496,18 @@ export const MailDataTable: React.FC<MailDataTableProps> = ({
   const isSpam = type === 'spam';
   const isTrash = type === 'trash';
   const isDraft = type === 'drafts';
+
+  useEffect(() => {
+    return subscribeComposeEvents((event) => {
+      if (
+        (event.type === 'MAIL_SENT' && (isSent || isDraft)) ||
+        (event.type === 'DRAFT_SAVED' && isDraft)
+      ) {
+        onRefresh?.();
+        window.dispatchEvent(new CustomEvent('mail:refresh-folders'));
+      }
+    });
+  }, [isSent, isDraft, onRefresh]);
 
   // 메일 상태 판별 헬퍼 (신규, 안읽음, 읽음, 보안, 중요, 답장, 전달)
   const getMailStatusFlags = (mail: MailMessageDto) => {
@@ -1315,6 +1329,20 @@ export const MailDataTable: React.FC<MailDataTableProps> = ({
                           )}
                           {mail.attachments && mail.attachments.length > 0 && (
                             <Paperclip className="w-3 h-3 text-[#86868b]" aria-label="첨부파일" />
+                          )}
+                          {isDraft && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openComposeWindow({ draftId: mail.id });
+                              }}
+                              className="p-0.5 rounded text-[#86868b] opacity-0 group-hover:opacity-100 hover:text-[#0071e3] transition"
+                              title="새창으로 이어쓰기"
+                              aria-label="새창으로 이어쓰기"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </button>
                           )}
                           <button
                             type="button"

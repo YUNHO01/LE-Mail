@@ -6,6 +6,12 @@ import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNavigation } from '@/contexts/NavigationContext';
 import { fetchApi } from '@/lib/api';
+import {
+    openComposeWindow,
+    broadcastComposeEvent,
+    saveComposeHandoff,
+    consumeComposeHandoff,
+} from '@/lib/composeWindow';
 import { ensureMailTableBorders } from '@/lib/sanitize';
 import {
     RecipientInput,
@@ -44,6 +50,7 @@ import {
     Star,
     Upload,
     BookUser,
+    ExternalLink,
 } from 'lucide-react';
 
 function ComposeMailContent() {
@@ -67,6 +74,7 @@ function ComposeMailContent() {
     const [aiGenerating, setAiGenerating] = useState(false);
 
     const rawMode = searchParams.get('mode');
+    const isPopupMode = searchParams.get('popup') === '1';
     const composeMode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft' =
         rawMode === 'reply' || rawMode === 'replyAll' || rawMode === 'forward'
             ? rawMode
@@ -357,8 +365,31 @@ function ComposeMailContent() {
         text: string;
     } | null>(null);
 
-    // URL 쿼리 파라미터 처리 (답장, 전달, 임시저장 복원)
+    // URL 쿼리 파라미터 처리 (핸드오프 복원, 답장, 전달, 임시저장 복원)
     useEffect(() => {
+        const handoffToken = searchParams.get('handoff');
+        if (handoffToken) {
+            const restored = consumeComposeHandoff(handoffToken);
+            if (restored) {
+                setTo(restored.to);
+                setCc(restored.cc);
+                setBcc(restored.bcc);
+                setShowCc(restored.showCc);
+                setShowBcc(restored.showBcc);
+                setSubject(restored.subject);
+                setBodyHtml(restored.bodyHtml);
+                setBodyText(restored.bodyText);
+                setAttachments(restored.attachments);
+                setDraftId(restored.draftId);
+                setIsImportant(restored.isImportant);
+                setIsSecure(restored.isSecure);
+                setSecurityPassword(restored.securityPassword);
+                setSecurityPasswordConfirm(restored.securityPasswordConfirm);
+                setHasUserEdited(true);
+                return;
+            }
+        }
+
         const mode = searchParams.get('mode');
         const replyId = searchParams.get('replyId');
         const existingDraftId = searchParams.get('draftId');
@@ -607,25 +638,42 @@ function ComposeMailContent() {
             });
 
             refreshStorageUsage?.();
+            broadcastComposeEvent({ type: 'MAIL_SENT', draftId: draftId || undefined });
 
             // 근태관리(ams) 결재 신청 로직과 동일하게 성공 시에는 setSending(false)를 호출하지 않고
             // 화면 전환이 완료되어 컴포넌트가 unmount될 때까지 로딩 상태를 유지합니다.
             setSendingStep('success');
             setSendingStatusMessage('메일 발송이 완료되었습니다!');
-            setSendingDetailMessage('보낸편지함으로 이동하고 있습니다. 잠시만 기다려 주세요...');
+            setSendingDetailMessage(
+                isPopupMode
+                    ? '새창을 닫고 있습니다. 잠시만 기다려 주세요...'
+                    : '보낸편지함으로 이동하고 있습니다. 잠시만 기다려 주세요...'
+            );
 
             setHasUserEdited(false);
             registerUnsavedGuard(false);
 
             setStatusMessage({
                 type: 'success',
-                text: '메일이 성공적으로 발송되었습니다. 보낸편지함으로 이동합니다...',
+                text: isPopupMode
+                    ? '메일이 성공적으로 발송되었습니다.'
+                    : '메일이 성공적으로 발송되었습니다. 보낸편지함으로 이동합니다...',
             });
 
-            setTimeout(() => {
-                startNavigation('/mail/sent');
-                router.push('/mail/sent');
-            }, 800);
+            if (isPopupMode) {
+                setTimeout(() => {
+                    window.close();
+                }, 800);
+                // 브라우저 정책상 window.close()가 차단된 경우 사용자가 닫을 수 있도록 오버레이 해제
+                setTimeout(() => {
+                    setSending(false);
+                }, 1500);
+            } else {
+                setTimeout(() => {
+                    startNavigation('/mail/sent');
+                    router.push('/mail/sent');
+                }, 800);
+            }
         } catch (err: any) {
             console.error('메일 발송 오류:', err);
             // 실패했을 때만 로딩 상태를 해제하여 사용자가 내용 수정 및 재시도할 수 있도록 합니다.
@@ -662,6 +710,11 @@ function ComposeMailContent() {
                 setDraftId(res.draftId);
             }
 
+            broadcastComposeEvent({
+                type: 'DRAFT_SAVED',
+                draftId: res.draftId || draftId || undefined,
+            });
+
             setHasUserEdited(false);
             setStatusMessage({
                 type: 'success',
@@ -679,6 +732,80 @@ function ComposeMailContent() {
             });
         } finally {
             setSavingDraft(false);
+        }
+    };
+
+    const handleClosePopup = () => {
+        if (hasUserEdited && !sending) {
+            const confirmed = window.confirm(
+                '작성 중인 내용이 저장되지 않았습니다. 창을 닫으시겠습니까?'
+            );
+            if (!confirmed) return;
+        }
+        setHasUserEdited(false);
+        registerUnsavedGuard(false);
+        window.close();
+    };
+
+    const handlePopoutToNewWindow = () => {
+        const handoffResult = saveComposeHandoff({
+            to,
+            cc,
+            bcc,
+            showCc,
+            showBcc,
+            subject,
+            bodyHtml,
+            bodyText,
+            attachments,
+            draftId,
+            mode: searchParams.get('mode'),
+            replyId: searchParams.get('replyId'),
+            isImportant,
+            isSecure,
+            securityPassword,
+            securityPasswordConfirm,
+        });
+
+        if (!handoffResult.ok || !handoffResult.token) {
+            setStatusMessage({
+                type: 'error',
+                text:
+                    handoffResult.error ||
+                    '작성 중인 내용을 새창으로 이관할 수 없습니다. 임시저장 후 새창에서 열어주세요.',
+            });
+            return;
+        }
+
+        const modeParam = searchParams.get('mode');
+        const validMode =
+            modeParam === 'reply' || modeParam === 'replyAll' || modeParam === 'forward'
+                ? modeParam
+                : undefined;
+
+        const opened = openComposeWindow({
+            handoffToken: handoffResult.token,
+            mode: validMode,
+            replyId: searchParams.get('replyId') || undefined,
+            draftId: draftId || undefined,
+        });
+
+        if (!opened) {
+            // 팝업 차단 시 핸드오프 키 정리
+            consumeComposeHandoff(handoffResult.token);
+            setStatusMessage({
+                type: 'error',
+                text: '브라우저에서 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해 주세요.',
+            });
+            return;
+        }
+
+        setHasUserEdited(false);
+        registerUnsavedGuard(false);
+        if (window.history.length > 1) {
+            router.back();
+        } else {
+            router.push('/mail/inbox');
         }
     };
 
@@ -814,14 +941,26 @@ function ComposeMailContent() {
             {/* iCloud Style Slim Header Toolbar */}
             <div className="h-12 shrink-0 px-4 sm:px-6 border-b border-black/[0.06] flex items-center justify-between gap-2 bg-white/95 backdrop-blur-md">
                 <div className="flex items-center gap-2.5 min-w-0">
-                    <button
-                        type="button"
-                        onClick={() => router.back()}
-                        className="rounded-lg p-1.5 text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
-                        title="뒤로 가기"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                    </button>
+                    {isPopupMode ? (
+                        <button
+                            type="button"
+                            onClick={handleClosePopup}
+                            className="rounded-lg p-1.5 text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+                            title="창 닫기"
+                            aria-label="창 닫기"
+                        >
+                            <X className="h-4 w-4" />
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => router.back()}
+                            className="rounded-lg p-1.5 text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+                            title="뒤로 가기"
+                        >
+                            <ArrowLeft className="h-4 w-4" />
+                        </button>
+                    )}
                     <div className="flex items-baseline gap-2.5 min-w-0">
                         <h1 className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] shrink-0">
                             새 메일
@@ -833,6 +972,18 @@ function ComposeMailContent() {
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                    {!isPopupMode && (
+                        <button
+                            type="button"
+                            onClick={handlePopoutToNewWindow}
+                            disabled={sending || savingDraft}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+                            title="새창으로 전환"
+                        >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">새창</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => setDesktopAddressBookOpen((prev) => !prev)}

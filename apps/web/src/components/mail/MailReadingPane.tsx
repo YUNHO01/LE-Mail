@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fetchApi, calendarApi, contactsApi } from '@/lib/api';
+import { openComposeWindow } from '@/lib/composeWindow';
 import { fetchMailFoldersCached } from '@/lib/mail-folders-cache';
 import { SandboxedMailBody } from '@/components/mail/SandboxedMailBody';
 import {
@@ -476,30 +477,58 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
           )}
 
           <button
-            onClick={() => router.push(`/mail/compose?mode=reply&replyId=${mail.id}`)}
+            onClick={(e) => {
+              if (e.shiftKey) {
+                openComposeWindow({ mode: 'reply', replyId: mail.id });
+              } else {
+                router.push(`/mail/compose?mode=reply&replyId=${mail.id}`);
+              }
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition"
-            title="답장"
+            title="답장 (Shift+클릭 시 새창)"
           >
             <Reply className="h-3.5 w-3.5 text-[#0071e3]" />
             <span>답장</span>
           </button>
 
           <button
-            onClick={() => router.push(`/mail/compose?mode=replyAll&replyId=${mail.id}`)}
+            onClick={(e) => {
+              if (e.shiftKey) {
+                openComposeWindow({ mode: 'replyAll', replyId: mail.id });
+              } else {
+                router.push(`/mail/compose?mode=replyAll&replyId=${mail.id}`);
+              }
+            }}
             className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
-            title="전체 답장"
+            title="전체 답장 (Shift+클릭 시 새창)"
             aria-label="전체 답장"
           >
             <ReplyAll className="h-4 w-4" />
           </button>
 
           <button
-            onClick={() => router.push(`/mail/compose?mode=forward&replyId=${mail.id}`)}
+            onClick={(e) => {
+              if (e.shiftKey) {
+                openComposeWindow({ mode: 'forward', replyId: mail.id });
+              } else {
+                router.push(`/mail/compose?mode=forward&replyId=${mail.id}`);
+              }
+            }}
             className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
-            title="전달"
+            title="전달 (Shift+클릭 시 새창)"
             aria-label="전달"
           >
             <Forward className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openComposeWindow({ mode: 'reply', replyId: mail.id })}
+            className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#0071e3] transition"
+            title="새창으로 답장"
+            aria-label="새창으로 답장"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
           </button>
 
           <div className="h-4 w-px bg-black/[0.08] mx-1" />
