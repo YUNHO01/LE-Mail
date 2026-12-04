@@ -74,7 +74,10 @@ function ComposeMailContent() {
     const [aiGenerating, setAiGenerating] = useState(false);
 
     const rawMode = searchParams.get('mode');
-    const isPopupMode = searchParams.get('popup') === '1';
+    const isPopupMode =
+        searchParams.get('popup') === '1' ||
+        (typeof window !== 'undefined' && window.name.startsWith('lemail_compose_'));
+    const [popupCloseBlocked, setPopupCloseBlocked] = useState(false);
     const composeMode: 'new' | 'reply' | 'replyAll' | 'forward' | 'draft' =
         rawMode === 'reply' || rawMode === 'replyAll' || rawMode === 'forward'
             ? rawMode
@@ -640,12 +643,18 @@ function ComposeMailContent() {
             refreshStorageUsage?.();
             broadcastComposeEvent({ type: 'MAIL_SENT', draftId: draftId || undefined });
 
+            const popupActive =
+                isPopupMode ||
+                (typeof window !== 'undefined' &&
+                    (new URLSearchParams(window.location.search).get('popup') === '1' ||
+                        window.name.startsWith('lemail_compose_')));
+
             // 근태관리(ams) 결재 신청 로직과 동일하게 성공 시에는 setSending(false)를 호출하지 않고
             // 화면 전환이 완료되어 컴포넌트가 unmount될 때까지 로딩 상태를 유지합니다.
             setSendingStep('success');
             setSendingStatusMessage('메일 발송이 완료되었습니다!');
             setSendingDetailMessage(
-                isPopupMode
+                popupActive
                     ? '새창을 닫고 있습니다. 잠시만 기다려 주세요...'
                     : '보낸편지함으로 이동하고 있습니다. 잠시만 기다려 주세요...'
             );
@@ -655,19 +664,22 @@ function ComposeMailContent() {
 
             setStatusMessage({
                 type: 'success',
-                text: isPopupMode
+                text: popupActive
                     ? '메일이 성공적으로 발송되었습니다.'
                     : '메일이 성공적으로 발송되었습니다. 보낸편지함으로 이동합니다...',
             });
 
-            if (isPopupMode) {
+            if (popupActive) {
+                setPopupCloseBlocked(false);
                 setTimeout(() => {
                     window.close();
-                }, 800);
-                // 브라우저 정책상 window.close()가 차단된 경우 사용자가 닫을 수 있도록 오버레이 해제
+                }, 600);
+                // 브라우저 정책상 window.close()가 차단된 경우 수동 닫기 버튼 폴백 UI 노출
                 setTimeout(() => {
-                    setSending(false);
-                }, 1500);
+                    if (!window.closed) {
+                        setPopupCloseBlocked(true);
+                    }
+                }, 1300);
             } else {
                 setTimeout(() => {
                     startNavigation('/mail/sent');
@@ -930,9 +942,22 @@ function ComposeMailContent() {
                                 }`}
                             >
                                 {sendingStep === 'success'
-                                    ? '화면을 안전하게 이동하고 있습니다. 잠시만 기다려 주세요.'
+                                    ? isPopupMode
+                                        ? popupCloseBlocked
+                                            ? '브라우저 정책으로 창이 자동으로 닫히지 않았습니다. 아래 버튼을 눌러 창을 닫아 주세요.'
+                                            : '새창을 안전하게 닫고 있습니다. 잠시만 기다려 주세요.'
+                                        : '화면을 안전하게 이동하고 있습니다. 잠시만 기다려 주세요.'
                                     : '메일 전송이 완료될 때까지 브라우저 창을 닫거나 새로고침하지 마세요.'}
                             </p>
+                            {sendingStep === 'success' && isPopupMode && popupCloseBlocked && (
+                                <button
+                                    type="button"
+                                    onClick={() => window.close()}
+                                    className="w-full rounded-xl bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#0077ed] transition"
+                                >
+                                    창 닫기
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -1310,6 +1335,10 @@ function ComposeMailContent() {
                     <button
                         type="button"
                         onClick={() => {
+                            if (isPopupMode) {
+                                handleClosePopup();
+                                return;
+                            }
                             if (!hasUserEdited || confirm('작성 중인 내용이 저장되지 않을 수 있습니다. 취소하시겠습니까?')) {
                                 registerUnsavedGuard(false);
                                 router.back();
@@ -1317,7 +1346,7 @@ function ComposeMailContent() {
                         }}
                         className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
                     >
-                        작성 취소
+                        {isPopupMode ? '창 닫기' : '작성 취소'}
                     </button>
 
                     <div className="flex items-center gap-2">

@@ -14,7 +14,10 @@ const DashboardLayoutInner: React.FC<{ children: React.ReactNode }> = ({ childre
     const router = useRouter();
     const { isNavigating } = useNavigation();
     const { isAuthenticated, isLoading } = useAuth();
-    const isComposePopup = pathname === '/mail/compose' && searchParams.get('popup') === '1';
+    const isComposePopup =
+        pathname === '/mail/compose' &&
+        (searchParams.get('popup') === '1' ||
+            (typeof window !== 'undefined' && window.name.startsWith('lemail_compose_')));
 
     // /login, /offline 경로가 아닐 때 세션 또는 미인증 상태 감지 시 로그인 페이지로 즉시 이동
     useEffect(() => {
