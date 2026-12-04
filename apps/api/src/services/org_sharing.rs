@@ -19,27 +19,16 @@ pub async fn get_global_share_org_info(db: &MySqlPool) -> bool {
     matches!(raw.as_deref(), Some("true") | Some("1"))
 }
 
-/// 현재 테넌트가 조회/노출할 수 있는 테넌트 ID 목록을 반환합니다.
+/// 현재 테넌트가 조회할 수 있는 테넌트 ID 목록을 반환합니다.
 ///
-/// - 현재 테넌트의 실효 공유 여부(`COALESCE(share_org_info, global_default)`)가 false이면 자사 테넌트 ID만 반환합니다.
-/// - true이면 자사 테넌트와 더불어 실효 공유 여부가 true인 ACTIVE 테넌트들을 상호 공유 대상으로 반환합니다.
+/// - 자사 테넌트(`current_tenant_id`)는 항상 포함됩니다.
+/// - 실효 공유 여부(`COALESCE(share_org_info, global_default)`)가 true인 ACTIVE 테넌트의 조직정보가
+///   모든 테넌트에 노출됩니다.
 pub async fn get_visible_tenant_ids(
     db: &MySqlPool,
     current_tenant_id: &str,
 ) -> Result<Vec<String>, AppError> {
     let global_default = get_global_share_org_info(db).await;
-
-    let current_override: Option<bool> = sqlx::query_scalar(
-        "SELECT `share_org_info` FROM `tenants` WHERE `id` = ? LIMIT 1",
-    )
-    .bind(current_tenant_id)
-    .fetch_optional(db)
-    .await?
-    .flatten();
-
-    if !current_override.unwrap_or(global_default) {
-        return Ok(vec![current_tenant_id.to_string()]);
-    }
 
     let mut ids: Vec<String> = sqlx::query_scalar(
         "SELECT `id` FROM `tenants` WHERE `id` = ? OR (`status` = 'ACTIVE' AND COALESCE(`share_org_info`, ?) = TRUE)",

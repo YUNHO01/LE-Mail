@@ -59,8 +59,8 @@ const STORAGE_OVERRIDE_OPTIONS: SelectDropdownOption<StorageOverrideMode>[] = [
 
 const SHARE_ORG_INFO_OPTIONS: SelectDropdownOption<ShareOrgInfoMode>[] = [
   { value: 'INHERIT', label: '플랫폼 기본값 따름' },
-  { value: 'SHARE', label: '공유 허용 (상호 노출)' },
-  { value: 'ISOLATE', label: '비공유 (테넌트 격리)' },
+  { value: 'SHARE', label: '공유 허용 (타 테넌트에 노출)' },
+  { value: 'ISOLATE', label: '비공유 (타 테넌트에 미노출)' },
 ];
 
 const GB_BYTES = 1024 ** 3;
