@@ -275,18 +275,33 @@ async fn execute_mcp_tool(
         "search_contacts" | "list_company_users" => {
             let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("").trim();
             let pat = format!("%{q}%");
-            let rows = sqlx::query(
-                "SELECT `name`, `email` FROM `user` WHERE `is_active` = TRUE AND (`name` LIKE ? OR `email` LIKE ?) LIMIT 20",
-            )
-            .bind(&pat)
-            .bind(&pat)
-            .fetch_all(&state.db)
-            .await?;
+            let visible_tenants =
+                crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id)
+                    .await?;
+            let placeholders =
+                crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
+            let sql = format!(
+                "SELECT u.`name`, u.`email`, t.`name` AS tenant_name
+                 FROM `user` u
+                 LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
+                 WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND (u.`name` LIKE ? OR u.`email` LIKE ?)
+                 LIMIT 20"
+            );
+            let mut query = sqlx::query(&sql);
+            for tid in &visible_tenants {
+                query = query.bind(tid);
+            }
+            let rows = query
+                .bind(&pat)
+                .bind(&pat)
+                .fetch_all(&state.db)
+                .await?;
             let items: Vec<_> = rows
                 .into_iter()
                 .map(|r| serde_json::json!({
                     "name": r.try_get::<String, _>("name").unwrap_or_default(),
                     "email": r.try_get::<String, _>("email").unwrap_or_default(),
+                    "tenantName": r.try_get::<Option<String>, _>("tenant_name").ok().flatten(),
                 }))
                 .collect();
             Ok(serde_json::json!({ "items": items }))

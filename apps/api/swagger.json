@@ -5804,6 +5804,12 @@
             ],
             "format": "int32"
           },
+          "shareOrgInfoMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "slug": {
             "type": "string"
           },
@@ -5995,6 +6001,18 @@
           "sortOrder": {
             "type": "integer",
             "format": "int32"
+          },
+          "tenantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantName": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "userCount": {
             "type": "integer",
@@ -6515,6 +6533,7 @@
           "effectiveAllocatedBytes",
           "isOverAllocated",
           "storageOverrideMode",
+          "effectiveShareOrgInfo",
           "mcpCallCount",
           "createdAt"
         ],
@@ -6532,6 +6551,9 @@
           "effectiveAllocatedBytes": {
             "type": "integer",
             "format": "int64"
+          },
+          "effectiveShareOrgInfo": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -6574,6 +6596,12 @@
           "seatCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "shareOrgInfo": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "slug": {
             "type": "string"
@@ -7624,6 +7652,12 @@
               "null"
             ],
             "format": "int32"
+          },
+          "shareOrgInfoMode": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "type": [

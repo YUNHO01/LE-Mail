@@ -127,6 +127,54 @@ const FIELD_HELP: Record<string, { title: string; desc: string; recommended: str
     desc: '메일 파싱 완료 직후 임시 스풀 파일을 즉시 삭제할지 여부입니다.',
     recommended: 'false',
   },
+  HOLIDAY_AUTO_SYNC: {
+    title: '공휴일 자동 동기화 활성화',
+    desc: '한국천문연구원(KASI) 특일 정보 API 또는 보조 ICS 피드에서 공휴일 데이터를 자동으로 동기화할지 여부입니다.',
+    recommended: 'true (활성화)',
+  },
+  HOLIDAY_ICS_URL: {
+    title: '공휴일 보조 ICS 피드 URL',
+    desc: 'KASI API 인증키가 없거나 호출에 실패할 때 대체로 사용하는 표준 iCalendar(.ics) 공개 피드 주소입니다.',
+    recommended: '비워둠 (KASI API 우선 사용 시) 또는 공개 .ics URL',
+  },
+  HOLIDAY_KASI_API_KEY: {
+    title: '공공데이터포털(KASI) 특일 정보 API 인증키',
+    desc: '한국천문연구원 특일 정보 OpenAPI 호출에 사용되는 공공데이터포털 ServiceKey입니다. (1순위 동기화 소스)',
+    recommended: '공공데이터포털 발급 ServiceKey',
+    tip: '관리자 콘솔의 공휴일 관리 화면에서도 설정 및 즉시 동기화를 실행할 수 있습니다.',
+  },
+  HOLIDAY_LAST_SYNCED_AT: {
+    title: '공휴일 마지막 동기화 일시',
+    desc: '공휴일 데이터 동기화가 가장 최근에 실행된 시각(ISO 8601 UTC)입니다. 시스템에 의해 자동 갱신됩니다.',
+    recommended: '시스템 자동 기록 (수동 수정 불필요)',
+  },
+  'org.shareAcrossTenants': {
+    title: '테넌트 간 조직정보 공유 여부 (전역 기본값)',
+    desc: '메일 쓰기 수신자 자동완성, 캘린더 일정 참석자 자동완성, 주소록 사내 임직원 정보 조회 시 테넌트 구별 없이 조직정보를 상호 공유할지 기본값을 설정합니다.',
+    recommended: 'false (테넌트별 격리)',
+    tip: '테넌트 관리 화면에서 개별 테넌트마다 플랫폼 기본값 따름 / 공유 허용 / 비공유(격리)로 예외 설정할 수 있습니다.',
+  },
+  HOLIDAY_LAST_SYNC_STATUS: {
+    title: '공휴일 마지막 동기화 결과',
+    desc: '가장 최근 실행된 공휴일 동기화 작업의 성공 여부 및 반영 건수 요약입니다. 시스템에 의해 자동 갱신됩니다.',
+    recommended: '시스템 자동 기록 (수동 수정 불필요)',
+  },
+  VAPID_PUBLIC_KEY: {
+    title: 'Web Push VAPID 공개 키',
+    desc: '브라우저 웹 푸시 알림 구독 시 클라이언트에 전달되는 VAPID 공개 키(Base64 URL-safe)입니다.',
+    recommended: '시스템 자동 생성 값 유지',
+  },
+  VAPID_PRIVATE_KEY: {
+    title: 'Web Push VAPID 개인 키',
+    desc: '웹 푸시 알림 발송 시 JWT 서명에 사용되는 VAPID 개인 키입니다. AES-256-GCM으로 암호화되어 보관됩니다.',
+    recommended: '시스템 자동 생성 값 유지',
+    tip: '변경 시 기존 사용자의 웹 푸시 구독이 만료되어 재구독이 필요합니다.',
+  },
+  VAPID_SUBJECT: {
+    title: 'Web Push VAPID 발신자 식별자 (Subject)',
+    desc: '푸시 서비스 제공자에게 서버 관리자를 식별시키기 위한 mailto: 이메일 또는 https: URL입니다.',
+    recommended: 'mailto:admin@example.com',
+  },
   SMTP_PORT: {
     title: 'ESMTP 수신 리스닝 포트',
     desc: '외부 메일 서버 및 내부 클라이언트로부터 메일을 수신하는 ESMTP 서버 포트입니다.',

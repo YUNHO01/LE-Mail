@@ -942,16 +942,22 @@ async fn upsert_holiday_setting(
     value: &str,
     value_type: &str,
 ) -> Result<(), AppError> {
+    let is_secret = key == HolidaySettingKeys::KASI_API_KEY;
     sqlx::query(
-        "INSERT INTO `system_settings` (`id`, `tenant_id`, `key`, `value`, `category`, `value_type`)
-         VALUES (?, ?, ?, ?, 'SERVER', ?)
-         ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+        "INSERT INTO `system_settings` (`id`, `tenant_id`, `key`, `value`, `category`, `value_type`, `is_encrypted`, `is_secret`)
+         VALUES (?, ?, ?, ?, 'SERVER', ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           `value` = VALUES(`value`),
+           `is_encrypted` = VALUES(`is_encrypted`),
+           `is_secret` = VALUES(`is_secret`)",
     )
     .bind(uuid::Uuid::new_v4().to_string())
     .bind(tenant_id)
     .bind(key)
     .bind(value)
     .bind(value_type)
+    .bind(is_secret)
+    .bind(is_secret)
     .execute(db)
     .await?;
     Ok(())
@@ -1056,13 +1062,13 @@ async fn fetch_kasi_holidays(
         .get(&url)
         .send()
         .await
-        .map_err(|e| format!("천문연 API 호출 실패 ({}년): {}", year, e))?;
+        .map_err(|e| format!("천문연 API 호출 실패 ({}년): {}", year, e.without_url()))?;
 
     let status = resp.status();
     let text = resp
         .text()
         .await
-        .map_err(|e| format!("천문연 API 응답 읽기 실패 ({}년): {}", year, e))?;
+        .map_err(|e| format!("천문연 API 응답 읽기 실패 ({}년): {}", year, e.without_url()))?;
 
     if !status.is_success() {
         return Err(format!("천문연 API HTTP 오류 ({}): {}", status.as_u16(), text));
@@ -1266,11 +1272,15 @@ pub async fn update_holiday_settings(
         .map(str::trim)
         .filter(|s| !s.is_empty() && !s.contains("••••"))
     {
+        let encrypted_key = state
+            .crypto
+            .encrypt(kasi_key)
+            .map_err(AppError::Internal)?;
         upsert_holiday_setting(
             &state.db,
             &admin.tenant_id,
             HolidaySettingKeys::KASI_API_KEY,
-            kasi_key,
+            &encrypted_key,
             "string",
         )
         .await?;
@@ -1359,7 +1369,11 @@ pub async fn sync_holidays(
             continue;
         }
         if k == HolidaySettingKeys::KASI_API_KEY {
-            kasi_key = Some(trimmed);
+            let plain = state.crypto.decrypt(&trimmed).unwrap_or(trimmed);
+            let plain_trimmed = plain.trim().to_string();
+            if !plain_trimmed.is_empty() {
+                kasi_key = Some(plain_trimmed);
+            }
         } else if k == HolidaySettingKeys::ICS_URL {
             ics_url = Some(trimmed);
         }

@@ -212,24 +212,33 @@ pub async fn list_contacts(
     responses((status = 200, description = "사내 임직원 주소록 조회"))
 )]
 pub async fn list_company_users(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<serde_json::Value>>, AppError> {
-    let rows = sqlx::query(
-        "SELECT u.`id`, u.`email`, u.`name`, u.`role`, u.`employee_id`, u.`department_id`, u.`position`, u.`job_title`, u.`phone`, u.`mobile`, d.`name` AS department_name
+    let visible_tenants =
+        crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
+    let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
+    let sql = format!(
+        "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`email`, u.`name`, u.`role`, u.`employee_id`, u.`department_id`, u.`position`, u.`job_title`, u.`phone`, u.`mobile`, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
-         WHERE u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'
-         ORDER BY u.`name` ASC",
-    )
-    .fetch_all(&state.db)
-    .await?;
+         LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
+         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'
+         ORDER BY u.`name` ASC"
+    );
+    let mut q = sqlx::query(&sql);
+    for tid in &visible_tenants {
+        q = q.bind(tid);
+    }
+    let rows = q.fetch_all(&state.db).await?;
 
     let items = rows
         .into_iter()
         .map(|r| {
             serde_json::json!({
                 "id": r.try_get::<String, _>("id").unwrap_or_default(),
+                "tenantId": r.try_get::<String, _>("tenant_id").unwrap_or_default(),
+                "tenantName": r.try_get::<Option<String>, _>("tenant_name").ok().flatten(),
                 "email": r.try_get::<String, _>("email").unwrap_or_default(),
                 "name": r.try_get::<String, _>("name").unwrap_or_default(),
                 "role": r.try_get::<Option<String>, _>("role").ok().flatten(),
@@ -281,17 +290,27 @@ pub async fn search_contacts(
     .fetch_all(&state.db)
     .await?;
 
-    let user_rows = sqlx::query(
-        "SELECT u.`id`, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, d.`name` AS department_name
+    let visible_tenants =
+        crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
+    let is_multi_tenant_shared = visible_tenants.len() > 1;
+    let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
+    let user_sql = format!(
+        "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
-         WHERE u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE' AND (u.`name` LIKE ? OR u.`email` LIKE ?)
-         ORDER BY u.`name` ASC LIMIT 10",
-    )
-    .bind(&pattern)
-    .bind(&pattern)
-    .fetch_all(&state.db)
-    .await?;
+         LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
+         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE' AND (u.`name` LIKE ? OR u.`email` LIKE ?)
+         ORDER BY u.`name` ASC LIMIT 10"
+    );
+    let mut uq = sqlx::query(&user_sql);
+    for tid in &visible_tenants {
+        uq = uq.bind(tid);
+    }
+    let user_rows = uq
+        .bind(&pattern)
+        .bind(&pattern)
+        .fetch_all(&state.db)
+        .await?;
 
     let mut results: Vec<serde_json::Value> = Vec::new();
     let mut seen_emails = std::collections::HashSet::<String>::new();
@@ -306,12 +325,17 @@ pub async fn search_contacts(
             .ok()
             .flatten()
             .or_else(|| r.try_get::<Option<String>, _>("phone").ok().flatten());
+        let company: Option<String> = if is_multi_tenant_shared {
+            r.try_get::<Option<String>, _>("tenant_name").ok().flatten()
+        } else {
+            None
+        };
         results.push(serde_json::json!({
             "id": r.try_get::<String, _>("id").unwrap_or_default(),
             "name": r.try_get::<String, _>("name").unwrap_or_default(),
             "email": email,
             "phone": phone,
-            "company": serde_json::Value::Null,
+            "company": company,
             "department": r.try_get::<Option<String>, _>("department_name").ok().flatten(),
             "position": r.try_get::<Option<String>, _>("position").ok().flatten(),
             "source": "SYSTEM_USER",
@@ -355,6 +379,13 @@ pub async fn check_emails(
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    let visible_tenants =
+        crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
+    let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
+    let company_sql = format!(
+        "SELECT COUNT(*) FROM `user` WHERE `tenant_id` IN ({placeholders}) AND LOWER(`email`) = ? AND `is_active` = TRUE"
+    );
+
     let mut statuses = serde_json::Map::new();
     for e in emails {
         if let Some(addr) = e.as_str() {
@@ -369,13 +400,15 @@ pub async fn check_emails(
             .ok()
             .flatten();
 
-            let is_company: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM `user` WHERE LOWER(`email`) = ? AND `is_active` = TRUE",
-            )
-            .bind(&trimmed)
-            .fetch_one(&state.db)
-            .await
-            .unwrap_or(0);
+            let mut cq = sqlx::query_scalar::<_, i64>(&company_sql);
+            for tid in &visible_tenants {
+                cq = cq.bind(tid);
+            }
+            let is_company: i64 = cq
+                .bind(&trimmed)
+                .fetch_one(&state.db)
+                .await
+                .unwrap_or(0);
 
             statuses.insert(
                 addr.to_string(),

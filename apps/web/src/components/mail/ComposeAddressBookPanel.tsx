@@ -183,7 +183,7 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
       setLoadingCompany(true);
       const [res, treeRes] = await Promise.all([
         contactsApi.getCompanyUsers(),
-        orgApi.getDepartmentTree().catch(() => []),
+        orgApi.getDepartmentTree(false, true).catch(() => []),
       ]);
       const list = Array.isArray(res) ? res : (res as any)?.items || [];
       setCompanyUsers(list);
@@ -218,6 +218,11 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
     }
   };
 
+  const hasMultipleTenants = useMemo(
+    () => new Set(companyUsers.map((u) => u.tenantId).filter(Boolean)).size > 1,
+    [companyUsers],
+  );
+
   // 부서 트리 평탄화 및 하위 부서 ID 맵 생성
   const { departmentFilterOptions, deptDescendantsMap } = useMemo(() => {
     const options: Array<{
@@ -234,6 +239,7 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
       },
     ];
     const descMap = new Map<string, Set<string>>();
+    const multiTenantTree = new Set(departmentTree.map((d) => d.tenantId).filter(Boolean)).size > 1;
 
     const collectDescendants = (node: DepartmentTreeNodeDto): Set<string> => {
       const ids = new Set<string>([node.id]);
@@ -248,9 +254,13 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
     const walk = (nodes: DepartmentTreeNodeDto[], depth = 0) => {
       nodes.forEach((node, idx) => {
         const isLast = idx === nodes.length - 1;
+        const label =
+          depth === 0 && multiTenantTree && node.tenantName
+            ? `[${node.tenantName}] ${node.name}`
+            : node.name;
         options.push({
           value: node.id,
-          label: node.name,
+          label,
           indent: depth > 0 ? depth - 1 : 0,
           treePrefix: depth > 0 ? (isLast ? '└' : '├') : undefined,
         });
@@ -292,6 +302,7 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
         u.name?.toLowerCase().includes(q) ||
         u.email?.toLowerCase().includes(q) ||
         u.employeeId?.toLowerCase().includes(q) ||
+        u.tenantName?.toLowerCase().includes(q) ||
         u.departmentName?.toLowerCase().includes(q) ||
         u.position?.toLowerCase().includes(q) ||
         u.jobTitle?.toLowerCase().includes(q)
@@ -311,22 +322,26 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = R
         isStarred: c.isStarred,
       }));
     }
-    return filteredCompanyUsers.map((u) => ({
-      key: `company:${u.id}`,
-      name: u.name,
-      email: u.email || '',
-      departmentLabel: u.departmentName || '소속 미지정',
-      subText:
-        [
-          u.departmentName || '소속 미지정',
+    return filteredCompanyUsers.map((u) => {
+      const baseDept = u.departmentName || '소속 미지정';
+      const deptLabel =
+        hasMultipleTenants && u.tenantName ? `${u.tenantName} · ${baseDept}` : baseDept;
+      return {
+        key: `company:${u.id}`,
+        name: u.name,
+        email: u.email || '',
+        departmentLabel: deptLabel,
+        subText: [
+          deptLabel,
           [u.position, u.jobTitle].filter(Boolean).join('/'),
           u.employeeId ? `사번 ${u.employeeId}` : null,
         ]
           .filter(Boolean)
           .join(' · '),
-      isStarred: false,
-    }));
-  }, [activeTab, contacts, filteredCompanyUsers]);
+        isStarred: false,
+      };
+    });
+  }, [activeTab, contacts, filteredCompanyUsers, hasMultipleTenants]);
 
   const toggleSelectKey = (key: string) => {
     setSelectedKeys((prev) =>

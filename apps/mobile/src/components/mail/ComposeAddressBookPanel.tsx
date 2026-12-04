@@ -63,7 +63,7 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = (
       const [cRes, uRes, treeRes] = await Promise.all([
         contactsApi.getContacts({ limit: 100 }).catch(() => ({ items: [] })),
         contactsApi.getCompanyUsers().catch(() => []),
-        orgApi.getDepartmentTree().catch(() => []),
+        orgApi.getDepartmentTree(false, true).catch(() => []),
       ]);
       setContacts(cRes?.items || []);
       setCompanyUsers(Array.isArray(uRes) ? uRes : (uRes as any)?.items || []);
@@ -87,9 +87,15 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = (
     return new Set(currentList.map((raw) => extractPureEmail(raw).toLowerCase()));
   }, [currentList]);
 
+  const hasMultipleTenants = useMemo(
+    () => new Set(companyUsers.map((u) => u.tenantId).filter(Boolean)).size > 1,
+    [companyUsers],
+  );
+
   const { departmentFilterOptions, deptDescendantsMap } = useMemo(() => {
     const options: { value: string; label: string }[] = [{ value: 'all', label: '전체 부서' }];
     const descMap = new Map<string, Set<string>>();
+    const multiTenantTree = new Set(departmentTree.map((d) => d.tenantId).filter(Boolean)).size > 1;
 
     const collectDescendants = (node: DepartmentTreeNodeDto): Set<string> => {
       const ids = new Set<string>([node.id]);
@@ -103,9 +109,13 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = (
 
     const walk = (nodes: DepartmentTreeNodeDto[], depth = 0) => {
       for (const node of nodes) {
+        const baseLabel =
+          depth === 0 && multiTenantTree && node.tenantName
+            ? `[${node.tenantName}] ${node.name}`
+            : node.name;
         options.push({
           value: node.id,
-          label: depth > 0 ? `${'·'.repeat(depth)} ${node.name}` : node.name,
+          label: depth > 0 ? `${'·'.repeat(depth)} ${baseLabel}` : baseLabel,
         });
         if (node.children?.length) walk(node.children, depth + 1);
       }
@@ -136,7 +146,9 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = (
         return true;
       })
       .map((u) => {
-        const deptLabel = u.departmentName || '소속 미지정';
+        const baseDept = u.departmentName || '소속 미지정';
+        const deptLabel =
+          hasMultipleTenants && u.tenantName ? `${u.tenantName} · ${baseDept}` : baseDept;
         const posLabel = [u.position, u.jobTitle].filter(Boolean).join(' / ');
         return {
           id: `company-${u.id}`,
@@ -150,6 +162,7 @@ export const ComposeAddressBookPanel: React.FC<ComposeAddressBookPanelProps> = (
           searchText: [
             u.name,
             u.email,
+            u.tenantName,
             u.departmentName,
             u.position,
             u.jobTitle,

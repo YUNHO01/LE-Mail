@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("Connecting to MySQL ({}:{})...", cfg.database.host, cfg.database.port);
     let db_pool = db::create_pool(&cfg.database.connection_url(), cfg.database.pool_size).await?;
     db::sync_schema(&db_pool).await?;
+    db::migrate_holiday_api_key_secret(&db_pool, &crypto).await;
     services::seed::run_startup_seed(&db_pool, &cfg).await;
 
     let redis_conn = match redis::Client::open(cfg.redis.connection_url()) {

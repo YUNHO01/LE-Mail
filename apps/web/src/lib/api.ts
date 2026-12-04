@@ -230,6 +230,8 @@ export const calendarApi = {
 };
 
 export interface DepartmentTreeNodeDto extends DepartmentDto {
+  tenantId?: string | null;
+  tenantName?: string | null;
   userCount: number;
   children: DepartmentTreeNodeDto[];
 }
@@ -240,10 +242,13 @@ export const orgApi = {
       `/org/departments${includeInactive ? '?includeInactive=true' : ''}`,
     ),
 
-  getDepartmentTree: (includeInactive = false) =>
-    fetchApi<DepartmentTreeNodeDto[]>(
-      `/org/departments/tree${includeInactive ? '?includeInactive=true' : ''}`,
-    ),
+  getDepartmentTree: (includeInactive = false, includeShared = false) => {
+    const params = new URLSearchParams();
+    if (includeInactive) params.set('includeInactive', 'true');
+    if (includeShared) params.set('includeShared', 'true');
+    const qs = params.toString();
+    return fetchApi<DepartmentTreeNodeDto[]>(`/org/departments/tree${qs ? `?${qs}` : ''}`);
+  },
 };
 
 export const pushApi = {

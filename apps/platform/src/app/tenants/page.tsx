@@ -41,17 +41,26 @@ interface TenantItem {
   storageLimitBytes: number | null;
   storageOverrideMode: 'INHERIT' | 'TOTAL' | 'PER_USER' | 'UNLIMITED';
   storageOverrideBytes: number | null;
+  shareOrgInfo?: boolean | null;
+  effectiveShareOrgInfo?: boolean;
   mcpCallCount: number;
   createdAt: string;
 }
 
 type StorageOverrideMode = 'INHERIT' | 'TOTAL' | 'PER_USER' | 'UNLIMITED';
+type ShareOrgInfoMode = 'INHERIT' | 'SHARE' | 'ISOLATE';
 
 const STORAGE_OVERRIDE_OPTIONS: SelectDropdownOption<StorageOverrideMode>[] = [
   { value: 'INHERIT', label: '요금제 기본값 사용' },
   { value: 'TOTAL', label: '총 용량 직접 지정 (GB)' },
   { value: 'PER_USER', label: '1인당 용량 직접 지정 (GB)' },
   { value: 'UNLIMITED', label: '무제한' },
+];
+
+const SHARE_ORG_INFO_OPTIONS: SelectDropdownOption<ShareOrgInfoMode>[] = [
+  { value: 'INHERIT', label: '플랫폼 기본값 따름' },
+  { value: 'SHARE', label: '공유 허용 (상호 노출)' },
+  { value: 'ISOLATE', label: '비공유 (테넌트 격리)' },
 ];
 
 const GB_BYTES = 1024 ** 3;
@@ -86,6 +95,7 @@ const STATUS_OPTIONS: SelectDropdownOption[] = [
 export default function PlatformTenantsPage() {
   const router = useRouter();
   const [items, setItems] = useState<TenantItem[]>([]);
+  const [globalShareOrgInfo, setGlobalShareOrgInfo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [totalTenants, setTotalTenants] = useState(0);
   const [totalAllocatedSeats, setTotalAllocatedSeats] = useState(0);
@@ -114,6 +124,7 @@ export default function PlatformTenantsPage() {
     seatCount: '10',
     storageOverrideMode: 'INHERIT' as StorageOverrideMode,
     storageGb: '50',
+    shareOrgInfoMode: 'INHERIT' as ShareOrgInfoMode,
   });
   const [createError, setCreateError] = useState('');
 
@@ -129,6 +140,7 @@ export default function PlatformTenantsPage() {
     adminPassword: '',
     storageOverrideMode: 'INHERIT' as StorageOverrideMode,
     storageGb: '50',
+    shareOrgInfoMode: 'INHERIT' as ShareOrgInfoMode,
   });
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editError, setEditError] = useState('');
@@ -147,6 +159,7 @@ export default function PlatformTenantsPage() {
       const json = await res.json().catch(() => null);
       if (json?.items) {
         setItems(json.items);
+        setGlobalShareOrgInfo(Boolean(json.globalShareOrgInfo));
         setTotalTenants(json.total ?? json.items.length);
         const fallbackSum = (json.items as TenantItem[]).reduce(
           (acc, t) => acc + (t.seatCount || 0),
@@ -208,6 +221,7 @@ export default function PlatformTenantsPage() {
       seatCount: '10',
       storageOverrideMode: 'INHERIT',
       storageGb: '50',
+      shareOrgInfoMode: 'INHERIT',
     });
     setShowCreate(true);
   };
@@ -228,6 +242,8 @@ export default function PlatformTenantsPage() {
       t.storageOverrideBytes && t.storageOverrideBytes > 0
         ? Math.max(1, Math.round(t.storageOverrideBytes / GB_BYTES))
         : 50;
+    const shareMode: ShareOrgInfoMode =
+      t.shareOrgInfo === true ? 'SHARE' : t.shareOrgInfo === false ? 'ISOLATE' : 'INHERIT';
     setEditForm({
       name: t.name,
       status: t.status,
@@ -236,6 +252,7 @@ export default function PlatformTenantsPage() {
       adminPassword: '',
       storageOverrideMode: mode,
       storageGb: String(gb),
+      shareOrgInfoMode: shareMode,
     });
   };
 
@@ -290,6 +307,7 @@ export default function PlatformTenantsPage() {
           seatCount: Math.round(requestedSeats),
           storageOverrideMode: createForm.storageOverrideMode,
           storageOverrideBytes,
+          shareOrgInfoMode: createForm.shareOrgInfoMode,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -426,6 +444,7 @@ export default function PlatformTenantsPage() {
         seatCount: Math.round(requestedSeats),
         storageOverrideMode: editForm.storageOverrideMode,
         storageOverrideBytes,
+        shareOrgInfoMode: editForm.shareOrgInfoMode,
       };
       if (trimmedPw.length > 0) {
         payload.adminPassword = trimmedPw;
@@ -695,6 +714,7 @@ export default function PlatformTenantsPage() {
                   <th className="px-4 py-3">할당 용량</th>
                   <th className="px-4 py-3">남은 용량</th>
                   <th className="px-4 py-3">MCP 호출</th>
+                  <th className="px-4 py-3">조직정보 공유</th>
                   <th className="px-4 py-3">상태</th>
                   <th className="px-4 py-3 text-right">관리</th>
                 </tr>
@@ -702,7 +722,7 @@ export default function PlatformTenantsPage() {
               <tbody className="divide-y divide-black/[0.05]">
                 {loading && items.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-4 py-10 text-center text-xs text-[#86868b]">
+                    <td colSpan={11} className="px-4 py-10 text-center text-xs text-[#86868b]">
                       테넌트 목록을 불러오는 중...
                     </td>
                   </tr>
@@ -758,6 +778,32 @@ export default function PlatformTenantsPage() {
                       </td>
                       <td className="px-4 py-3 text-[#1d1d1f]">{t.mcpCallCount.toLocaleString()}건</td>
                       <td className="px-4 py-3">
+                        {(() => {
+                          const effective =
+                            t.effectiveShareOrgInfo ??
+                            (t.shareOrgInfo !== null && t.shareOrgInfo !== undefined
+                              ? t.shareOrgInfo
+                              : globalShareOrgInfo);
+                          const isInherit = t.shareOrgInfo === null || t.shareOrgInfo === undefined;
+                          const label = isInherit
+                            ? `기본값 (${effective ? '공유' : '비공유'})`
+                            : effective
+                              ? '공유 허용'
+                              : '비공유';
+                          return (
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium border ${
+                                effective
+                                  ? 'bg-sky-50 text-sky-700 border-sky-200/70'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200/70'
+                              }`}
+                            >
+                              {label}
+                            </span>
+                          );
+                        })()}
+                      </td>
+                      <td className="px-4 py-3">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             t.status === 'ACTIVE'
@@ -798,7 +844,7 @@ export default function PlatformTenantsPage() {
                 )}
                 {!loading && filteredItems.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="px-4 py-10 text-center text-xs text-[#86868b]">
+                    <td colSpan={11} className="px-4 py-10 text-center text-xs text-[#86868b]">
                       {items.length === 0
                         ? '등록된 테넌트가 없습니다.'
                         : '검색 조건에 맞는 테넌트가 없습니다.'}
@@ -926,6 +972,21 @@ export default function PlatformTenantsPage() {
                 }
                 onChange={(e) => setCreateForm({ ...createForm, storageGb: e.target.value })}
                 className="form-input w-full disabled:bg-slate-100 disabled:text-slate-400"
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="block text-xs font-semibold text-[#1d1d1f]">
+                조직정보 공유 여부{' '}
+                <span className="font-normal text-[#86868b]">
+                  (현재 플랫폼 기본값: {globalShareOrgInfo ? '공유' : '비공유'})
+                </span>
+              </label>
+              <SelectDropdown
+                options={SHARE_ORG_INFO_OPTIONS}
+                value={createForm.shareOrgInfoMode}
+                onChange={(val) => setCreateForm({ ...createForm, shareOrgInfoMode: val })}
+                size="md"
+                fullWidth
               />
             </div>
           </div>
@@ -1063,12 +1124,27 @@ export default function PlatformTenantsPage() {
                     className="form-input w-full disabled:bg-slate-100 disabled:text-slate-400"
                   />
                 </div>
-                <div className="space-y-1.5 sm:col-span-2">
+                <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-[#1d1d1f]">상태</label>
                   <SelectDropdown
                     options={STATUS_OPTIONS}
                     value={editForm.status}
                     onChange={(val) => setEditForm({ ...editForm, status: val })}
+                    size="md"
+                    fullWidth
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-[#1d1d1f]">
+                    조직정보 공유 여부{' '}
+                    <span className="font-normal text-[#86868b]">
+                      (기본값: {globalShareOrgInfo ? '공유' : '비공유'})
+                    </span>
+                  </label>
+                  <SelectDropdown
+                    options={SHARE_ORG_INFO_OPTIONS}
+                    value={editForm.shareOrgInfoMode}
+                    onChange={(val) => setEditForm({ ...editForm, shareOrgInfoMode: val })}
                     size="md"
                     fullWidth
                   />

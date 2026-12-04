@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Building2,
-  ChevronDown,
   CreditCard,
   KeyRound,
   LayoutDashboard,
@@ -33,9 +32,7 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profile, setProfile] = useState<OperatorProfile | null>(null);
-  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -49,24 +46,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!profileMenuOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
-        setProfileMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setProfileMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [profileMenuOpen]);
 
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
@@ -134,16 +113,6 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </div>
-
-      <div className="p-3 border-t border-black/[0.06]">
-        <button
-          onClick={handleLogout}
-          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-[#6e6e73] hover:bg-black/[0.04] hover:text-[#1d1d1f] transition-colors"
-        >
-          <LogOut className="h-4 w-4 shrink-0" />
-          <span>로그아웃</span>
-        </button>
-      </div>
     </div>
   );
 
@@ -181,56 +150,30 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          <div className="relative flex items-center gap-2.5" ref={profileMenuRef}>
-            <button
-              type="button"
-              onClick={() => setProfileMenuOpen((v) => !v)}
-              className="flex items-center gap-2 rounded-xl p-1 pr-2 hover:bg-black/[0.04] transition-colors"
-              aria-expanded={profileMenuOpen}
-            >
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 p-1">
               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#0071e3] text-[11px] font-bold text-white uppercase shadow-xs">
                 {initials}
               </div>
               <div className="hidden text-left lg:block leading-tight">
                 <div className="text-xs font-semibold text-[#1d1d1f]">{displayName}</div>
                 {profile?.email && (
-                  <div className="text-[10px] text-[#86868b] max-w-[160px] truncate">
+                  <div className="text-[11px] text-[#86868b] max-w-[160px] truncate">
                     {profile.email}
                   </div>
                 )}
               </div>
-              <ChevronDown className="h-3.5 w-3.5 text-[#86868b] hidden lg:block" />
-            </button>
+            </div>
 
-            {profileMenuOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-56 rounded-xl border border-black/[0.08] bg-white py-1.5 shadow-xl z-50">
-                <div className="px-3.5 py-2 border-b border-black/[0.06]">
-                  <div className="text-xs font-semibold text-[#1d1d1f] truncate">{displayName}</div>
-                  {profile?.email && (
-                    <div className="text-[11px] text-[#86868b] truncate">{profile.email}</div>
-                  )}
-                </div>
-                <Link
-                  href="/settings?tab=password"
-                  onClick={() => setProfileMenuOpen(false)}
-                  className="flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04]"
-                >
-                  <KeyRound className="h-3.5 w-3.5 text-[#6e6e73]" />
-                  <span>관리자 암호 변경</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileMenuOpen(false);
-                    handleLogout();
-                  }}
-                  className="flex w-full items-center gap-2 px-3.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50/70"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>로그아웃</span>
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="로그아웃"
+              aria-label="로그아웃"
+              className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </header>
 

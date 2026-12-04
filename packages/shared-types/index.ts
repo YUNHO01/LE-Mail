@@ -226,6 +226,8 @@ export interface BulkDeleteIdsDto {
 
 export interface UserDto {
   id: string;
+  tenantId?: string | null;
+  tenantName?: string | null;
   email: string;
   name: string;
   role: UserRole;

@@ -14,6 +14,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `status` ENUM('ACTIVE', 'SUSPENDED', 'PENDING', 'DELETED') NOT NULL DEFAULT 'ACTIVE',
     `deployment_mode` ENUM('ONPREM', 'SAAS') NOT NULL DEFAULT 'ONPREM',
     `owner_user_id` VARCHAR(36) NULL,
+    `share_org_info` TINYINT(1) NULL DEFAULT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_tenants_status` (`status`)
@@ -625,6 +626,7 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `tenant_subscriptions` ADD COLUMN `storage_override_mode` ENUM('INHERIT', 'TOTAL', 'PER_USER', 'UNLIMITED') NOT NULL DEFAULT 'INHERIT' AFTER `seat_count`;",
     "ALTER TABLE `tenant_subscriptions` ADD COLUMN `storage_override_bytes` BIGINT NULL AFTER `storage_override_mode`;",
     "ALTER TABLE `tenant_usage_counters` ADD COLUMN `last_reconciled_at` DATETIME NULL AFTER `mcp_call_count`;",
+    "ALTER TABLE `tenants` ADD COLUMN `share_org_info` TINYINT(1) NULL DEFAULT NULL AFTER `owner_user_id`;",
 ];
 
 pub async fn create_pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {
@@ -821,6 +823,14 @@ async fn seed_tenant_baseline(pool: &MySqlPool) {
     .bind(DEFAULT_TENANT_ID)
     .execute(pool)
     .await;
+
+    let _ = sqlx::query(
+        "INSERT IGNORE INTO `system_settings` (`id`, `tenant_id`, `category`, `key`, `value`, `value_type`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`)
+         VALUES ('00000000-0000-0000-0000-000000000301', ?, 'SERVER', 'org.shareAcrossTenants', 'false', 'boolean', FALSE, FALSE, 'NONE', 'NONE', '테넌트 간 조직정보 공유 여부 기본값 (false: 테넌트 격리, true: 허용 테넌트 간 공유)')",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .execute(pool)
+    .await;
 }
 
 async fn migrate_tenant_composite_indexes(pool: &MySqlPool) {
@@ -852,6 +862,59 @@ async fn migrate_tenant_composite_indexes(pool: &MySqlPool) {
                     tracing::warn!("Composite index migration note for `{table}.{new_idx}`: {err}");
                 }
             }
+        }
+    }
+}
+
+/// 기존 평문 저장된 HOLIDAY_KASI_API_KEY 설정을 암호화 및 비밀(is_secret) 처리합니다.
+pub async fn migrate_holiday_api_key_secret(
+    pool: &MySqlPool,
+    crypto: &crate::crypto::CryptoService,
+) {
+    let rows = match sqlx::query(
+        "SELECT `id`, `value`, `is_encrypted`, `is_secret`
+         FROM `system_settings`
+         WHERE `key` = 'HOLIDAY_KASI_API_KEY'",
+    )
+    .fetch_all(pool)
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("HOLIDAY_KASI_API_KEY secret migration query failed: {e}");
+            return;
+        }
+    };
+
+    for row in rows {
+        let id: String = row.try_get("id").unwrap_or_default();
+        let val: Option<String> = row.try_get("value").ok().flatten();
+        let is_encrypted: bool = row.try_get("is_encrypted").unwrap_or(false);
+        let is_secret: bool = row.try_get("is_secret").unwrap_or(false);
+
+        let new_val = match &val {
+            Some(v) if !v.trim().is_empty() && !crypto.is_encrypted(v.trim()) => {
+                match crypto.encrypt(v.trim()) {
+                    Ok(enc) => Some(enc),
+                    Err(e) => {
+                        tracing::warn!("HOLIDAY_KASI_API_KEY encrypt migration failed ({id}): {e}");
+                        continue;
+                    }
+                }
+            }
+            other => other.clone(),
+        };
+
+        if !is_encrypted || !is_secret || new_val != val {
+            let _ = sqlx::query(
+                "UPDATE `system_settings`
+                 SET `value` = ?, `is_encrypted` = TRUE, `is_secret` = TRUE
+                 WHERE `id` = ?",
+            )
+            .bind(new_val)
+            .bind(&id)
+            .execute(pool)
+            .await;
         }
     }
 }

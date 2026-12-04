@@ -61,6 +61,22 @@ export function PwaProvider({ children }: { children: React.ReactNode }) {
       window.location.reload();
     };
 
+    if ('serviceWorker' in navigator && !enableSw) {
+      // 개발 모드 등 SW 비활성 환경에서는 기존 등록된 SW 및 정적 캐시를 정리해 구 청크 서빙 방지
+      navigator.serviceWorker.getRegistrations().then((registrations) => {
+        registrations.forEach((reg) => {
+          reg.unregister().catch(() => {});
+        });
+      }).catch(() => {});
+      if ('caches' in window) {
+        caches.keys().then((keys) => {
+          keys
+            .filter((k) => k.startsWith('lemail-web-'))
+            .forEach((k) => caches.delete(k).catch(() => {}));
+        }).catch(() => {});
+      }
+    }
+
     if ('serviceWorker' in navigator && enableSw) {
       navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
 

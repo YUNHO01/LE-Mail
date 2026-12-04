@@ -46,6 +46,8 @@ pub struct PlatformTenantDto {
     pub storage_limit_bytes: Option<i64>,
     pub storage_override_mode: String,
     pub storage_override_bytes: Option<i64>,
+    pub share_org_info: Option<bool>,
+    pub effective_share_org_info: bool,
     pub mcp_call_count: i32,
     pub created_at: String,
 }
@@ -76,6 +78,7 @@ pub struct CreatePlatformTenantDto {
     pub seat_count: Option<i32>,
     pub storage_override_mode: Option<String>,
     pub storage_override_bytes: Option<i64>,
+    pub share_org_info_mode: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -102,6 +105,7 @@ pub struct UpdatePlatformTenantDto {
     pub admin_password: Option<String>,
     pub storage_override_mode: Option<String>,
     pub storage_override_bytes: Option<i64>,
+    pub share_org_info_mode: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -257,7 +261,7 @@ pub async fn list_tenants(
     .await?;
 
     let rows = sqlx::query(
-        "SELECT t.`id`, t.`slug`, t.`name`, t.`status`, t.`deployment_mode`, t.`created_at`,
+        "SELECT t.`id`, t.`slug`, t.`name`, t.`status`, t.`deployment_mode`, t.`share_org_info`, t.`created_at`,
                 COALESCE(p.`code`, 'FREE') AS `plan_code`,
                 COALESCE(p.`name`, 'Free') AS `plan_name`,
                 p.`storage_limit_total_bytes`,
@@ -289,6 +293,8 @@ pub async fn list_tenants(
     .bind(offset)
     .fetch_all(&state.db)
     .await?;
+
+    let global_share_org_info = crate::services::org_sharing::get_global_share_org_info(&state.db).await;
 
     let items: Vec<PlatformTenantDto> = rows
         .into_iter()
@@ -342,6 +348,12 @@ pub async fn list_tenants(
                 storage_limit_bytes,
                 storage_override_mode: override_mode,
                 storage_override_bytes: override_bytes,
+                share_org_info: r.try_get::<Option<bool>, _>("share_org_info").ok().flatten(),
+                effective_share_org_info: r
+                    .try_get::<Option<bool>, _>("share_org_info")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(global_share_org_info),
                 mcp_call_count: r.try_get("mcp_call_count").unwrap_or(0),
                 created_at: dt_to_iso(r.try_get("created_at").ok().flatten()),
             }
@@ -357,7 +369,19 @@ pub async fn list_tenants(
         "limit": limit,
         "totalPages": ((total as f64) / (limit as f64)).ceil().max(1.0) as i64,
         "totalAllocatedSeats": total_allocated_seats,
+        "globalShareOrgInfo": global_share_org_info,
     })))
+}
+
+fn parse_share_org_info_mode(mode: &str) -> Result<Option<bool>, AppError> {
+    match mode.trim().to_uppercase().as_str() {
+        "INHERIT" | "DEFAULT" => Ok(None),
+        "SHARE" | "ALLOW" | "TRUE" => Ok(Some(true)),
+        "ISOLATE" | "DENY" | "FALSE" => Ok(Some(false)),
+        _ => Err(AppError::BadRequest(
+            "유효하지 않은 조직정보 공유 설정입니다. (INHERIT, SHARE, ISOLATE)".to_string(),
+        )),
+    }
 }
 
 #[utoipa::path(
@@ -431,15 +455,21 @@ pub async fn create_tenant(
     let pw_hash = bcrypt::hash(&dto.admin_password, 10)
         .map_err(|e| AppError::Internal(format!("비밀번호 해시 오류: {e}")))?;
 
+    let share_org_info = match dto.share_org_info_mode.as_deref() {
+        Some(mode) => parse_share_org_info_mode(mode)?,
+        None => None,
+    };
+
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO `tenants` (`id`, `slug`, `name`, `status`, `deployment_mode`, `owner_user_id`) VALUES (?, ?, ?, 'ACTIVE', ?, ?)",
+        "INSERT INTO `tenants` (`id`, `slug`, `name`, `status`, `deployment_mode`, `owner_user_id`, `share_org_info`) VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)",
     )
     .bind(&tenant_id)
     .bind(&slug)
     .bind(name)
     .bind(if state.config.deployment_mode == DeploymentMode::Saas { "SAAS" } else { "ONPREM" })
     .bind(&user_id)
+    .bind(share_org_info)
     .execute(&mut *tx)
     .await?;
 
@@ -654,6 +684,15 @@ pub async fn update_tenant(
         }
         sqlx::query("UPDATE `tenants` SET `status` = ? WHERE `id` = ?")
             .bind(&st)
+            .bind(&id)
+            .execute(&state.db)
+            .await?;
+    }
+
+    if let Some(ref raw_mode) = dto.share_org_info_mode {
+        let share_org_info = parse_share_org_info_mode(raw_mode)?;
+        sqlx::query("UPDATE `tenants` SET `share_org_info` = ? WHERE `id` = ?")
+            .bind(share_org_info)
             .bind(&id)
             .execute(&state.db)
             .await?;

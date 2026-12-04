@@ -13,6 +13,8 @@ use utoipa::ToSchema;
 #[serde(rename_all = "camelCase")]
 pub struct DepartmentDto {
     pub id: String,
+    pub tenant_id: Option<String>,
+    pub tenant_name: Option<String>,
     pub code: Option<String>,
     pub parent_id: Option<String>,
     pub name: String,
@@ -30,6 +32,7 @@ pub struct DepartmentDto {
 #[serde(rename_all = "camelCase")]
 pub struct DepartmentTreeQuery {
     pub include_inactive: Option<String>,
+    pub include_shared: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -131,6 +134,8 @@ pub async fn list_departments(
         .into_iter()
         .map(|r| DepartmentDto {
             id: r.try_get("id").unwrap_or_default(),
+            tenant_id: None,
+            tenant_name: None,
             code: r.try_get("code").ok().flatten(),
             parent_id: r.try_get("parent_id").ok().flatten(),
             name: r.try_get("name").unwrap_or_default(),
@@ -160,37 +165,51 @@ pub async fn get_department_tree(
     State(state): State<AppState>,
     Query(q): Query<DepartmentTreeQuery>,
 ) -> Result<Json<Vec<DepartmentDto>>, AppError> {
-    let tenant_id = &user.tenant_id;
     let include_inactive = q
         .include_inactive
         .as_deref()
         .is_some_and(|v| v == "true" || v == "1");
+    let include_shared = q
+        .include_shared
+        .as_deref()
+        .is_some_and(|v| v == "true" || v == "1");
 
-    let rows = if include_inactive {
-        sqlx::query(
-            "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-             FROM `department` WHERE `tenant_id` = ? ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC",
-        )
-        .bind(tenant_id)
-        .fetch_all(&state.db)
-        .await?
+    let target_tenants = if include_shared {
+        crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?
     } else {
-        sqlx::query(
-            "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-             FROM `department` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC",
-        )
-        .bind(tenant_id)
-        .fetch_all(&state.db)
-        .await?
+        vec![user.tenant_id.clone()]
     };
+    let placeholders = crate::services::org_sharing::sql_in_placeholders(target_tenants.len());
 
-    let count_rows = sqlx::query(
-        "SELECT `department_id`, COUNT(*) AS cnt FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `department_id` IS NOT NULL GROUP BY `department_id`",
-    )
-    .bind(tenant_id)
-    .fetch_all(&state.db)
-    .await
-    .unwrap_or_default();
+    let dept_sql = if include_inactive {
+        format!(
+            "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`is_active`, d.`is_root`
+             FROM `department` d
+             LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
+             WHERE d.`tenant_id` IN ({placeholders}) ORDER BY t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
+        )
+    } else {
+        format!(
+            "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`is_active`, d.`is_root`
+             FROM `department` d
+             LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
+             WHERE d.`tenant_id` IN ({placeholders}) AND d.`is_active` = TRUE ORDER BY t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
+        )
+    };
+    let mut dq = sqlx::query(&dept_sql);
+    for tid in &target_tenants {
+        dq = dq.bind(tid);
+    }
+    let rows = dq.fetch_all(&state.db).await?;
+
+    let count_sql = format!(
+        "SELECT `department_id`, COUNT(*) AS cnt FROM `user` WHERE `tenant_id` IN ({placeholders}) AND `is_active` = TRUE AND `department_id` IS NOT NULL GROUP BY `department_id`"
+    );
+    let mut cq = sqlx::query(&count_sql);
+    for tid in &target_tenants {
+        cq = cq.bind(tid);
+    }
+    let count_rows = cq.fetch_all(&state.db).await.unwrap_or_default();
 
     let mut count_map: HashMap<String, i64> = HashMap::new();
     for cr in count_rows {
@@ -207,6 +226,8 @@ pub async fn get_department_tree(
             let user_count = count_map.get(&id).copied().unwrap_or(0);
             DepartmentDto {
                 id,
+                tenant_id: r.try_get("tenant_id").ok(),
+                tenant_name: r.try_get("tenant_name").ok().flatten(),
                 code: r.try_get("code").ok().flatten(),
                 parent_id: r.try_get("parent_id").ok().flatten(),
                 name: r.try_get("name").unwrap_or_default(),
@@ -381,6 +402,8 @@ pub async fn create_department(
         StatusCode::CREATED,
         Json(DepartmentDto {
             id,
+            tenant_id: Some(tenant_id.to_string()),
+            tenant_name: None,
             code: dto.code,
             parent_id: resolved_parent_id,
             name: dto.name,

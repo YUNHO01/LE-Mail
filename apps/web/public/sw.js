@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lemail-web-v3';
+const CACHE_VERSION = 'lemail-web-v4';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = '/offline';
 
@@ -69,6 +69,13 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // 로컬 개발 환경에서는 Next.js 정적 청크 캐시를 건너뛰어 최신 코드 즉시 반영
+  const isLocalhost =
+    url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  if (isLocalhost && url.pathname.startsWith('/_next/static/')) {
+    return;
+  }
 
   // 민감한 API 응답 및 SW/Manifest 자체는 절대 캐시하지 않음
   if (

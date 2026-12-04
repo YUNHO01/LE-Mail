@@ -98,7 +98,7 @@ export default function ContactsPage() {
       if (currentGroupId === 'company') {
         const [res, treeRes] = await Promise.all([
           contactsApi.getCompanyUsers(),
-          orgApi.getDepartmentTree().catch(() => []),
+          orgApi.getDepartmentTree(false, true).catch(() => []),
         ]);
         const usersList = Array.isArray(res) ? res : (res as any)?.items || [];
         setCompanyUsers(usersList);
@@ -148,12 +148,18 @@ export default function ContactsPage() {
     });
   }, [contacts, statusFilter]);
 
+  const hasMultipleTenants = useMemo(() => {
+    const ids = new Set(companyUsers.map((u) => u.tenantId).filter(Boolean));
+    return ids.size > 1;
+  }, [companyUsers]);
+
   // 부서 트리 평탄화 및 하위 부서 ID 맵 생성
   const { departmentFilterOptions, deptDescendantsMap } = useMemo(() => {
     const options: { value: string; label: string; indent?: number; treePrefix?: string }[] = [
       { value: 'all', label: '전체 부서' },
     ];
     const descMap = new Map<string, Set<string>>();
+    const multiTenantTree = new Set(departmentTree.map((d) => d.tenantId).filter(Boolean)).size > 1;
 
     const collectDescendants = (node: DepartmentTreeNodeDto): Set<string> => {
       const ids = new Set<string>([node.id]);
@@ -168,9 +174,13 @@ export default function ContactsPage() {
     const walk = (nodes: DepartmentTreeNodeDto[], depth = 0) => {
       nodes.forEach((node, idx) => {
         const isLast = idx === nodes.length - 1;
+        const label =
+          depth === 0 && multiTenantTree && node.tenantName
+            ? `[${node.tenantName}] ${node.name}`
+            : node.name;
         options.push({
           value: node.id,
-          label: node.name,
+          label,
           indent: depth > 0 ? depth - 1 : 0,
           treePrefix: depth > 0 ? (isLast ? '└' : '├') : undefined,
         });
@@ -212,6 +222,7 @@ export default function ContactsPage() {
         u.name.toLowerCase().includes(s) ||
         u.email.toLowerCase().includes(s) ||
         (u.employeeId && u.employeeId.toLowerCase().includes(s)) ||
+        (u.tenantName && u.tenantName.toLowerCase().includes(s)) ||
         (u.departmentName && u.departmentName.toLowerCase().includes(s)) ||
         (u.position && u.position.toLowerCase().includes(s)) ||
         (u.jobTitle && u.jobTitle.toLowerCase().includes(s)) ||
@@ -692,7 +703,9 @@ export default function ContactsPage() {
               (() => {
                 const deptGroups = new Map<string, UserDto[]>();
                 for (const u of paginatedCompanyUsers) {
-                  const deptLabel = u.departmentName || '소속 미지정';
+                  const baseDept = u.departmentName || '소속 미지정';
+                  const deptLabel =
+                    hasMultipleTenants && u.tenantName ? `${u.tenantName} · ${baseDept}` : baseDept;
                   const list = deptGroups.get(deptLabel) || [];
                   list.push(u);
                   deptGroups.set(deptLabel, list);
@@ -778,7 +791,13 @@ export default function ContactsPage() {
                         </span>
                       </div>
                       <div className="text-[12px] text-[#86868b] truncate mt-0.5">
-                        {[u.departmentName || '소속 미지정', u.email].join(' · ')}
+                        {[
+                          hasMultipleTenants ? u.tenantName : null,
+                          u.departmentName || '소속 미지정',
+                          u.email,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
                     </div>
                   </div>
