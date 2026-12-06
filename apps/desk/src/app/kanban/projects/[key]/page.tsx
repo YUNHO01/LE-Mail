@@ -68,6 +68,7 @@ export default function ProjectSpacePage() {
 
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('board');
   const [selectedTask, setSelectedTask] = useState<DeskTaskDto | null>(null);
+  const [selectedArchivedTask, setSelectedArchivedTask] = useState<DeskTaskDto | null>(null);
   const [addingLaneId, setAddingLaneId] = useState<string | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -194,7 +195,15 @@ export default function ProjectSpacePage() {
 
   useEffect(() => {
     if (activeTab === 'archive' && project) {
-      deskApi.listTasks(project.id, true).then(setArchivedTasks).catch(() => {});
+      deskApi
+        .listTasks(project.id, true)
+        .then((list) => {
+          setArchivedTasks(list);
+          setSelectedArchivedTask((prev) =>
+            prev ? list.find((t) => t.id === prev.id) || null : null,
+          );
+        })
+        .catch(() => {});
     }
   }, [activeTab, project]);
 
@@ -285,6 +294,15 @@ export default function ProjectSpacePage() {
     if (filterLabelId !== 'all' && !t.labelIds.includes(filterLabelId)) return false;
     if (filterModuleId !== 'all' && t.moduleId !== filterModuleId) return false;
     if (filterCycleId !== 'all' && t.cycleId !== filterCycleId) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.title.toLowerCase().includes(q) ||
+      `${project.projectKey}-${t.taskNumber}`.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredArchivedTasks = archivedTasks.filter((t) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -556,7 +574,7 @@ export default function ProjectSpacePage() {
                     onDrop={() => handleDropOnLane(lane.id)}
                     className="flex w-72 shrink-0 flex-col rounded-xl border border-black/[0.08] bg-white/95 p-3 shadow-xs min-h-[360px]"
                   >
-                    <div className="mb-3 flex items-center justify-between">
+                    <div className="mb-3 flex h-6 items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-[#1d1d1f]">{lane.name}</span>
                         <span className="rounded-full bg-[#f5f5f7] px-2 py-0.5 text-[11px] font-medium text-[#86868b]">
@@ -750,7 +768,7 @@ export default function ProjectSpacePage() {
                   {showInlineDetailHere && selectedTask && (
                     <div
                       style={{ width: `${detailWidth}px` }}
-                      className="relative hidden lg:flex min-w-[380px] shrink-0 rounded-xl border border-black/[0.08] bg-white shadow-sm overflow-hidden self-stretch max-h-[calc(100vh-140px)]"
+                      className="relative mt-[49px] hidden lg:flex min-w-[380px] shrink-0 rounded-xl border border-[#0071e3]/25 bg-white shadow-md overflow-hidden self-stretch max-h-[calc(100vh-189px)]"
                     >
                       <div className="flex-1 min-w-0 h-full">
                         <TaskDetailDrawer
@@ -1009,8 +1027,131 @@ export default function ProjectSpacePage() {
         </div>
       )}
 
-      {/* 기타 탭 (개요/모듈/사이클/라벨/보관함/설정) */}
-      {activeTab !== 'board' && activeTab !== 'list' && (
+      {/* 보관함 뷰 (목록 탭과 동일한 2단 분할 · 읽기 전용 상세 보기 + 복원) */}
+      {activeTab === 'archive' && (
+        <div className="flex flex-1 min-h-0 overflow-hidden bg-white">
+          <div className="flex h-full w-full md:w-[340px] lg:w-[360px] shrink-0 flex-col border-r border-black/[0.08]">
+            <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
+              {filteredArchivedTasks.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[#86868b]">
+                  {archivedTasks.length === 0
+                    ? '보관된 업무가 없습니다.'
+                    : '검색 결과가 없습니다.'}
+                </div>
+              ) : (
+                filteredArchivedTasks.map((t) => {
+                  const kindObj = kinds.find((k) => k.code === t.kind);
+                  const kindColor = kindObj?.color || '#64748b';
+                  const kindName = kindObj?.name || KIND_LABELS[t.kind] || t.kind;
+                  const isSelected = selectedArchivedTask?.id === t.id;
+
+                  return (
+                    <div
+                      key={t.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedArchivedTask(t)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedArchivedTask(t);
+                        }
+                      }}
+                      className={`flex w-full cursor-pointer flex-col gap-1.5 px-4 py-2.5 text-left transition ${
+                        isSelected ? 'bg-[#007aff]/10' : 'hover:bg-[#f5f5f7]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-[#86868b]">
+                          {project.projectKey}-{t.taskNumber}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold"
+                            style={{ color: kindColor }}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: kindColor }}
+                            />
+                            {kindName}
+                          </span>
+                          {t.priority !== 'none' && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${PRIORITY_BADGE_CLASSES[t.priority]}`}
+                            >
+                              {PRIORITY_LABELS[t.priority]}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="truncate text-xs font-semibold text-[#1d1d1f]">
+                        {t.title}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-[#86868b]">
+                        <span className="truncate">
+                          {t.archivedAt
+                            ? `보관: ${new Date(t.archivedAt).toLocaleDateString('ko-KR')}`
+                            : '보관됨'}
+                        </span>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              await deskApi.restoreTask(t.id);
+                              setArchivedTasks((prev) => prev.filter((x) => x.id !== t.id));
+                              setSelectedArchivedTask((prev) => (prev?.id === t.id ? null : prev));
+                              loadSpace();
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-black/[0.1] bg-white px-2 py-0.5 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.04]"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>복원</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex h-8 shrink-0 items-center border-t border-black/[0.08] px-3.5 text-[11px] text-[#86868b]">
+              {filteredArchivedTasks.length > 0
+                ? `1-${filteredArchivedTasks.length} / ${filteredArchivedTasks.length}건`
+                : '0건'}
+            </div>
+          </div>
+
+          <div className="hidden md:flex flex-1 min-w-0 h-full">
+            <TaskDetailDrawer
+              mode="inline"
+              task={selectedArchivedTask}
+              projectKey={project.projectKey}
+              lanes={lanes}
+              modules={modules}
+              cycles={cycles}
+              labels={labels}
+              kinds={kinds}
+              users={users}
+              canWrite={canWrite}
+              onClose={() => setSelectedArchivedTask(null)}
+              onUpdated={() => {}}
+              onArchived={(taskId) => {
+                setArchivedTasks((prev) => prev.filter((x) => x.id !== taskId));
+                setSelectedArchivedTask(null);
+                loadSpace();
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 기타 탭 (개요/설정) */}
+      {activeTab !== 'board' && activeTab !== 'list' && activeTab !== 'archive' && (
         <div className="flex-1 overflow-y-auto bg-[#f5f5f7]/30 p-6 space-y-4">
           {activeTab === 'overview' && (
             <div className="rounded-xl border border-black/[0.08] bg-white p-6 shadow-xs space-y-4">
@@ -1027,42 +1168,6 @@ export default function ProjectSpacePage() {
               <p className="text-xs text-[#86868b]">
                 전체 {tasks.length}개 업무 중 {doneCount}개 완료
               </p>
-            </div>
-          )}
-
-          {activeTab === 'archive' && (
-            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-2">
-              {archivedTasks.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#86868b]">보관된 업무가 없습니다.</div>
-              ) : (
-                archivedTasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="flex items-center justify-between rounded-lg border border-black/[0.06] px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-[#86868b]">
-                        {project.projectKey}-{t.taskNumber}
-                      </span>
-                      <span className="font-medium text-[#1d1d1f]">{t.title}</span>
-                    </div>
-                    {canWrite && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deskApi.restoreTask(t.id);
-                          setArchivedTasks((prev) => prev.filter((x) => x.id !== t.id));
-                          loadSpace();
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] px-2.5 py-1 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04]"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>복원</span>
-                      </button>
-                    )}
-                  </div>
-                ))
-              )}
             </div>
           )}
 
@@ -1567,7 +1672,7 @@ export default function ProjectSpacePage() {
       )}
 
       {/* 모바일/태블릿용 오버레이 드로어 */}
-      {selectedTask && (
+      {(activeTab === 'board' || activeTab === 'list') && selectedTask && (
         <div className={activeTab === 'board' ? 'lg:hidden' : 'md:hidden'}>
           <TaskDetailDrawer
             mode="drawer"
@@ -1590,6 +1695,30 @@ export default function ProjectSpacePage() {
             onArchived={(taskId) => {
               setTasks((prev) => prev.filter((t) => t.id !== taskId));
               setSelectedTask(null);
+            }}
+          />
+        </div>
+      )}
+
+      {activeTab === 'archive' && selectedArchivedTask && (
+        <div className="md:hidden">
+          <TaskDetailDrawer
+            mode="drawer"
+            task={selectedArchivedTask}
+            projectKey={project.projectKey}
+            lanes={lanes}
+            modules={modules}
+            cycles={cycles}
+            labels={labels}
+            kinds={kinds}
+            users={users}
+            canWrite={canWrite}
+            onClose={() => setSelectedArchivedTask(null)}
+            onUpdated={() => {}}
+            onArchived={(taskId) => {
+              setArchivedTasks((prev) => prev.filter((x) => x.id !== taskId));
+              setSelectedArchivedTask(null);
+              loadSpace();
             }}
           />
         </div>

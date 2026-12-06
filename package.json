@@ -37,6 +37,9 @@
         "platform:build": "yarn --cwd apps/platform build",
         "desk:dev": "yarn --cwd apps/desk dev",
         "desk:build": "yarn --cwd apps/desk build",
+        "desk:seed": "node scripts/seed-kanban.js",
+        "desk:seed:reset": "node scripts/seed-kanban.js --reset",
+        "desk:seed:clean": "node scripts/seed-kanban.js --clean",
         "mobile:dev": "yarn --cwd apps/mobile dev",
         "mobile:build": "yarn --cwd apps/mobile build",
         "haraka:dev": "node services/haraka/index.js",
@@ -62,6 +65,7 @@
         "dotenv": "^18.0.10",
         "imapflow": "^2.12.2",
         "javascript-obfuscator": "^5.10.0",
+        "mysql2": "^3.26.1",
         "selfsigned": "^5.5.0",
         "standard-version": "^9.5.0",
         "turbo": "^2.3.3"

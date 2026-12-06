@@ -142,8 +142,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     return null;
   }
 
+  const isArchived = Boolean(task.archivedAt);
+  const canEdit = canWrite && !isArchived;
+
   const handlePatch = async (patch: Parameters<typeof deskApi.updateTask>[1]) => {
-    if (!canWrite) return;
+    if (!canEdit) return;
     setSaving(true);
     try {
       const updated = await deskApi.updateTask(task.id, patch);
@@ -155,6 +158,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   };
 
   const handleToggleLabel = (labelId: string) => {
+    if (!canEdit) return;
     const exists = task.labelIds.includes(labelId);
     const next = exists
       ? task.labelIds.filter((id) => id !== labelId)
@@ -163,6 +167,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   };
 
   const handleToggleAssignee = (userId: string) => {
+    if (!canEdit) return;
     const exists = task.assigneeIds.includes(userId);
     const next = exists
       ? task.assigneeIds.filter((id) => id !== userId)
@@ -171,7 +176,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   };
 
   const uploadSingleFile = async (file: File) => {
-    if (!canWrite || !task) return;
+    if (!canEdit || !task) return;
     if (file.size > 25 * 1024 * 1024) {
       alert('파일 크기는 최대 25 MB까지 첨부할 수 있습니다.');
       return;
@@ -264,6 +269,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isArchived) return;
     const text = commentText.trim();
     if (!text) return;
     const created = await deskApi.createComment(task.id, text);
@@ -343,7 +349,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <Mail className="h-3.5 w-3.5" />
             </button>
           )}
-          {onTogglePin && (
+          {onTogglePin && !isArchived && (
             <button
               type="button"
               onClick={() => onTogglePin(task)}
@@ -362,7 +368,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               type="button"
               onClick={handleArchiveToggle}
               title={task.archivedAt ? '보관함에서 복원' : '보관함으로 이동'}
-              className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-[#424245] hover:bg-black/[0.05] transition"
+              className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+                isArchived
+                  ? 'border border-[#0071e3]/30 bg-[#0071e3]/10 text-[#0071e3] hover:bg-[#0071e3]/15'
+                  : 'text-[#424245] hover:bg-black/[0.05]'
+              }`}
             >
               {task.archivedAt ? (
                 <>
@@ -387,6 +397,26 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 보관 상태 안내 배너 */}
+      {isArchived && (
+        <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/80 px-5 py-2 text-[11px] text-amber-800">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Archive className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <span className="font-semibold shrink-0">보관됨 (읽기 전용)</span>
+            {task.archivedAt && (
+              <span className="truncate text-amber-700/90">
+                · {new Date(task.archivedAt).toLocaleString('ko-KR')}
+              </span>
+            )}
+          </div>
+          {canWrite && (
+            <span className="shrink-0 text-[10px] text-amber-700">
+              수정하려면 복원하세요
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 탭 */}
       <div className="flex border-b border-black/[0.08] px-5">
@@ -436,7 +466,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">제목</label>
               <input
                 type="text"
-                disabled={!canWrite}
+                disabled={!canEdit}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 onBlur={() => {
@@ -454,7 +484,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <SelectDropdown
                   size="sm"
                   fullWidth
-                  disabled={!canWrite}
+                  disabled={!canEdit}
                   value={task.laneId}
                   onChange={(v) => handlePatch({ laneId: v })}
                   options={lanes.map((l) => ({ value: l.id, label: l.name }))}
@@ -466,7 +496,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <SelectDropdown
                   size="sm"
                   fullWidth
-                  disabled={!canWrite}
+                  disabled={!canEdit}
                   value={task.kind}
                   onChange={(v) => handlePatch({ kind: v })}
                   options={
@@ -494,7 +524,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <SelectDropdown
                   size="sm"
                   fullWidth
-                  disabled={!canWrite}
+                  disabled={!canEdit}
                   value={task.priority}
                   onChange={(v) => handlePatch({ priority: v })}
                   options={(Object.keys(PRIORITY_LABELS) as DeskPriority[]).map((p) => ({
@@ -508,7 +538,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">마감일</label>
                 <DatePicker
                   size="sm"
-                  disabled={!canWrite}
+                  disabled={!canEdit}
                   allowClear
                   value={dueDate}
                   placeholder="마감일 선택"
@@ -543,7 +573,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <SelectDropdown
                     size="sm"
                     fullWidth
-                    disabled={!canWrite}
+                    disabled={!canEdit}
                     value={task.moduleId || ''}
                     onChange={(v) =>
                       v ? handlePatch({ moduleId: v }) : handlePatch({ clearModuleId: true })
@@ -562,7 +592,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   <SelectDropdown
                     size="sm"
                     fullWidth
-                    disabled={!canWrite}
+                    disabled={!canEdit}
                     value={task.cycleId || ''}
                     onChange={(v) =>
                       v ? handlePatch({ cycleId: v }) : handlePatch({ clearCycleId: true })
@@ -586,7 +616,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       <button
                         key={l.id}
                         type="button"
-                        disabled={!canWrite}
+                        disabled={!canEdit}
                         onClick={() => handleToggleLabel(l.id)}
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
                           active
@@ -612,7 +642,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   담당자
                 </label>
 
-                {canWrite && (
+                {canEdit && (
                   <div className="relative">
                     <input
                       type="text"
@@ -683,7 +713,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           <span>
                             {u.name} ({u.email})
                           </span>
-                          {canWrite && (
+                          {canEdit && (
                             <button
                               type="button"
                               onClick={() => handleToggleAssignee(u.id)}
@@ -710,18 +740,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <QuillEditor
                   key={task.id}
                   value={notes}
-                  readOnly={!canWrite}
+                  readOnly={!canEdit}
                   minHeight="140px"
                   height={`${editorHeight}px`}
                   placeholder="업무 상세 내용을 입력하세요... (이미지 붙여넣기/드래그 지원)"
                   onChange={(html) => {
                     setNotes(html);
-                    if (canWrite) {
+                    if (canEdit) {
                       void syncRemovedInlineImages(html);
                     }
                   }}
                   onBlur={(html) => {
-                    if (canWrite) {
+                    if (canEdit) {
                       void syncRemovedInlineImages(html);
                       if (html !== (task.notes || '')) {
                         void handlePatch({ notes: html });
@@ -745,7 +775,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">
                 첨부파일 ({attachments.length})
               </label>
-              {canWrite && (
+              {canEdit && (
                 <>
                   <input
                     ref={fileInputRef}
@@ -804,7 +834,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         >
                           <Download className="h-3.5 w-3.5" />
                         </a>
-                        {canWrite && (
+                        {canEdit && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -840,22 +870,24 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
         {tab === 'comments' && (
           <div className="space-y-4">
-            <form onSubmit={handleAddComment} className="flex gap-2">
-              <input
-                type="text"
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                placeholder="댓글을 입력하세요..."
-                className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-[#0071e3] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0062c4]"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>등록</span>
-              </button>
-            </form>
+            {!isArchived && (
+              <form onSubmit={handleAddComment} className="flex gap-2">
+                <input
+                  type="text"
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  placeholder="댓글을 입력하세요..."
+                  className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0071e3] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0062c4]"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>등록</span>
+                </button>
+              </form>
+            )}
 
             <div className="space-y-2.5">
               {comments.length === 0 ? (
