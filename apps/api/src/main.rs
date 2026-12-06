@@ -44,6 +44,31 @@ async fn main() -> anyhow::Result<()> {
     db::migrate_holiday_api_key_secret(&db_pool, &crypto).await;
     services::seed::run_startup_seed(&db_pool, &cfg).await;
 
+    match services::license::get_license_status(&db_pool).await {
+        Ok(lic) if lic.is_valid => {
+            tracing::info!(
+                "[License] ✅ System License Verified: [{}] Max Users: {} (Current: {}) - Expiry: {}",
+                lic.organization_name.as_deref().unwrap_or("-"),
+                lic.max_users.unwrap_or(0),
+                lic.current_users,
+                if lic.is_unlimited.unwrap_or(false) {
+                    "Unlimited"
+                } else {
+                    lic.expires_at.as_deref().unwrap_or("-")
+                }
+            );
+        }
+        Ok(lic) => {
+            tracing::warn!(
+                "[License] ⚠️ System License Warning: {} (API access will be restricted until valid license is registered)",
+                lic.message
+            );
+        }
+        Err(e) => {
+            tracing::error!("[License] ❌ Failed to verify system license on startup: {}", e);
+        }
+    }
+
     let redis_conn = match redis::Client::open(cfg.redis.connection_url()) {
         Ok(client) => match client.get_connection_manager().await {
             Ok(mgr) => {
@@ -61,6 +86,15 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    let storage = Arc::new(tokio::sync::RwLock::new(
+        services::storage::StorageService::from_db_or_env(
+            &db_pool,
+            &crypto,
+            &cfg.smtp.archive_dir,
+        )
+        .await,
+    ));
+
     let (fallback_tx, fallback_rx) = tokio::sync::mpsc::channel(256);
     services::smtp_ingestion::start_smtp_server(
         cfg.clone(),
@@ -73,10 +107,10 @@ async fn main() -> anyhow::Result<()> {
         db_pool.clone(),
         redis_conn.clone(),
         crypto.clone(),
+        storage.clone(),
         fallback_rx,
     );
 
-    let storage = Arc::new(services::storage::StorageService::from_env(&cfg.smtp.archive_dir));
     let metrics_tx = services::metrics::start_metrics_collector(db_pool.clone(), redis_conn.clone());
     let state = AppState {
         config: cfg.clone(),

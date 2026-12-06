@@ -110,6 +110,6 @@ pub async fn post_platform_register_license(
     State(state): State<AppState>,
     Json(dto): Json<RegisterLicenseDto>,
 ) -> Result<(StatusCode, Json<SystemLicenseInfo>), AppError> {
-    let status = register_license(&state.db, &dto.license_content, true).await?;
+    let status = register_license(&state.db, &dto.license_content).await?;
     Ok((StatusCode::CREATED, Json(status)))
 }

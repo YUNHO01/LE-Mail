@@ -1,9 +1,7 @@
 use crate::handlers::folder::FolderHandler;
 use crate::protocol::response::ImapResponse;
 use crate::server::client_session::ClientSession;
-use chrono::{Datelike, Local};
 use mail_parser::MessageParser;
-use std::fs;
 use std::io;
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -141,40 +139,22 @@ impl AppendHandler {
         };
 
         let mail_id = Uuid::new_v4().to_string();
-        let now = Local::now();
-        let target_dir = session
-            .ctx()
-            .archive_dir
-            .join(format!("{:04}", now.year()))
-            .join(format!("{:02}", now.month()))
-            .join(format!("{:02}", now.day()));
-
-        if let Err(e) = fs::create_dir_all(&target_dir) {
-            warn!("[AppendHandler] Failed to create archive dir: {}", e);
-            session
-                .write_str(&ImapResponse::tagged(
-                    tag,
-                    "NO",
-                    &format!("Failed to create mail archive directory: {e}"),
-                    None,
-                ))
-                .await?;
-            return Ok(());
-        }
-
-        let target_file_path = target_dir.join(format!("{mail_id}.eml"));
-        if let Err(e) = fs::write(&target_file_path, literal_data) {
-            warn!("[AppendHandler] Failed to write .eml file: {}", e);
-            session
-                .write_str(&ImapResponse::tagged(
-                    tag,
-                    "NO",
-                    &format!("Failed to write message file: {e}"),
-                    None,
-                ))
-                .await?;
-            return Ok(());
-        }
+        let storage = session.ctx().storage.client().await;
+        let raw_file_path_str = match storage.put_eml(&user.tenant_id, &mail_id, literal_data).await {
+            Ok(p) => p,
+            Err(e) => {
+                warn!("[AppendHandler] Failed to store .eml file: {}", e);
+                session
+                    .write_str(&ImapResponse::tagged(
+                        tag,
+                        "NO",
+                        &format!("Failed to write message file: {e}"),
+                        None,
+                    ))
+                    .await?;
+                return Ok(());
+            }
+        };
 
         let meta = Self::extract_metadata(literal_data, &user.email, &mail_id);
 
@@ -184,8 +164,6 @@ impl AppendHandler {
         let is_deleted = upper_flags.contains("\\DELETED");
         let is_answered = upper_flags.contains("\\ANSWERED");
         let is_draft = upper_flags.contains("\\DRAFT");
-
-        let raw_file_path_str = target_file_path.to_string_lossy().to_string();
 
         // 1. mail_message 적재
         if let Err(e) = sqlx::query(

@@ -32,6 +32,12 @@ export const DeskHeader: React.FC<DeskHeaderProps> = ({ sidebarOpen, setSidebarO
       <div className="flex items-center gap-2">
         <a
           href={`${WEB_MAIL_URL}/mail/inbox`}
+          target="lemail_webmail"
+          onClick={(e) => {
+            e.preventDefault();
+            const win = window.open(`${WEB_MAIL_URL}/mail/inbox`, 'lemail_webmail');
+            win?.focus();
+          }}
           className="flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f]"
         >
           <Mail className="h-3.5 w-3.5 text-[#0071e3]" />

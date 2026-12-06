@@ -125,6 +125,7 @@ export interface QuillEditorProps {
   readOnly?: boolean;
   placeholder?: string;
   minHeight?: string;
+  height?: string;
 }
 
 export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
@@ -135,6 +136,7 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
   readOnly = false,
   placeholder = '내용을 입력하세요...',
   minHeight = '220px',
+  height,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -340,11 +342,16 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
     };
 
     const handlePaste = (e: ClipboardEvent) => {
-      const file = Array.from(e.clipboardData?.files || []).find((f) =>
-        f.type.startsWith('image/'),
-      );
+      const items = Array.from(e.clipboardData?.items || []);
+      const imageItem = items.find((item) => item.type.startsWith('image/'));
+      const file =
+        Array.from(e.clipboardData?.files || []).find((f) =>
+          f.type.startsWith('image/'),
+        ) || imageItem?.getAsFile();
       if (file && onUploadImageRef.current) {
         e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         void handlePasteOrDropImage(file);
       }
     };
@@ -355,12 +362,14 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
       );
       if (file && onUploadImageRef.current) {
         e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
         void handlePasteOrDropImage(file);
       }
     };
 
-    quill.root.addEventListener('paste', handlePaste);
-    quill.root.addEventListener('drop', handleDrop);
+    quill.root.addEventListener('paste', handlePaste, true);
+    quill.root.addEventListener('drop', handleDrop, true);
     if (readOnly) {
       quill.enable(false);
     }
@@ -414,7 +423,12 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
         savedRangeRef.current = range;
       } else {
         flushEditorChange();
-        onBlurRef.current?.(lastEmittedHtmlRef.current);
+        if (quillRef.current) {
+          const rawHtml = quillRef.current.root.innerHTML;
+          const cleanHtml =
+            rawHtml === '<p><br></p>' || rawHtml === '<p></p>' ? '' : rawHtml;
+          onBlurRef.current?.(cleanHtml);
+        }
       }
       updateTableState();
     });
@@ -427,8 +441,8 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
       quill.root.removeEventListener('blur', handleRootBlur);
       quill.root.removeEventListener('click', handleRootClick);
       quill.root.removeEventListener('scroll', handleRootScroll);
-      quill.root.removeEventListener('paste', handlePaste);
-      quill.root.removeEventListener('drop', handleDrop);
+      quill.root.removeEventListener('paste', handlePaste, true);
+      quill.root.removeEventListener('drop', handleDrop, true);
       quillRef.current = null;
       selectedImgRef.current = null;
       if (containerRef.current) {
@@ -541,7 +555,12 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
     <div
       ref={wrapperRef}
       className="lemail-quill-wrapper relative"
-      style={{ '--editor-min-height': minHeight } as React.CSSProperties}
+      style={
+        {
+          '--editor-min-height': minHeight,
+          '--editor-height': height || 'auto',
+        } as React.CSSProperties
+      }
     >
       {/* 행×열 그리드 선택 팝업 */}
       {gridOpen && (

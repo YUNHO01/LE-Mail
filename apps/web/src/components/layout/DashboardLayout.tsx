@@ -14,10 +14,10 @@ const DashboardLayoutInner: React.FC<{ children: React.ReactNode }> = ({ childre
     const router = useRouter();
     const { isNavigating } = useNavigation();
     const { isAuthenticated, isLoading } = useAuth();
-    const isComposePopup =
-        pathname === '/mail/compose' &&
-        (searchParams.get('popup') === '1' ||
-            (typeof window !== 'undefined' && window.name.startsWith('lemail_compose_')));
+    const isPopupWindow =
+        searchParams.get('popup') === '1' ||
+        (typeof window !== 'undefined' &&
+            (window.name.startsWith('lemail_compose_') || window.name.startsWith('lemail_mail_')));
 
     // /login, /offline 경로가 아닐 때 세션 또는 미인증 상태 감지 시 로그인 페이지로 즉시 이동
     useEffect(() => {
@@ -36,8 +36,8 @@ const DashboardLayoutInner: React.FC<{ children: React.ReactNode }> = ({ childre
         return null;
     }
 
-    // 새창 메일 쓰기(?popup=1)에서는 Sidebar/Header 없이 전체 화면 캔버스만 표시
-    if (isComposePopup) {
+    // 새창(?popup=1)에서는 Sidebar/Header 없이 전체 화면 캔버스만 표시
+    if (isPopupWindow) {
         return (
             <div className="flex h-screen flex-col overflow-hidden bg-white text-[#1d1d1f]">
                 <main className="flex-1 flex flex-col min-h-0 w-full overflow-hidden">

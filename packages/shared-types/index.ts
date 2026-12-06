@@ -1158,6 +1158,9 @@ export interface AiMailSummaryResultDto {
   summary: string;
   actionItems: string[];
   keyDates?: string[];
+  extractedContact?: AiParsedContactDto | null;
+  extractedCalendar?: AiParsedCalendarEventDto | null;
+  extractedDeskTask?: AiParsedDeskTaskDto | null;
   cached?: boolean;
   summarizedAt?: string;
 }
@@ -1193,6 +1196,13 @@ export interface AiImageAnalysisResultDto {
   description: string;
   extractedText?: string | null;
   detectedContact?: AiParsedContactDto | null;
+}
+
+export interface AiParsedDeskTaskDto {
+  title: string;
+  notes?: string | null;
+  priority?: 'none' | 'low' | 'medium' | 'high' | 'urgent';
+  dueDate?: string | null;
 }
 
 export enum McpApiKeyScope {

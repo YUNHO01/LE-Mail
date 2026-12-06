@@ -2,3 +2,5 @@
 .encryption_key
 swagger.json
 Cargo.lock
+desk_uploads/
+archive/

@@ -1,13 +1,13 @@
 use crate::config::AppConfig;
 use crate::crypto::CryptoService;
 use crate::services::smtp_ingestion::{InboundMailJob, INBOUND_QUEUE_KEY};
+use crate::services::storage::StorageService;
 use mail_parser::MimeHeaders;
 use redis::aio::ConnectionManager;
 use sqlx::{MySqlPool, Row};
 use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, Mutex, RwLock};
 
 pub const STATS_COMPLETED_KEY: &str = "lemail:stats:completed";
 pub const STATS_FAILED_KEY: &str = "lemail:stats:failed";
@@ -16,7 +16,7 @@ async fn process_inbound_job(
     pool: &MySqlPool,
     redis_mgr: &Option<ConnectionManager>,
     crypto: &Arc<CryptoService>,
-    archive_dir: &PathBuf,
+    storage_lock: &Arc<RwLock<StorageService>>,
     spool_cleanup: bool,
     job: InboundMailJob,
 ) {
@@ -35,17 +35,20 @@ async fn process_inbound_job(
         }
     };
 
-    // Archive EML permanently
-    let eml_archive_dir = archive_dir.join("eml");
-    let _ = fs::create_dir_all(&eml_archive_dir);
-    let final_eml_path = eml_archive_dir.join(format!("{}.eml", job.message_id));
-    let stored_path = if fs::copy(&job.spool_path, &final_eml_path).is_ok() {
-        if spool_cleanup {
-            let _ = fs::remove_file(&job.spool_path);
+    // Archive EML permanently via StorageService
+    let storage = storage_lock.read().await.clone();
+    let eml_key = StorageService::tenant_eml_key(&job.tenant_id, &job.message_id);
+    let stored_path = match storage.put_object(&eml_key, &raw_bytes, "message/rfc822").await {
+        Ok(p) => {
+            if spool_cleanup {
+                let _ = fs::remove_file(&job.spool_path);
+            }
+            p
         }
-        final_eml_path.to_string_lossy().to_string()
-    } else {
-        job.spool_path.clone()
+        Err(e) => {
+            tracing::warn!("Worker failed storing EML via StorageService ({}): {}", job.message_id, e);
+            job.spool_path.clone()
+        }
     };
 
     let parsed = mail_parser::MessageParser::default().parse(&raw_bytes);
@@ -103,9 +106,7 @@ async fn process_inbound_job(
     // Extract & store attachments
     let mut total_att_bytes: i64 = 0;
     if let Some(ref msg) = parsed {
-        let att_dir = archive_dir.join("attachments").join(&job.message_id);
         for (idx, att) in msg.attachments().enumerate() {
-            let _ = fs::create_dir_all(&att_dir);
             let filename = att
                 .attachment_name()
                 .unwrap_or(&format!("attachment_{idx}"))
@@ -113,18 +114,23 @@ async fn process_inbound_job(
                 .take(255)
                 .collect::<String>();
             let safe_name = filename.replace(['/', '\\', '\0'], "_");
-            let att_path = att_dir.join(&safe_name);
             let contents = att.contents();
-            if fs::write(&att_path, contents).is_ok() {
+            let ctype = att
+                .content_type()
+                .map(|ct| match &ct.c_subtype {
+                    Some(sub) => format!("{}/{}", ct.c_type, sub),
+                    None => ct.c_type.to_string(),
+                })
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            let att_id = uuid::Uuid::new_v4().to_string();
+            let obj_key = StorageService::tenant_mail_attachment_key(
+                &job.tenant_id,
+                &job.message_id,
+                &att_id,
+                &safe_name,
+            );
+            if let Ok(storage_path) = storage.put_object(&obj_key, contents, &ctype).await {
                 total_att_bytes += contents.len() as i64;
-                let ctype = att
-                    .content_type()
-                    .map(|ct| match &ct.c_subtype {
-                        Some(sub) => format!("{}/{}", ct.c_type, sub),
-                        None => ct.c_type.to_string(),
-                    })
-                    .unwrap_or_else(|| "application/octet-stream".to_string());
-                let att_id = uuid::Uuid::new_v4().to_string();
                 let _ = sqlx::query(
                     "INSERT INTO `mail_attachment` (`id`, `tenant_id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )
@@ -134,7 +140,7 @@ async fn process_inbound_job(
                 .bind(&safe_name)
                 .bind(&ctype)
                 .bind(contents.len() as i64)
-                .bind(att_path.to_string_lossy().to_string())
+                .bind(storage_path)
                 .execute(pool)
                 .await;
             }
@@ -279,10 +285,10 @@ pub fn start_worker_pool(
     pool: MySqlPool,
     redis_mgr: Option<ConnectionManager>,
     crypto: Arc<CryptoService>,
+    storage: Arc<RwLock<StorageService>>,
     fallback_rx: mpsc::Receiver<InboundMailJob>,
 ) {
     let concurrency = cfg.worker_concurrency.max(1);
-    let archive_dir = PathBuf::from(&cfg.smtp.archive_dir);
     let spool_cleanup = cfg.smtp.spool_cleanup;
     let shared_rx = Arc::new(Mutex::new(fallback_rx));
 
@@ -292,8 +298,8 @@ pub fn start_worker_pool(
         let pool_c = pool.clone();
         let redis_c = redis_mgr.clone();
         let crypto_c = crypto.clone();
+        let storage_c = storage.clone();
         let rx_c = shared_rx.clone();
-        let archive_c = archive_dir.clone();
 
         tokio::spawn(async move {
             loop {
@@ -309,7 +315,7 @@ pub fn start_worker_pool(
                                 &pool_c,
                                 &redis_c,
                                 &crypto_c,
-                                &archive_c,
+                                &storage_c,
                                 spool_cleanup,
                                 job,
                             )
@@ -332,7 +338,7 @@ pub fn start_worker_pool(
                         &pool_c,
                         &redis_c,
                         &crypto_c,
-                        &archive_c,
+                        &storage_c,
                         spool_cleanup,
                         job,
                     )

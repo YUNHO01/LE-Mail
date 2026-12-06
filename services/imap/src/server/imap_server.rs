@@ -4,6 +4,7 @@ use crate::server::tls_manager::TlsManager;
 use crate::services::db::DbService;
 use crate::services::license::ImapLicenseService;
 use crate::services::redis::RedisService;
+use crate::services::storage::ImapStorageService;
 use anyhow::{Context, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -26,10 +27,12 @@ impl ImapServer {
         let db = DbService::from_env().expect("Failed to configure DB pool");
         let redis = RedisService::from_env();
         let license = ImapLicenseService::new(db.clone());
+        let storage = ImapStorageService::new(db.clone(), config.archive_dir.clone());
         let ctx = AppContext {
             db,
             redis,
             license,
+            storage,
             archive_dir: config.archive_dir.clone(),
         };
         let (shutdown_tx, _) = watch::channel(false);

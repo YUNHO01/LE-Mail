@@ -485,12 +485,17 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
     ? senderInitialSource.replace(/["'<]/g, '').trim().slice(0, 1).toUpperCase()
     : 'M';
 
+  const isPopup =
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('popup') === '1' ||
+      window.name.startsWith('lemail_mail_'));
+
   return (
-    <div className={`flex-1 flex flex-col min-h-0 bg-white ${standalone ? 'm-3 sm:m-5 rounded-2xl border border-black/[0.08] overflow-hidden shadow-xs' : ''}`}>
+    <div className={`flex-1 flex flex-col min-h-0 bg-white ${standalone && !isPopup ? 'm-3 sm:m-5 rounded-2xl border border-black/[0.08] overflow-hidden shadow-xs' : ''}`}>
       {/* iCloud Style Sticky Action Toolbar */}
       <div className="relative z-20 h-12 shrink-0 px-6 sm:px-8 border-b border-black/[0.06] flex items-center justify-between gap-2 bg-white/95 backdrop-blur-md">
         <div className="flex items-center gap-1 flex-wrap">
-          {standalone && (
+          {standalone && !isPopup && (
             <>
               <button
                 onClick={() => router.push('/mail/inbox')}

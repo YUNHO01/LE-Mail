@@ -10,6 +10,7 @@ import {
   Database,
   Eye,
   EyeOff,
+  HardDrive,
   Info,
   KeyRound,
   Lock,
@@ -40,7 +41,7 @@ interface StepResponse {
   metadata: Record<string, SettingMetadata>;
 }
 
-type PlatformTabKey = 'server' | 'inbound' | 'outbound' | 'auth' | 'infra' | 'password';
+type PlatformTabKey = 'server' | 'inbound' | 'outbound' | 'auth' | 'infra' | 'storage' | 'password';
 
 interface AdminProfile {
   id: string;
@@ -90,6 +91,13 @@ const TABS: Array<{
     label: '인프라 (DB & Redis)',
     icon: Database,
     summary: 'MySQL 데이터베이스 및 작업 큐, IMAP 실시간 Push에 사용되는 Redis 연결을 설정합니다.',
+  },
+  {
+    key: 'storage',
+    step: 6,
+    label: '파일 스토리지',
+    icon: HardDrive,
+    summary: '웹메일(EML·첨부) 및 Desk 업무 첨부파일을 로컬 디스크 또는 AWS S3 호환 오브젝트 스토리지로 통합 관리합니다.',
   },
   {
     key: 'password',
@@ -260,6 +268,47 @@ const FIELD_HELP: Record<string, { title: string; desc: string; recommended: str
   REDIS_HOST: { title: 'Redis 호스트', desc: 'Redis 서버 주소입니다.', recommended: '127.0.0.1' },
   REDIS_PORT: { title: 'Redis 포트', desc: 'Redis 포트 번호입니다.', recommended: '6379' },
   REDIS_PASSWORD: { title: 'Redis 비밀번호', desc: 'Redis 인증 비밀번호입니다.', recommended: '없으면 비움' },
+  STORAGE_BACKEND: {
+    title: '스토리지 백엔드',
+    desc: '웹메일과 Desk 파일 저장에 사용할 백엔드를 선택합니다. 변경 시 재기동 없이 즉시 반영됩니다.',
+    recommended: 'local 또는 s3',
+    tip: '기존에 저장된 파일은 경로 프리픽스(s3:// vs 로컬)로 자동 구분되어 무중단 호환됩니다.',
+  },
+  STORAGE_BASE_PATH: {
+    title: '로컬 스토리지 기본 경로',
+    desc: '백엔드가 local일 때(또는 S3 폴백 시) 파일을 저장할 루트 디렉토리입니다.',
+    recommended: './archive',
+  },
+  S3_ENDPOINT: {
+    title: 'S3 커스텀 엔드포인트',
+    desc: 'AWS S3 공식 엔드포인트를 사용할 경우 비워두세요. MinIO, Cloudflare R2 등 S3 호환 스토리지 사용 시 URL을 입력합니다.',
+    recommended: 'AWS S3는 비움 / MinIO는 http://127.0.0.1:9000',
+  },
+  S3_REGION: {
+    title: 'S3 리전',
+    desc: 'AWS S3 버킷 리전입니다.',
+    recommended: 'ap-northeast-2',
+  },
+  S3_BUCKET: {
+    title: 'S3 버킷 이름',
+    desc: '메일 EML, 첨부파일, Desk 파일이 저장될 S3 버킷명입니다.',
+    recommended: 'lemail-prod-storage',
+  },
+  S3_ACCESS_KEY_ID: {
+    title: 'S3 Access Key ID',
+    desc: 'IAM 또는 S3 호환 스토리지 액세스 키 ID입니다. AES-256-GCM으로 암호화 저장됩니다.',
+    recommended: 'IAM Role 사용 시 비움',
+  },
+  S3_SECRET_ACCESS_KEY: {
+    title: 'S3 Secret Access Key',
+    desc: 'IAM 또는 S3 호환 스토리지 시크릿 키입니다. AES-256-GCM으로 암호화 보관됩니다.',
+    recommended: '변경 시에만 입력',
+  },
+  S3_FORCE_PATH_STYLE: {
+    title: 'S3 Path-Style 강제',
+    desc: '버킷을 서브도메인 대신 경로(/bucket/key)로 접근합니다. MinIO 등 자체 호스팅 S3 호환 스토리지에서 활성화합니다.',
+    recommended: 'AWS S3: 비활성화 / MinIO: 활성화',
+  },
 };
 
 export default function PlatformSettingsPage() {
@@ -581,6 +630,32 @@ export default function PlatformSettingsPage() {
     }
   };
 
+  const handleTestStorage = async () => {
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/platform/settings/test-storage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formValues),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTestResult({
+          success: false,
+          message: json?.message || '스토리지 연결 테스트에 실패했습니다.',
+        });
+        return;
+      }
+      setTestResult(json);
+    } catch {
+      setTestResult({ success: false, message: '네트워크 연결 오류가 발생했습니다.' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   return (
     <PlatformShell>
       <div className="space-y-6">
@@ -860,7 +935,30 @@ export default function PlatformSettingsPage() {
               Object.keys(formValues)
                 .filter((k) => {
                   const lower = k.toLowerCase();
-                  return !lower.startsWith('ams_') && !lower.startsWith('ams.');
+                  if (lower.startsWith('ams_') || lower.startsWith('ams.')) return false;
+                  if (activeTab === 'storage') {
+                    const isS3 = String(formValues.STORAGE_BACKEND || 'local').toLowerCase() === 's3';
+                    if (k === 'STORAGE_BACKEND') return true;
+                    if (isS3) return k.startsWith('S3_');
+                    return k === 'STORAGE_BASE_PATH';
+                  }
+                  return true;
+                })
+                .sort((a, b) => {
+                  if (activeTab !== 'storage') return 0;
+                  const order = [
+                    'STORAGE_BACKEND',
+                    'STORAGE_BASE_PATH',
+                    'S3_BUCKET',
+                    'S3_REGION',
+                    'S3_ENDPOINT',
+                    'S3_ACCESS_KEY_ID',
+                    'S3_SECRET_ACCESS_KEY',
+                    'S3_FORCE_PATH_STYLE',
+                  ];
+                  const ia = order.indexOf(a);
+                  const ib = order.indexOf(b);
+                  return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
                 })
                 .map((key) => {
                   const val = formValues[key];
@@ -930,6 +1028,20 @@ export default function PlatformSettingsPage() {
                               {val ? '활성화' : '비활성화'}
                             </span>
                           </button>
+                        ) : key === 'STORAGE_BACKEND' ? (
+                          <div className="relative flex w-full max-w-md items-center gap-1.5">
+                            <select
+                              value={val ?? 'local'}
+                              onChange={(e) => {
+                                setTestResult(null);
+                                setFormValues((prev) => ({ ...prev, [key]: e.target.value }));
+                              }}
+                              className="form-input w-full"
+                            >
+                              <option value="local">로컬 파일시스템 (local)</option>
+                              <option value="s3">AWS S3 / S3 호환 스토리지 (s3)</option>
+                            </select>
+                          </div>
                         ) : (
                           <div className="relative flex w-full max-w-md items-center gap-1.5">
                             <input
@@ -1044,6 +1156,17 @@ export default function PlatformSettingsPage() {
                 >
                   <Wifi className="h-4 w-4" />
                   <span>{testing ? '연결 테스트 중...' : 'Redis 연결 테스트'}</span>
+                </button>
+              )}
+              {activeTab === 'storage' && (
+                <button
+                  type="button"
+                  disabled={testing || loading}
+                  onClick={handleTestStorage}
+                  className="btn btn-secondary gap-1.5"
+                >
+                  <Wifi className="h-4 w-4" />
+                  <span>{testing ? '연결 테스트 중...' : '스토리지 연결 테스트'}</span>
                 </button>
               )}
               <button type="submit" disabled={saving || loading} className="btn btn-primary gap-1.5 px-5">

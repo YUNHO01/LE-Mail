@@ -11,8 +11,6 @@ use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
 use lettre::{Message, SmtpTransport, Transport};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
-use std::fs;
-use std::path::PathBuf;
 use utoipa::ToSchema;
 
 #[derive(Debug, Deserialize)]
@@ -107,21 +105,6 @@ pub struct BulkMoveDto {
 fn dt_to_iso(dt: Option<NaiveDateTime>) -> String {
     dt.map(|n| DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339())
         .unwrap_or_else(|| Utc::now().to_rfc3339())
-}
-
-pub fn resolve_storage_path(raw: &str) -> PathBuf {
-    let p = PathBuf::from(raw);
-    if p.exists() || p.is_absolute() {
-        return p;
-    }
-    let cleaned = raw.strip_prefix("./").or_else(|| raw.strip_prefix(".\\")).unwrap_or(raw);
-    for base in ["../api", "../..", "."] {
-        let candidate = PathBuf::from(base).join(cleaned);
-        if candidate.exists() {
-            return candidate;
-        }
-    }
-    p
 }
 
 fn parse_addr_parts(raw: &str) -> (Option<String>, String) {
@@ -381,11 +364,11 @@ pub async fn get_mail(
         .execute(&state.db)
         .await;
 
-    let resolved_raw_path = resolve_storage_path(&raw_path);
+    let storage = state.storage_service().await;
     let mut eml_sender_name: Option<String> = None;
     let mut eml_rcpt_names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let (text_body, html_body): (Option<String>, Option<String>) =
-        if let Ok(bytes) = fs::read(&resolved_raw_path) {
+        if let Ok(bytes) = storage.get_object(&raw_path).await {
             if let Some(parsed) = mail_parser::MessageParser::default().parse(&bytes) {
                 if let Some(from_addr) = parsed.from().and_then(|a| a.first()) {
                     if let Some(n) = from_addr.name() {
@@ -414,7 +397,7 @@ pub async fn get_mail(
                 (None, None)
             }
         } else {
-            tracing::warn!("EML file not found on disk: {}", resolved_raw_path.display());
+            tracing::warn!("EML file not found in storage: {}", raw_path);
             (None, None)
         };
 
@@ -523,7 +506,10 @@ pub async fn download_raw(
     .await?
     .ok_or_else(|| AppError::NotFound("메일을 찾을 수 없습니다.".to_string()))?;
 
-    let bytes = fs::read(resolve_storage_path(&raw_path))
+    let storage = state.storage_service().await;
+    let bytes = storage
+        .get_object(&raw_path)
+        .await
         .map_err(|_| AppError::NotFound("원본 EML 파일을 찾을 수 없습니다.".to_string()))?;
 
     let resp = Response::builder()
@@ -570,8 +556,11 @@ pub async fn download_attachment(
         .unwrap_or_else(|_| "application/octet-stream".to_string());
     let storage_path: String = row.try_get("storage_path").unwrap_or_default();
 
-    let bytes = fs::read(resolve_storage_path(&storage_path))
-        .map_err(|_| AppError::NotFound("첨부파일이 디스크에 존재하지 않습니다.".to_string()))?;
+    let storage = state.storage_service().await;
+    let bytes = storage
+        .get_object(&storage_path)
+        .await
+        .map_err(|_| AppError::NotFound("첨부파일이 스토리지에 존재하지 않습니다.".to_string()))?;
 
     let resp = Response::builder()
         .status(StatusCode::OK)
@@ -791,15 +780,11 @@ pub async fn send_mail(
         eml_bytes
     };
 
-    let now_utc = chrono::Utc::now();
-    let eml_dir = PathBuf::from(&state.config.smtp.archive_dir)
-        .join(now_utc.format("%Y").to_string())
-        .join(now_utc.format("%m").to_string())
-        .join(now_utc.format("%d").to_string());
-    let _ = fs::create_dir_all(&eml_dir);
-    let eml_path = eml_dir.join(format!("{msg_id}.eml"));
-    fs::write(&eml_path, &eml_bytes)
-        .map_err(|e| AppError::Internal(format!("EML 저장 실패: {e}")))?;
+    let storage = state.storage_service().await;
+    let eml_key = crate::services::storage::StorageService::tenant_eml_key(&user.tenant_id, &msg_id);
+    let eml_storage_path = storage
+        .put_object(&eml_key, &eml_bytes, "message/rfc822")
+        .await?;
 
     // Check optional smarthost relay in system_settings (only if there are external recipients)
     let mut all_rcpts_lower: Vec<String> = dto
@@ -872,7 +857,7 @@ pub async fn send_mail(
     .bind(&user.tenant_id)
     .bind(&user.email)
     .bind(&final_subject)
-    .bind(eml_path.to_string_lossy().to_string())
+    .bind(&eml_storage_path)
     .bind(send_status)
     .bind(&failure_reason)
     .bind(is_secure)
@@ -891,7 +876,7 @@ pub async fn send_mail(
                 &att_id,
                 &safe_name,
             );
-            if let Ok(storage_path) = state.storage.put_object(&obj_key, bytes, content_type).await {
+            if let Ok(storage_path) = storage.put_object(&obj_key, bytes, content_type).await {
                 stored_att_bytes += bytes.len() as i64;
                 let _ = sqlx::query(
                     "INSERT INTO `mail_attachment` (`id`, `tenant_id`, `message_id`, `filename`, `content_type`, `size_bytes`, `storage_path`)
@@ -1311,7 +1296,11 @@ pub async fn move_mail(
 }
 
 /// 남은 사용자 참조(`user_mail`)가 0건인 경우 원본 EML, 첨부파일(및 빈 message_id 디렉토리), `mail_message`를 완전 삭제한다.
-async fn purge_unreferenced_message(db: &sqlx::MySqlPool, mid: &str) {
+async fn purge_unreferenced_message(
+    db: &sqlx::MySqlPool,
+    storage: &crate::services::storage::StorageService,
+    mid: &str,
+) {
     let rem: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `user_mail` WHERE `message_id` = ?")
         .bind(mid)
         .fetch_one(db)
@@ -1328,8 +1317,7 @@ async fn purge_unreferenced_message(db: &sqlx::MySqlPool, mid: &str) {
     .fetch_optional(db)
     .await
     {
-        let resolved = crate::routes::mail::resolve_storage_path(&raw_path);
-        let _ = fs::remove_file(resolved);
+        let _ = storage.delete_object(&raw_path).await;
     }
 
     if let Ok(att_paths) = sqlx::query_scalar::<_, String>(
@@ -1340,13 +1328,7 @@ async fn purge_unreferenced_message(db: &sqlx::MySqlPool, mid: &str) {
     .await
     {
         for ap in att_paths {
-            let resolved = crate::routes::mail::resolve_storage_path(&ap);
-            let _ = fs::remove_file(&resolved);
-            if let Some(parent) = resolved.parent() {
-                if parent.file_name().and_then(|n| n.to_str()) == Some(mid) {
-                    let _ = fs::remove_dir(parent);
-                }
-            }
+            let _ = storage.delete_object(&ap).await;
         }
     }
 
@@ -1356,7 +1338,11 @@ async fn purge_unreferenced_message(db: &sqlx::MySqlPool, mid: &str) {
         .await;
 }
 
-async fn compute_message_storage_bytes(db: &sqlx::MySqlPool, mid: &str) -> i64 {
+async fn compute_message_storage_bytes(
+    db: &sqlx::MySqlPool,
+    storage: &crate::services::storage::StorageService,
+    mid: &str,
+) -> i64 {
     let att_bytes: i64 = sqlx::query_scalar(
         "SELECT COALESCE(CAST(SUM(`size_bytes`) AS SIGNED), 0) FROM `mail_attachment` WHERE `message_id` = ?",
     )
@@ -1372,8 +1358,7 @@ async fn compute_message_storage_bytes(db: &sqlx::MySqlPool, mid: &str) -> i64 {
     .fetch_optional(db)
     .await
     {
-        let resolved = crate::routes::mail::resolve_storage_path(&raw_path);
-        fs::metadata(resolved).map(|m| m.len() as i64).unwrap_or(0)
+        i64::try_from(storage.head_object_size(&raw_path).await).unwrap_or(0)
     } else {
         0
     };
@@ -1443,9 +1428,10 @@ pub async fn delete_mail(
         msg_ids.sort();
         msg_ids.dedup();
 
+        let storage = state.storage_service().await;
         let mut size_cache: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
         for mid in &msg_ids {
-            size_cache.insert(mid.clone(), compute_message_storage_bytes(&state.db, mid).await);
+            size_cache.insert(mid.clone(), compute_message_storage_bytes(&state.db, &storage, mid).await);
         }
 
         for um_row in &um_rows {
@@ -1471,7 +1457,7 @@ pub async fn delete_mail(
         }
 
         for mid in msg_ids {
-            purge_unreferenced_message(&state.db, &mid).await;
+            purge_unreferenced_message(&state.db, &storage, &mid).await;
         }
     } else if let Some(tid) = trash_id {
         let um_ids_to_move: Vec<String> = um_rows
@@ -1554,7 +1540,8 @@ pub async fn bulk_delete(
             for um_row in &um_rows {
                 if let Ok(mid) = um_row.try_get::<String, _>("message_id") {
                     if !size_cache.contains_key(&mid) {
-                        size_cache.insert(mid.clone(), compute_message_storage_bytes(&state.db, &mid).await);
+                        let storage = state.storage_service().await;
+                        size_cache.insert(mid.clone(), compute_message_storage_bytes(&state.db, &storage, &mid).await);
                     }
                 }
                 if let Ok(um_id) = um_row.try_get::<String, _>("id") {
@@ -1596,8 +1583,11 @@ pub async fn bulk_delete(
 
     msg_ids_to_purge.sort();
     msg_ids_to_purge.dedup();
-    for mid in msg_ids_to_purge {
-        purge_unreferenced_message(&state.db, &mid).await;
+    if !msg_ids_to_purge.is_empty() {
+        let storage = state.storage_service().await;
+        for mid in msg_ids_to_purge {
+            purge_unreferenced_message(&state.db, &storage, &mid).await;
+        }
     }
 
     if let Some(ref tid) = trash_id {
@@ -1724,10 +1714,11 @@ pub async fn save_draft(
         .filter(|s| !s.trim().is_empty())
         .map(|s| s.to_string())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let eml_dir = PathBuf::from(&state.config.smtp.archive_dir).join("eml");
-    let _ = fs::create_dir_all(&eml_dir);
-    let eml_path = eml_dir.join(format!("{msg_id}.eml"));
-    fs::write(&eml_path, email_msg.formatted()).map_err(|e| AppError::Internal(e.to_string()))?;
+    let storage = state.storage_service().await;
+    let eml_key = crate::services::storage::StorageService::tenant_eml_key(&user.tenant_id, &msg_id);
+    let eml_storage_path = storage
+        .put_object(&eml_key, &email_msg.formatted(), "message/rfc822")
+        .await?;
 
     let existing: Option<String> = sqlx::query_scalar(
         "SELECT `id` FROM `mail_message` WHERE `id` = ? LIMIT 1",
@@ -1743,7 +1734,7 @@ pub async fn save_draft(
             "UPDATE `mail_message` SET `subject` = ?, `raw_file_path` = ? WHERE `id` = ?",
         )
         .bind(&subject)
-        .bind(eml_path.to_string_lossy().to_string())
+        .bind(&eml_storage_path)
         .bind(&msg_id)
         .execute(&state.db)
         .await?;
@@ -1755,7 +1746,7 @@ pub async fn save_draft(
         .bind(&user.tenant_id)
         .bind(&user.email)
         .bind(&subject)
-        .bind(eml_path.to_string_lossy().to_string())
+        .bind(&eml_storage_path)
         .execute(&state.db)
         .await?;
 
@@ -1801,8 +1792,10 @@ pub async fn retry_mail(
         return Err(AppError::BadRequest("발신 메일만 재발송할 수 있습니다.".to_string()));
     }
     let raw_path: String = row.try_get("raw_file_path").unwrap_or_default();
-    let resolved = resolve_storage_path(&raw_path);
-    let _eml_bytes = fs::read(&resolved)
+    let storage = state.storage_service().await;
+    let _eml_bytes = storage
+        .get_object(&raw_path)
+        .await
         .map_err(|_| AppError::NotFound("원본 EML 파일을 찾을 수 없습니다.".to_string()))?;
 
     sqlx::query("UPDATE `mail_message` SET `status` = 'PROCESSED', `failure_reason` = NULL WHERE `id` = ? AND `tenant_id` = ?")

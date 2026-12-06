@@ -21,7 +21,12 @@ import type {
   DeskTaskKindDto,
 } from '@lemail/shared-types';
 import { deskApi } from '../../lib/deskApi';
-import { KIND_LABELS, PRIORITY_BADGE_CLASSES, PRIORITY_LABELS } from '../../lib/labels';
+import {
+  KIND_LABELS,
+  PRIORITY_BADGE_CLASSES,
+  PRIORITY_LABELS,
+  getOverdueInfo,
+} from '../../lib/labels';
 import { TaskDetailDrawer } from '../../components/kanban/TaskDetailDrawer';
 import { SelectDropdown } from '../../components/common/SelectDropdown';
 
@@ -31,6 +36,8 @@ export default function KanbanHomePage() {
   const router = useRouter();
   const [data, setData] = useState<DeskHomeResponse | null>(null);
   const [kindsByProject, setKindsByProject] = useState<Record<string, DeskTaskKindDto[]>>({});
+  const [labelsByProject, setLabelsByProject] = useState<Record<string, DeskLabelDto[]>>({});
+  const [modulesByProject, setModulesByProject] = useState<Record<string, DeskModuleDto[]>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,21 +104,27 @@ export default function KanbanHomePage() {
         ...res.inProgress,
       ];
       const uniqueProjectIds = Array.from(new Set(allTasks.map((t) => t.projectId)));
-      const kindEntries = await Promise.all(
+      const metaEntries = await Promise.all(
         uniqueProjectIds.map(async (pid) => {
-          try {
-            const ks = await deskApi.listKinds(pid);
-            return [pid, ks] as const;
-          } catch {
-            return [pid, []] as const;
-          }
+          const [ks, ls, ms] = await Promise.all([
+            deskApi.listKinds(pid).catch(() => [] as DeskTaskKindDto[]),
+            deskApi.listLabels(pid).catch(() => [] as DeskLabelDto[]),
+            deskApi.listModules(pid).catch(() => [] as DeskModuleDto[]),
+          ]);
+          return [pid, ks, ls, ms] as const;
         }),
       );
-      const map: Record<string, DeskTaskKindDto[]> = {};
-      for (const [pid, ks] of kindEntries) {
-        map[pid] = [...ks];
+      const kMap: Record<string, DeskTaskKindDto[]> = {};
+      const lMap: Record<string, DeskLabelDto[]> = {};
+      const mMap: Record<string, DeskModuleDto[]> = {};
+      for (const [pid, ks, ls, ms] of metaEntries) {
+        kMap[pid] = [...ks];
+        lMap[pid] = [...ls];
+        mMap[pid] = [...ms];
       }
-      setKindsByProject(map);
+      setKindsByProject(kMap);
+      setLabelsByProject(lMap);
+      setModulesByProject(mMap);
     } catch {
       // ignore
     } finally {
@@ -292,26 +305,31 @@ export default function KanbanHomePage() {
                         const kindObj = projKinds.find((k) => k.code === t.kind);
                         const kindColor = kindObj?.color || '#64748b';
                         const kindName = kindObj?.name || KIND_LABELS[t.kind] || t.kind;
+                        const taskLabels = (labelsByProject[t.projectId] || []).filter((l) =>
+                          t.labelIds.includes(l.id),
+                        );
+                        const taskMod = (modulesByProject[t.projectId] || []).find(
+                          (m) => m.id === t.moduleId,
+                        );
+                        const taskAssignees = users.filter((u) => t.assigneeIds.includes(u.id));
 
                         return (
                           <button
                             key={`${group.key}-${t.id}`}
                             type="button"
                             onClick={() => handleSelectTask(t)}
-                            className={`flex w-full flex-col gap-1 px-4 py-2.5 text-left transition ${
+                            className={`flex w-full flex-col gap-1.5 px-4 py-2.5 text-left transition ${
                               isSelected ? 'bg-[#007aff]/10' : 'hover:bg-[#f5f5f7]/60'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono text-[11px] font-semibold text-[#0071e3]">
-                                  {t.projectKey}-{t.taskNumber}
-                                </span>
+                              <span className="font-mono text-[11px] font-semibold text-[#0071e3]">
+                                {t.projectKey}-{t.taskNumber}
+                              </span>
+                              <div className="flex items-center gap-1">
                                 <span
-                                  className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold"
                                   style={{
-                                    backgroundColor: `${kindColor}1A`,
-                                    borderColor: `${kindColor}40`,
                                     color: kindColor,
                                   }}
                                 >
@@ -321,21 +339,73 @@ export default function KanbanHomePage() {
                                   />
                                   {kindName}
                                 </span>
+                                {t.priority !== 'none' && (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${PRIORITY_BADGE_CLASSES[t.priority]}`}
+                                  >
+                                    {PRIORITY_LABELS[t.priority]}
+                                  </span>
+                                )}
                               </div>
-                              <span className="text-[11px] text-[#86868b]">
-                                {t.dueDate || ''}
-                              </span>
                             </div>
+
                             <div className="truncate text-xs font-semibold text-[#1d1d1f]">
                               {t.title}
                             </div>
-                            {t.priority !== 'none' && (
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${PRIORITY_BADGE_CLASSES[t.priority]}`}
-                                >
-                                  {PRIORITY_LABELS[t.priority]}
-                                </span>
+
+                            {taskLabels.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {taskLabels.map((l) => (
+                                  <span
+                                    key={l.id}
+                                    className="inline-flex items-center gap-1 rounded-full bg-white border border-black/[0.08] px-1.5 py-0.5 text-[10px] text-[#424245]"
+                                  >
+                                    <span
+                                      className="h-1.5 w-1.5 rounded-full"
+                                      style={{ backgroundColor: l.color }}
+                                    />
+                                    {l.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+
+                            {(taskMod || t.dueDate || taskAssignees.length > 0) && (
+                              <div className="flex items-center justify-between gap-2 text-[10px] text-[#86868b]">
+                                <div className="flex items-center gap-1.5 truncate">
+                                  {taskMod && (
+                                    <span className="rounded bg-black/[0.05] px-1.5 py-0.5 font-medium text-[#424245]">
+                                      {taskMod.name}
+                                    </span>
+                                  )}
+                                  {t.dueDate &&
+                                    (() => {
+                                      const { isOverdue, daysLate } = getOverdueInfo(
+                                        t.dueDate,
+                                        t.status,
+                                      );
+                                      return isOverdue ? (
+                                        <span className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600">
+                                          마감: {t.dueDate} · D+{daysLate}
+                                        </span>
+                                      ) : (
+                                        <span>마감: {t.dueDate}</span>
+                                      );
+                                    })()}
+                                </div>
+                                {taskAssignees.length > 0 && (
+                                  <div className="flex -space-x-1 shrink-0">
+                                    {taskAssignees.slice(0, 3).map((u) => (
+                                      <span
+                                        key={u.id}
+                                        title={u.name}
+                                        className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0071e3] text-[9px] font-bold text-white ring-1 ring-white"
+                                      >
+                                        {u.name.slice(0, 1)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </button>

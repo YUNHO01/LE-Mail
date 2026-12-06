@@ -14,6 +14,7 @@ import {
   LogOut,
   X,
   Pin,
+  ExternalLink,
 } from 'lucide-react';
 import type { DeskPinDto, DeskProjectDto } from '@lemail/shared-types';
 import { useAuth } from '../../contexts/AuthContext';
@@ -356,14 +357,23 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
             </div>
           </div>
 
-          {/* 하단 웹메일 이동 */}
+          {/* 하단 웹메일 이동 (기존 named 탭 재사용 및 포커스, 없으면 새 탭) */}
           <div className="pt-2 border-t border-black/[0.06]">
             <a
               href={`${WEB_MAIL_URL}/mail/inbox`}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
+              target="lemail_webmail"
+              onClick={(e) => {
+                e.preventDefault();
+                const win = window.open(`${WEB_MAIL_URL}/mail/inbox`, 'lemail_webmail');
+                win?.focus();
+              }}
+              className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
             >
-              <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
-              <span>웹메일로 이동</span>
+              <span className="flex items-center gap-2">
+                <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
+                <span>웹메일로 이동</span>
+              </span>
+              <ExternalLink className="h-3 w-3 text-[#86868b]" />
             </a>
           </div>
 

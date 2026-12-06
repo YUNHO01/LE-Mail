@@ -7,7 +7,8 @@ pub fn start_background_schedulers(state: AppState) {
     // 0. Daily storage reconciliation (runs at most once per day on startup)
     let st_reconcile = state.clone();
     tokio::spawn(async move {
-        crate::services::entitlement::reconcile_all_tenants_daily(&st_reconcile.db).await;
+        let storage = st_reconcile.storage_service().await;
+        crate::services::entitlement::reconcile_all_tenants_daily(&st_reconcile.db, &storage).await;
     });
 
     // 1. Expired mail backup cleanup (every 1 hour)
@@ -130,20 +131,18 @@ pub fn start_background_schedulers(state: AppState) {
                             let eml = format!(
                                 "From: LEMail Calendar <noreply@lemail.local>\r\nTo: <{user_email}>\r\nSubject: {subj}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n일정 '{title}' 시작 알림입니다.\r\n시작 시각: {start_str}{loc_line}\r\n"
                             );
-                            let now_utc = Utc::now();
-                            let eml_dir = std::path::PathBuf::from(&st_cal.config.smtp.archive_dir)
-                                .join(now_utc.format("%Y").to_string())
-                                .join(now_utc.format("%m").to_string())
-                                .join(now_utc.format("%d").to_string());
-                            let _ = std::fs::create_dir_all(&eml_dir);
-                            let eml_path = eml_dir.join(format!("{msg_id}.eml"));
-                            if std::fs::write(&eml_path, eml.as_bytes()).is_ok() {
+                            let storage = st_cal.storage_service().await;
+                            let eml_key = crate::services::storage::StorageService::tenant_eml_key(
+                                crate::db::DEFAULT_TENANT_ID,
+                                &msg_id,
+                            );
+                            if let Ok(eml_storage_path) = storage.put_object(&eml_key, eml.as_bytes(), "message/rfc822").await {
                                 let _ = sqlx::query(
                                     "INSERT INTO `mail_message` (`id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`) VALUES (?, 'INBOUND', 'noreply@lemail.local', ?, ?, 'PROCESSED')",
                                 )
                                 .bind(&msg_id)
                                 .bind(&subj)
-                                .bind(eml_path.to_string_lossy().to_string())
+                                .bind(&eml_storage_path)
                                 .execute(&st_cal.db)
                                 .await;
                                 let fid: String = inbox_row.try_get("id").unwrap_or_default();

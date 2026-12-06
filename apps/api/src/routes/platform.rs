@@ -1114,7 +1114,8 @@ pub async fn reconcile_platform_tenant_storage(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<TenantStorageReconcileResult>, AppError> {
-    let res = reconcile_tenant_storage(&state.db, &id).await?;
+    let storage = state.storage_service().await;
+    let res = reconcile_tenant_storage(&state.db, &storage, &id).await?;
     Ok(Json(res))
 }
 

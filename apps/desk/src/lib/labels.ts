@@ -47,3 +47,22 @@ export const VISIBILITY_LABELS: Record<DeskProjectVisibility, string> = {
   department: '부서 공유',
   tenant: '전사 공개',
 };
+
+export function getOverdueInfo(
+  dueDate: string | null | undefined,
+  status: DeskTaskStatus,
+): { isOverdue: boolean; daysLate: number } {
+  if (!dueDate || status === 'done') {
+    return { isOverdue: false, daysLate: 0 };
+  }
+  const [y, m, d] = dueDate.split('-').map(Number);
+  if (!y || !m || !d) return { isOverdue: false, daysLate: 0 };
+  const dueTime = new Date(y, m - 1, d).getTime();
+  const now = new Date();
+  const todayTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (dueTime < todayTime) {
+    const daysLate = Math.round((todayTime - dueTime) / (1000 * 60 * 60 * 24));
+    return { isOverdue: true, daysLate };
+  }
+  return { isOverdue: false, daysLate: 0 };
+}

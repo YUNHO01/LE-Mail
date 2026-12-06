@@ -43,8 +43,9 @@ fn step_to_platform_category(step: i32) -> Result<(&'static str, &'static str), 
         3 => Ok(("SMTP_OUTBOUND", "발송 & 릴레이")),
         4 => Ok(("AUTH", "보안 & JWT 인증")),
         5 => Ok(("INFRA", "인프라 (DB & Redis)")),
+        6 => Ok(("STORAGE", "파일 스토리지")),
         _ => Err(AppError::BadRequest(format!(
-            "플랫폼 설정에서 지원하지 않는 단계입니다: {step} (1~5만 지원)"
+            "플랫폼 설정에서 지원하지 않는 단계입니다: {step} (1~6만 지원)"
         ))),
     }
 }
@@ -143,7 +144,7 @@ pub async fn get_step_settings(
     let (category, category_label) = step_to_platform_category(step)?;
     let rows = sqlx::query(
         "SELECT `key`, `value`, `value_type`, `category`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`
-         FROM `system_settings` WHERE `tenant_id` = ? AND `category` = ? AND LOWER(`key`) NOT LIKE 'ams.%' AND LOWER(`key`) NOT LIKE 'ams\\_%' ORDER BY `key` ASC",
+         FROM `system_settings` WHERE `tenant_id` = ? AND `category` = ? AND LOWER(`key`) NOT LIKE 'ams.%' AND LOWER(`key`) NOT LIKE 'ams\\_%' AND `key` <> 'STORAGE_DAILY_RECONCILE_DATE' ORDER BY `key` ASC",
     )
     .bind(DEFAULT_TENANT_ID)
     .bind(category)
@@ -232,6 +233,10 @@ pub async fn save_step_settings(
         if restart_req != "NONE" && target_mod != "NONE" && !restart_modules.contains(&target_mod) {
             restart_modules.push(target_mod);
         }
+    }
+
+    if category == "STORAGE" {
+        state.reload_storage().await;
     }
 
     Ok(Json(serde_json::json!({
@@ -464,6 +469,64 @@ pub async fn test_redis(
         "success": ok,
         "message": if ok { "Redis PING 성공" } else { "Redis 연결 실패" }
     }))
+}
+
+#[utoipa::path(post, path = "/api/platform/settings/test-storage", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "스토리지 연결 테스트 (PLATFORM_ADMIN 전용)")))]
+pub async fn test_storage(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let mut cfg = state.storage_service().await.config;
+
+    let get_str = |k: &str| -> Option<String> {
+        body.get(k)
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+    };
+
+    if let Some(b) = get_str("STORAGE_BACKEND") {
+        cfg.backend = if b.eq_ignore_ascii_case("s3") {
+            crate::services::storage::StorageBackend::S3
+        } else {
+            crate::services::storage::StorageBackend::LocalFs
+        };
+    }
+    if let Some(p) = get_str("STORAGE_BASE_PATH").filter(|s| !s.is_empty()) {
+        cfg.base_path = std::path::PathBuf::from(p);
+    }
+    if let Some(ep) = get_str("S3_ENDPOINT") {
+        cfg.s3_endpoint = if ep.is_empty() { None } else { Some(ep) };
+    }
+    if let Some(r) = get_str("S3_REGION").filter(|s| !s.is_empty()) {
+        cfg.s3_region = r;
+    }
+    if let Some(b) = get_str("S3_BUCKET") {
+        cfg.s3_bucket = if b.is_empty() { None } else { Some(b) };
+    }
+    if let Some(ak) = get_str("S3_ACCESS_KEY_ID") {
+        if !ak.contains("••••") && !ak.contains("****") {
+            cfg.s3_access_key_id = if ak.is_empty() { None } else { Some(ak) };
+        }
+    }
+    if let Some(sk) = get_str("S3_SECRET_ACCESS_KEY") {
+        if !sk.is_empty() && !sk.contains("••••") && !sk.contains("****") {
+            cfg.s3_secret_access_key = Some(sk);
+        }
+    }
+    if let Some(fps) = body.get("S3_FORCE_PATH_STYLE") {
+        if let Some(b) = fps.as_bool() {
+            cfg.s3_force_path_style = b;
+        } else if let Some(s) = fps.as_str() {
+            cfg.s3_force_path_style = matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes");
+        }
+    }
+
+    let probe = crate::services::storage::StorageService::from_config(cfg);
+    match probe.test_connection().await {
+        Ok(msg) => Json(serde_json::json!({ "success": true, "message": msg })),
+        Err(e) => Json(serde_json::json!({ "success": false, "message": e.to_string() })),
+    }
 }
 
 #[utoipa::path(post, path = "/api/platform/settings/restart-module", tag = "Platform Settings", security(("bearerAuth" = [])), responses((status = 200, description = "서브 모듈 재시작 (PLATFORM_ADMIN 전용)")))]

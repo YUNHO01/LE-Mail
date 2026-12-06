@@ -12,6 +12,7 @@ use crate::protocol::response::ImapResponse;
 use crate::services::db::DbService;
 use crate::services::license::ImapLicenseService;
 use crate::services::redis::RedisService;
+use crate::services::storage::ImapStorageService;
 use crate::utils::imap_utils::ImapUtils;
 use bytes::BytesMut;
 use std::io;
@@ -34,6 +35,7 @@ pub struct AppContext {
     pub db: DbService,
     pub redis: RedisService,
     pub license: ImapLicenseService,
+    pub storage: ImapStorageService,
     pub archive_dir: PathBuf,
 }
 

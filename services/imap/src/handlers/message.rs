@@ -254,10 +254,8 @@ impl MessageHandler {
                         literal: None,
                     });
                 } else if upper_item == "RFC822.SIZE" {
-                    let size = Self::resolve_raw_file_path(&msg.raw_file_path)
-                        .and_then(|p| fs::metadata(p).ok())
-                        .map(|m| m.len())
-                        .unwrap_or(0);
+                    let storage = session.ctx().storage.client().await;
+                    let size = storage.head_object_size(&msg.raw_file_path).await;
                     parts.push(FetchPart {
                         text: format!("RFC822.SIZE {size}"),
                         literal: None,
@@ -278,10 +276,8 @@ impl MessageHandler {
                         literal: None,
                     });
                 } else if upper_item == "BODYSTRUCTURE" || upper_item == "BODY" {
-                    let size = Self::resolve_raw_file_path(&msg.raw_file_path)
-                        .and_then(|p| fs::metadata(p).ok())
-                        .map(|m| m.len())
-                        .unwrap_or(0);
+                    let storage = session.ctx().storage.client().await;
+                    let size = storage.head_object_size(&msg.raw_file_path).await;
                     parts.push(FetchPart {
                         text: format!(
                             "BODYSTRUCTURE (\"TEXT\" \"HTML\" (\"CHARSET\" \"UTF-8\") NIL NIL \"8BIT\" {size} 100 NIL NIL NIL NIL)"
@@ -294,7 +290,8 @@ impl MessageHandler {
                     || upper_item == "RFC822.HEADER"
                     || upper_item == "RFC822.TEXT"
                 {
-                    let raw_eml = Self::load_or_synthesize_eml(&msg, &to_recipients);
+                    let storage = session.ctx().storage.client().await;
+                    let raw_eml = Self::load_or_synthesize_eml(&storage, &msg, &to_recipients).await;
                     let mut return_item_name = String::new();
                     let mut content_buf: Vec<u8> = raw_eml.clone();
 
@@ -408,11 +405,13 @@ impl MessageHandler {
         Ok(())
     }
 
-    fn load_or_synthesize_eml(msg: &EnrichedUserMail, to_recipients: &[String]) -> Vec<u8> {
-        if let Some(resolved) = Self::resolve_raw_file_path(&msg.raw_file_path) {
-            if let Ok(bytes) = fs::read(&resolved) {
-                return bytes;
-            }
+    async fn load_or_synthesize_eml(
+        storage: &crate::services::storage::ImapStorageClient,
+        msg: &EnrichedUserMail,
+        to_recipients: &[String],
+    ) -> Vec<u8> {
+        if let Some(bytes) = storage.get_object(&msg.raw_file_path).await {
+            return bytes;
         }
 
         let encoded_subject = match &msg.subject {
@@ -908,7 +907,12 @@ impl MessageHandler {
         Ok(())
     }
 
-    async fn purge_unreferenced_message(db: &DbService, message_id: &str, raw_file_path: &str) {
+    async fn purge_unreferenced_message(
+        db: &DbService,
+        storage: &crate::services::storage::ImapStorageClient,
+        message_id: &str,
+        raw_file_path: &str,
+    ) {
         let rem: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_mail WHERE message_id = ?")
             .bind(message_id)
             .fetch_one(db.pool())
@@ -918,9 +922,7 @@ impl MessageHandler {
             return;
         }
 
-        if let Some(resolved_raw) = Self::resolve_raw_file_path(raw_file_path) {
-            let _ = fs::remove_file(resolved_raw);
-        }
+        storage.delete_object(raw_file_path).await;
 
         if let Ok(att_paths) = sqlx::query_scalar::<_, String>(
             "SELECT storage_path FROM mail_attachment WHERE message_id = ?",
@@ -929,29 +931,8 @@ impl MessageHandler {
         .fetch_all(db.pool())
         .await
         {
-            let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             for ap in att_paths {
-                let direct = PathBuf::from(&ap);
-                let resolved = if direct.is_file() {
-                    Some(direct)
-                } else {
-                    let cleaned = ap.strip_prefix("./").or_else(|| ap.strip_prefix(".\\")).unwrap_or(&ap);
-                    [
-                        cwd.join(cleaned),
-                        cwd.join("../apps/api").join(cleaned),
-                        cwd.join("../../apps/api").join(cleaned),
-                    ]
-                    .into_iter()
-                    .find(|c| c.is_file())
-                };
-                if let Some(path) = resolved {
-                    let _ = fs::remove_file(&path);
-                    if let Some(parent) = path.parent() {
-                        if parent.file_name().and_then(|n| n.to_str()) == Some(message_id) {
-                            let _ = fs::remove_dir(parent);
-                        }
-                    }
-                }
+                storage.delete_object(&ap).await;
             }
         }
 
@@ -978,6 +959,7 @@ impl MessageHandler {
         };
 
         let db = session.ctx().db.clone();
+        let storage = session.ctx().storage.client().await;
         let all_messages = Self::get_mailbox_messages(&db, &user.id, &mailbox.id, true).await;
         let to_expunge: Vec<EnrichedUserMail> =
             all_messages.into_iter().filter(|m| m.is_deleted).collect();
@@ -990,7 +972,7 @@ impl MessageHandler {
                 .execute(db.pool())
                 .await;
             if del_res.as_ref().is_ok_and(|r| r.rows_affected() > 0) {
-                Self::purge_unreferenced_message(&db, &msg.message_id, &msg.raw_file_path).await;
+                Self::purge_unreferenced_message(&db, &storage, &msg.message_id, &msg.raw_file_path).await;
             }
             session
                 .write_str(&format!("* {expunged_seq} EXPUNGE\r\n"))

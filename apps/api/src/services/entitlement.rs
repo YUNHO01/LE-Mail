@@ -551,6 +551,7 @@ pub async fn consume_mcp_quota(state: &AppState, tenant_id: &str) -> Result<(), 
 /// 하루에 한 번만 실행 가능하도록 `tenant_usage_counters.last_reconciled_at` 날짜를 검증합니다.
 pub async fn reconcile_tenant_storage(
     db: &sqlx::MySqlPool,
+    storage: &crate::services::storage::StorageService,
     tenant_id: &str,
 ) -> Result<TenantStorageReconcileResult, AppError> {
     let last_run: Option<chrono::NaiveDateTime> = sqlx::query_scalar(
@@ -610,8 +611,7 @@ pub async fn reconcile_tenant_storage(
         let eml_bytes: i64 = if raw_path.is_empty() {
             0
         } else {
-            let resolved = crate::routes::mail::resolve_storage_path(&raw_path);
-            std::fs::metadata(resolved).map(|m| m.len() as i64).unwrap_or(0)
+            i64::try_from(storage.head_object_size(&raw_path).await).unwrap_or(0)
         };
         let msg_bytes = eml_bytes + att_bytes;
         mail_used_bytes = mail_used_bytes.saturating_add(msg_bytes.saturating_mul(copy_count));
@@ -664,7 +664,10 @@ pub async fn reconcile_tenant_storage(
 }
 
 /// 서버 기동 시 하루 1회만 전체 테넌트의 초기/일일 용량 정합성을 자동 보정합니다.
-pub async fn reconcile_all_tenants_daily(db: &sqlx::MySqlPool) {
+pub async fn reconcile_all_tenants_daily(
+    db: &sqlx::MySqlPool,
+    storage: &crate::services::storage::StorageService,
+) {
     let today_key: String = sqlx::query_scalar("SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d')")
         .fetch_one(db)
         .await
@@ -692,7 +695,7 @@ pub async fn reconcile_all_tenants_daily(db: &sqlx::MySqlPool) {
 
     let mut updated_count = 0usize;
     for tid in tenant_ids {
-        if reconcile_tenant_storage(db, &tid).await.is_ok() {
+        if reconcile_tenant_storage(db, storage, &tid).await.is_ok() {
             updated_count += 1;
         }
     }

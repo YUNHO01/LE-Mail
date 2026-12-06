@@ -416,13 +416,11 @@ pub async fn get_my_storage_usage(
     .await
     .unwrap_or_default();
 
-    let eml_bytes: i64 = eml_paths
-        .iter()
-        .map(|p| {
-            let resolved = crate::routes::mail::resolve_storage_path(p);
-            std::fs::metadata(resolved).map(|m| m.len() as i64).unwrap_or(0)
-        })
-        .sum();
+    let storage = state.storage_service().await;
+    let mut eml_bytes: i64 = 0;
+    for p in &eml_paths {
+        eml_bytes += i64::try_from(storage.head_object_size(p).await).unwrap_or(0);
+    }
     let used_bytes = att_bytes + eml_bytes;
 
     let used_mb = ((used_bytes as f64 / (1024.0 * 1024.0)) * 100.0).round() / 100.0;

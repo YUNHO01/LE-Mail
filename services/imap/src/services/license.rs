@@ -7,7 +7,7 @@ use rsa::signature::Verifier;
 use rsa::RsaPublicKey;
 use serde::Serialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use sqlx::Row;
 use std::collections::BTreeMap;
 use std::env;
@@ -127,38 +127,6 @@ impl ImapLicenseService {
         DEFAULT_LICENSE_PUBLIC_KEY.to_string()
     }
 
-    pub fn get_license_file_path() -> Option<PathBuf> {
-        let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-
-        if let Ok(custom) = env::var("LICENSE_FILE_PATH") {
-            if !custom.trim().is_empty() {
-                let p = PathBuf::from(&custom);
-                let resolved = if p.is_absolute() { p } else { cwd.join(p) };
-                if resolved.is_file() {
-                    return Some(resolved);
-                }
-            }
-        }
-
-        let candidates = vec![
-            cwd.join("license/lemail-license.lic"),
-            cwd.join("../api/license/lemail-license.lic"),
-            cwd.join("../../apps/api/license/lemail-license.lic"),
-            cwd.join("apps/api/license/lemail-license.lic"),
-            cwd.join("../../license/lemail-license.lic"),
-            cwd.join("license_dev.lic"),
-            cwd.join("../../license_dev.lic"),
-        ];
-
-        candidates.into_iter().find(|p| p.is_file())
-    }
-
-    /// 라이선스 파일 내용(`trim()`)의 SHA-256 hex 해시 계산 (Node `calculateHash`와 동일)
-    pub fn calculate_hash(content: &str) -> String {
-        let mut hasher = Sha256::new();
-        hasher.update(content.trim().as_bytes());
-        hex::encode(hasher.finalize())
-    }
 
     /// Node의 `JSON.stringify(payload, Object.keys(payload).sort())`와
     /// 바이트 단위로 동일한 Canonical JSON 문자열을 생성합니다.
@@ -259,123 +227,13 @@ impl ImapLicenseService {
         let db_max_users: i32 = row.try_get("max_users").unwrap_or(0);
         let db_expires_at: Option<NaiveDateTime> = row.try_get("expires_at").ok().flatten();
         let db_is_unlimited: bool = row.try_get("is_unlimited").unwrap_or(false);
-        let db_file_hash: String = row.try_get("file_hash").unwrap_or_default();
         let db_license_raw: String = row.try_get("license_raw").unwrap_or_default();
         let db_signature: String = row.try_get("signature").unwrap_or_default();
 
-        // 3. 디스크 라이선스 파일 탐색
-        let Some(lic_file_path) = Self::get_license_file_path() else {
-            let mut res = LicenseStatusResult::invalid(
-                "라이선스 파일과 DB 불일치: 서버 디스크에 라이선스 파일이 누락되었습니다.",
-            );
-            res.license_id = Some(db_license_id);
-            res.organization_name = Some(db_org);
-            res.current_users = Some(current_users);
-            return res;
-        };
-
-        // 4. 디스크 파일 읽기 및 해시 대조
-        let file_content = match fs::read_to_string(&lic_file_path) {
-            Ok(c) => c,
-            Err(e) => {
-                let mut res = LicenseStatusResult::invalid(format!(
-                    "라이선스 파일을 읽을 수 없습니다: {e}"
-                ));
-                res.license_id = Some(db_license_id);
-                res.organization_name = Some(db_org);
-                res.current_users = Some(current_users);
-                return res;
-            }
-        };
-
-        let file_hash = Self::calculate_hash(&file_content);
-        if file_hash != db_file_hash {
-            let mut res = LicenseStatusResult::invalid(
-                "라이선스 무결성 위반: 라이선스 파일 해시가 DB와 일치하지 않습니다 (변조 감지).",
-            );
-            res.license_id = Some(db_license_id);
-            res.organization_name = Some(db_org);
-            res.current_users = Some(current_users);
-            return res;
-        }
-
-        // 5. 파일 구조 파싱 및 제품 식별자 검증
-        let parsed: Value = match serde_json::from_str(&file_content) {
-            Ok(v) => v,
-            Err(_) => {
-                let mut res = LicenseStatusResult::invalid("라이선스 파일 포맷이 올바르지 않습니다.");
-                res.license_id = Some(db_license_id);
-                res.current_users = Some(current_users);
-                return res;
-            }
-        };
-
-        let payload = match parsed.get("payload") {
-            Some(p) if p.is_object() => p,
+        // 3. DB 내부 서명 원문(license_raw) 파싱 및 제품 식별자 검증 (무상태 RSA-SHA256 검증)
+        let db_raw_payload: Value = match serde_json::from_str::<Value>(&db_license_raw) {
+            Ok(v) if v.is_object() => v,
             _ => {
-                let mut res = LicenseStatusResult::invalid(
-                    "라이선스 파일의 페이로드 또는 서명이 누락되었습니다.",
-                );
-                res.license_id = Some(db_license_id);
-                res.current_users = Some(current_users);
-                return res;
-            }
-        };
-        let signature = match parsed.get("signature").and_then(|s| s.as_str()) {
-            Some(s) if !s.is_empty() => s,
-            _ => {
-                let mut res = LicenseStatusResult::invalid(
-                    "라이선스 파일의 페이로드 또는 서명이 누락되었습니다.",
-                );
-                res.license_id = Some(db_license_id);
-                res.current_users = Some(current_users);
-                return res;
-            }
-        };
-
-        let payload_product = payload.get("product").and_then(|v| v.as_str()).unwrap_or("");
-        if payload_product != "LEMail" {
-            let mut res = LicenseStatusResult::invalid(format!(
-                "타 제품({})의 라이선스는 LEMail에서 사용할 수 없습니다.",
-                if payload_product.is_empty() {
-                    "근태관리 등"
-                } else {
-                    payload_product
-                }
-            ));
-            res.license_id = payload
-                .get("licenseId")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            res.organization_name = payload
-                .get("organizationName")
-                .and_then(|v| v.as_str())
-                .map(String::from);
-            res.current_users = Some(current_users);
-            return res;
-        }
-
-        // 6. 파일 Payload ↔ DB 컬럼 상호 일치 검증
-        let is_id_match = payload.get("licenseId").and_then(|v| v.as_str()) == Some(db_license_id.as_str());
-        let is_org_match = payload.get("organizationName").and_then(|v| v.as_str()) == Some(db_org.as_str());
-        let is_users_match = payload.get("maxUsers").and_then(|v| v.as_i64()) == Some(db_max_users as i64);
-        let is_prod_match = payload_product == db_product;
-        let is_sig_match = signature == db_signature;
-
-        if !is_id_match || !is_org_match || !is_users_match || !is_prod_match || !is_sig_match {
-            let mut res = LicenseStatusResult::invalid(
-                "라이선스 파일과 DB 정보가 일치하지 않습니다 (DB 컬럼 변조 감지).",
-            );
-            res.license_id = Some(db_license_id);
-            res.organization_name = Some(db_org);
-            res.current_users = Some(current_users);
-            return res;
-        }
-
-        // 7. DB 내부 서명 원문(license_raw)과 DB 컬럼 대조
-        let db_raw_payload: Value = match serde_json::from_str(&db_license_raw) {
-            Ok(v) => v,
-            Err(_) => {
                 let mut res = LicenseStatusResult::invalid(
                     "DB에 저장된 원본 라이선스 데이터가 손상되었습니다.",
                 );
@@ -385,10 +243,34 @@ impl ImapLicenseService {
             }
         };
 
+        let payload_product = db_raw_payload.get("product").and_then(|v| v.as_str()).unwrap_or("");
+        if payload_product != "LEMail" {
+            let mut res = LicenseStatusResult::invalid(format!(
+                "타 제품({})의 라이선스는 LEMail에서 사용할 수 없습니다.",
+                if payload_product.is_empty() {
+                    "근태관리 등"
+                } else {
+                    payload_product
+                }
+            ));
+            res.license_id = db_raw_payload
+                .get("licenseId")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            res.organization_name = db_raw_payload
+                .get("organizationName")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            res.current_users = Some(current_users);
+            return res;
+        }
+
+        // 4. DB 컬럼 정보와 서명 원문(license_raw) 상호 일치 검증
         if db_raw_payload.get("maxUsers").and_then(|v| v.as_i64()) != Some(db_max_users as i64)
             || db_raw_payload.get("organizationName").and_then(|v| v.as_str()) != Some(db_org.as_str())
             || db_raw_payload.get("licenseId").and_then(|v| v.as_str()) != Some(db_license_id.as_str())
-            || db_raw_payload.get("product").and_then(|v| v.as_str()) != Some("LEMail")
+            || payload_product != db_product
+            || db_signature.is_empty()
         {
             let mut res = LicenseStatusResult::invalid(
                 "DB 컬럼 정보가 서명 원본과 일치하지 않습니다 (DB 변조 감지).",
@@ -399,9 +281,9 @@ impl ImapLicenseService {
             return res;
         }
 
-        // 8. RSA-SHA256 전자서명 수학적 검증
+        // 5. RSA-SHA256 전자서명 수학적 검증
         let pub_key_pem = self.load_public_key().await;
-        let canonical = match Self::canonical_payload_json(payload) {
+        let canonical = match Self::canonical_payload_json(&db_raw_payload) {
             Some(c) => c,
             None => {
                 let mut res = LicenseStatusResult::invalid("라이선스 페이로드 직렬화 실패.");
@@ -410,9 +292,9 @@ impl ImapLicenseService {
             }
         };
 
-        if !Self::verify_signature(&canonical, signature, &pub_key_pem) {
+        if !Self::verify_signature(&canonical, &db_signature, &pub_key_pem) {
             let mut res = LicenseStatusResult::invalid(
-                "라이선스 전자서명 검증에 실패했습니다. 키가 불일치하거나 파일이 변조되었습니다.",
+                "라이선스 전자서명 검증에 실패했습니다. 키가 불일치하거나 데이터가 변조되었습니다.",
             );
             res.license_id = Some(db_license_id);
             res.organization_name = Some(db_org);

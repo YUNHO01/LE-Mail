@@ -554,6 +554,32 @@
         ]
       }
     },
+    "/api/ai/desk/parse": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "operationId": "parse_desk_task_ai",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "AI 칸반 할 일 파싱"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/ai/mail/analyze-image": {
       "post": {
         "tags": [
@@ -5705,6 +5731,32 @@
         ]
       }
     },
+    "/api/platform/settings/test-storage": {
+      "post": {
+        "tags": [
+          "Platform Settings"
+        ],
+        "operationId": "test_storage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "스토리지 연결 테스트 (PLATFORM_ADMIN 전용)"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/platform/tenants": {
       "get": {
         "tags": [
@@ -8652,7 +8704,25 @@
           "sourceMailId"
         ],
         "properties": {
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "laneId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
             "type": [
               "string",
               "null"
@@ -9658,6 +9728,12 @@
             ]
           },
           "messageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender": {
             "type": [
               "string",
               "null"

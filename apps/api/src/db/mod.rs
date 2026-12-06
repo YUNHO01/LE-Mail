@@ -256,7 +256,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `system_settings` (
     `id` VARCHAR(36) PRIMARY KEY,
-    `category` ENUM('SERVER', 'SMTP_INBOUND', 'SMTP_OUTBOUND', 'AUTH', 'INFRA', 'AI') NOT NULL DEFAULT 'SERVER',
+    `category` ENUM('SERVER', 'SMTP_INBOUND', 'SMTP_OUTBOUND', 'AUTH', 'INFRA', 'AI', 'STORAGE') NOT NULL DEFAULT 'SERVER',
     `key` VARCHAR(100) NOT NULL UNIQUE,
     `value` TEXT NULL,
     `value_type` ENUM('string', 'number', 'boolean', 'json') NOT NULL DEFAULT 'string',
@@ -297,6 +297,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `summary` TEXT NOT NULL,
     `action_items_json` TEXT NULL,
     `key_dates_json` TEXT NULL,
+    `structured_data_json` TEXT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE INDEX `uq_user_mail_ai_summary` (`user_id`, `message_id`),
@@ -750,7 +751,7 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `calendar_event` ADD COLUMN `reminder_channel` VARCHAR(20) NOT NULL DEFAULT 'BOTH' AFTER `reminder_minutes_before`;",
     "ALTER TABLE `calendar_event` ADD COLUMN `reminder_sent_at` DATETIME NULL AFTER `reminder_channel`;",
     // system_settings & user_ai_settings
-    "ALTER TABLE `system_settings` MODIFY COLUMN `category` ENUM('SERVER', 'SMTP_INBOUND', 'SMTP_OUTBOUND', 'AUTH', 'INFRA', 'AI') NOT NULL DEFAULT 'SERVER';",
+    "ALTER TABLE `system_settings` MODIFY COLUMN `category` ENUM('SERVER', 'SMTP_INBOUND', 'SMTP_OUTBOUND', 'AUTH', 'INFRA', 'AI', 'STORAGE') NOT NULL DEFAULT 'SERVER';",
     "ALTER TABLE `user_ai_settings` ADD COLUMN `auto_summarize_on_read` BOOLEAN NOT NULL DEFAULT FALSE AFTER `preferred_language`;",
     // Multi-tenant Phase 1: role expansion & tenant_id on all tenant-scoped tables
     "ALTER TABLE `user` MODIFY COLUMN `role` ENUM('PLATFORM_ADMIN', 'TENANT_ADMIN', 'SYSTEM_ADMIN', 'USER') NOT NULL DEFAULT 'USER';",
@@ -784,6 +785,7 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `user_ai_settings` ADD INDEX `idx_user_ai_tenant` (`tenant_id`);",
     "ALTER TABLE `user_mail_ai_summaries` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
     "ALTER TABLE `user_mail_ai_summaries` ADD INDEX `idx_user_ai_sum_tenant` (`tenant_id`);",
+    "ALTER TABLE `user_mail_ai_summaries` ADD COLUMN `structured_data_json` TEXT NULL AFTER `key_dates_json`;",
     "ALTER TABLE `mail_backup` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
     "ALTER TABLE `mail_backup` ADD INDEX `idx_backup_tenant` (`tenant_id`);",
     "ALTER TABLE `contact_group` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
@@ -1015,6 +1017,33 @@ async fn seed_tenant_baseline(pool: &MySqlPool) {
     .bind(DEFAULT_TENANT_ID)
     .execute(pool)
     .await;
+
+    let storage_seeds: [(&str, &str, &str, &str, bool, bool, &str); 8] = [
+        ("00000000-0000-0000-0000-000000000311", "STORAGE_BACKEND", "local", "string", false, false, "스토리지 백엔드 (local: 로컬 디스크, s3: AWS S3 또는 호환 스토리지)"),
+        ("00000000-0000-0000-0000-000000000312", "STORAGE_BASE_PATH", "./archive", "string", false, false, "로컬 스토리지 기본 루트 경로"),
+        ("00000000-0000-0000-0000-000000000313", "S3_ENDPOINT", "", "string", false, false, "커스텀 S3 엔드포인트 (AWS S3는 비워둠, MinIO/R2는 URL 입력)"),
+        ("00000000-0000-0000-0000-000000000314", "S3_REGION", "ap-northeast-2", "string", false, false, "S3 리전 (예: ap-northeast-2)"),
+        ("00000000-0000-0000-0000-000000000315", "S3_BUCKET", "", "string", false, false, "S3 버킷 이름"),
+        ("00000000-0000-0000-0000-000000000316", "S3_ACCESS_KEY_ID", "", "string", true, false, "S3 Access Key ID (AES-256-GCM 암호화)"),
+        ("00000000-0000-0000-0000-000000000317", "S3_SECRET_ACCESS_KEY", "", "string", true, true, "S3 Secret Access Key (AES-256-GCM 암호화)"),
+        ("00000000-0000-0000-0000-000000000318", "S3_FORCE_PATH_STYLE", "false", "boolean", false, false, "S3 Path-Style 접근 강제 (MinIO 등 호환 스토리지용 true)"),
+    ];
+    for (id, key, val, vtype, is_enc, is_sec, desc) in storage_seeds {
+        let _ = sqlx::query(
+            "INSERT IGNORE INTO `system_settings` (`id`, `tenant_id`, `category`, `key`, `value`, `value_type`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`)
+             VALUES (?, ?, 'STORAGE', ?, ?, ?, ?, ?, 'NONE', 'NONE', ?)",
+        )
+        .bind(id)
+        .bind(DEFAULT_TENANT_ID)
+        .bind(key)
+        .bind(val)
+        .bind(vtype)
+        .bind(is_enc)
+        .bind(is_sec)
+        .bind(desc)
+        .execute(pool)
+        .await;
+    }
 }
 
 async fn migrate_tenant_composite_indexes(pool: &MySqlPool) {

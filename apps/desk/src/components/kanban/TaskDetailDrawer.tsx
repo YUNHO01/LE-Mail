@@ -105,6 +105,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOverFile, setDragOverFile] = useState(false);
+  const [editorHeight, setEditorHeight] = useState<number>(240);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [assigneeFocused, setAssigneeFocused] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -122,7 +123,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     deskApi.listComments(task.id).then(setComments).catch(() => {});
     deskApi.listHistory(task.id).then(setHistory).catch(() => {});
     deskApi.listAttachments(task.id).then(setAttachments).catch(() => {});
-  }, [task]);
+  }, [task?.id]);
 
   if (!task) {
     if (mode === 'inline') {
@@ -240,6 +241,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     }
   };
 
+  const handleStartResizeEditor = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = editorHeight;
+    const onMove = (ev: PointerEvent) => {
+      setEditorHeight(Math.max(140, Math.min(720, startH + (ev.clientY - startY))));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) await uploadSingleFile(file);
@@ -286,10 +302,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             {projectKey}-{task.taskNumber}
           </span>
           <span
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold"
             style={{
-              backgroundColor: `${currentKindColor}1A`,
-              borderColor: `${currentKindColor}40`,
               color: currentKindColor,
             }}
           >
@@ -302,15 +316,42 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           {saving && <span className="text-[11px] text-[#86868b]">저장 중...</span>}
         </div>
         <div className="flex items-center gap-1.5">
+          {task.sourceMailId && (
+            <button
+              type="button"
+              onClick={() => {
+                const url = `${WEB_MAIL_URL}/mail/${encodeURIComponent(task.sourceMailId!)}?popup=1`;
+                const width = 980;
+                const height = 760;
+                const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+                const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+                const popup = window.open(
+                  url,
+                  `lemail_mail_${task.sourceMailId}`,
+                  `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+                );
+                if (popup) {
+                  popup.focus();
+                } else {
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                }
+              }}
+              title="원본 메일 새창으로 보기"
+              aria-label="원본 메일 새창으로 보기"
+              className="rounded-lg p-1.5 text-[#424245] hover:bg-black/[0.05] hover:text-[#0071e3] transition"
+            >
+              <Mail className="h-3.5 w-3.5" />
+            </button>
+          )}
           {onTogglePin && (
             <button
               type="button"
               onClick={() => onTogglePin(task)}
               title={isPinned ? '고정 해제' : '사이드바에 고정'}
-              className={`rounded-lg border px-2 py-1 text-xs font-medium transition ${
+              className={`rounded-lg p-1.5 text-xs font-medium transition ${
                 isPinned
-                  ? 'border-[#0071e3]/30 bg-[#0071e3]/10 text-[#0071e3]'
-                  : 'border-black/[0.08] text-[#424245] hover:bg-black/[0.04]'
+                  ? 'bg-[#0071e3]/10 text-[#0071e3]'
+                  : 'text-[#424245] hover:bg-black/[0.05]'
               }`}
             >
               <Pin className="h-3.5 w-3.5" />
@@ -321,7 +362,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               type="button"
               onClick={handleArchiveToggle}
               title={task.archivedAt ? '보관함에서 복원' : '보관함으로 이동'}
-              className="flex items-center gap-1 rounded-lg border border-black/[0.08] px-2.5 py-1 text-xs font-medium text-[#424245] hover:bg-black/[0.04]"
+              className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-[#424245] hover:bg-black/[0.05] transition"
             >
               {task.archivedAt ? (
                 <>
@@ -391,21 +432,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       <div className="flex-1 overflow-y-auto p-5">
         {tab === 'details' && (
           <div className="space-y-4">
-            {task.sourceMailId && (
-              <a
-                href={`${WEB_MAIL_URL}/mail/view/${task.sourceMailId}`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between rounded-lg border border-[#0071e3]/20 bg-[#0071e3]/5 px-3 py-2 text-xs font-medium text-[#0071e3] hover:bg-[#0071e3]/10 transition"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Mail className="h-3.5 w-3.5" />
-                  <span>원본 메일에서 생성된 업무</span>
-                </span>
-                <span>웹메일 보기 →</span>
-              </a>
-            )}
-
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">제목</label>
               <input
@@ -495,6 +521,20 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     }
                   }}
                 />
+                {dueDate &&
+                  task.status !== 'done' &&
+                  (() => {
+                    const now = new Date();
+                    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+                      2,
+                      '0',
+                    )}-${String(now.getDate()).padStart(2, '0')}`;
+                    return dueDate < todayYmd ? (
+                      <p className="mt-1 text-[11px] font-medium text-amber-600">
+                        과거 날짜가 선택되어 지연된 업무로 표시됩니다.
+                      </p>
+                    ) : null;
+                  })()}
               </div>
 
               {modules.length > 0 && (
@@ -662,23 +702,41 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             )}
 
             <div>
-              <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">내용</label>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-[11px] font-semibold text-[#86868b]">내용</label>
+                <span className="text-[10px] text-[#86868b]">하단 경계 드래그로 높이 조절</span>
+              </div>
               <div className="overflow-hidden rounded-xl border border-black/[0.1] bg-white">
                 <QuillEditor
                   key={task.id}
                   value={notes}
                   readOnly={!canWrite}
-                  minHeight="220px"
+                  minHeight="140px"
+                  height={`${editorHeight}px`}
                   placeholder="업무 상세 내용을 입력하세요... (이미지 붙여넣기/드래그 지원)"
-                  onChange={(html) => setNotes(html)}
-                  onBlur={(html) => {
-                    if (canWrite && html !== (task.notes || '')) {
+                  onChange={(html) => {
+                    setNotes(html);
+                    if (canWrite) {
                       void syncRemovedInlineImages(html);
-                      void handlePatch({ notes: html });
+                    }
+                  }}
+                  onBlur={(html) => {
+                    if (canWrite) {
+                      void syncRemovedInlineImages(html);
+                      if (html !== (task.notes || '')) {
+                        void handlePatch({ notes: html });
+                      }
                     }
                   }}
                   onUploadImage={handleInlineImageUpload}
                 />
+                <div
+                  onPointerDown={handleStartResizeEditor}
+                  title="드래그하여 에디터 높이 조절"
+                  className="flex h-3 w-full cursor-ns-resize items-center justify-center border-t border-black/[0.06] bg-[#f5f5f7]/60 hover:bg-[#0071e3]/10 transition-colors"
+                >
+                  <span className="h-0.5 w-8 rounded-full bg-black/[0.2]" />
+                </div>
               </div>
             </div>
 

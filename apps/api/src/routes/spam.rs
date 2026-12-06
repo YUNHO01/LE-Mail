@@ -303,8 +303,8 @@ pub async fn drop_quarantine(
         .execute(&state.db)
         .await?;
     if res.rows_affected() > 0 {
-        let resolved = crate::routes::mail::resolve_storage_path(&rp);
-        let _ = std::fs::remove_file(resolved);
+        let storage = state.storage_service().await;
+        let _ = storage.delete_object(&rp).await;
     }
     Ok(Json(serde_json::json!({ "success": true, "id": id })))
 }
@@ -692,9 +692,11 @@ pub async fn purge_expired_quarantine(
         .bind(days)
         .execute(&state.db)
         .await?;
-    for p in paths {
-        let resolved = crate::routes::mail::resolve_storage_path(&p);
-        let _ = std::fs::remove_file(resolved);
+    if !paths.is_empty() {
+        let storage = state.storage_service().await;
+        for p in paths {
+            let _ = storage.delete_object(&p).await;
+        }
     }
     Ok(Json(serde_json::json!({ "success": true, "deleted": res.rows_affected() })))
 }

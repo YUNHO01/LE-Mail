@@ -31,6 +31,7 @@ import {
   PRIORITY_BADGE_CLASSES,
   PRIORITY_LABELS,
   STATUS_LABELS,
+  getOverdueInfo,
 } from '../../../../lib/labels';
 import { TaskDetailDrawer } from '../../../../components/kanban/TaskDetailDrawer';
 import { SelectDropdown } from '../../../../components/common/SelectDropdown';
@@ -41,9 +42,6 @@ const TABS = [
   { id: 'board', label: '보드' },
   { id: 'list', label: '목록' },
   { id: 'overview', label: '개요' },
-  { id: 'modules', label: '모듈' },
-  { id: 'cycles', label: '사이클' },
-  { id: 'labels', label: '라벨' },
   { id: 'archive', label: '보관함' },
   { id: 'settings', label: '설정' },
 ] as const;
@@ -126,6 +124,8 @@ export default function ProjectSpacePage() {
   const [themeIntensity, setThemeIntensity] = useState(50);
   const [themeGrain, setThemeGrain] = useState(0);
   const [inviteUserId, setInviteUserId] = useState('');
+  const [inviteQuery, setInviteQuery] = useState('');
+  const [inviteFocused, setInviteFocused] = useState(false);
   const [inviteRole, setInviteRole] = useState<'member' | 'viewer' | 'owner'>('member');
 
   const [loading, setLoading] = useState(true);
@@ -301,9 +301,6 @@ export default function ProjectSpacePage() {
       {/* 웹메일 캘린더 스타일 상단 헤더 바 (사이드바 h-12와 1px 오차 없이 정렬) */}
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-black/[0.08] bg-white px-5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="rounded-md bg-[#0071e3]/10 px-2 py-0.5 font-mono text-xs font-bold text-[#0071e3] shrink-0">
-            {project.projectKey}
-          </span>
           <h1 className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate">
             {project.name}
           </h1>
@@ -662,10 +659,8 @@ export default function ProjectSpacePage() {
                                 </span>
                                 <div className="flex items-center gap-1">
                                   <span
-                                    className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                    className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[10px] font-bold"
                                     style={{
-                                      backgroundColor: `${kindColor}1A`,
-                                      borderColor: `${kindColor}40`,
                                       color: kindColor,
                                     }}
                                   >
@@ -715,7 +710,21 @@ export default function ProjectSpacePage() {
                                           {taskMod.name}
                                         </span>
                                       )}
-                                      {showMeta.due && t.dueDate && <span>마감: {t.dueDate}</span>}
+                                      {showMeta.due &&
+                                        t.dueDate &&
+                                        (() => {
+                                          const { isOverdue, daysLate } = getOverdueInfo(
+                                            t.dueDate,
+                                            t.status,
+                                          );
+                                          return isOverdue ? (
+                                            <span className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600">
+                                              마감: {t.dueDate} · D+{daysLate}
+                                            </span>
+                                          ) : (
+                                            <span>마감: {t.dueDate}</span>
+                                          );
+                                        })()}
                                     </div>
                                     {showMeta.assignee && taskAssignees.length > 0 && (
                                       <div className="flex -space-x-1 shrink-0">
@@ -849,24 +858,117 @@ export default function ProjectSpacePage() {
               {filteredTasks.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[#86868b]">표시할 업무가 없습니다.</div>
               ) : (
-                filteredTasks.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setSelectedTask(t)}
-                    className={`flex w-full flex-col gap-1 px-4 py-2.5 text-left transition ${
-                      selectedTask?.id === t.id ? 'bg-[#007aff]/10' : 'hover:bg-[#f5f5f7]/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-[#0071e3]">
-                        {project.projectKey}-{t.taskNumber}
-                      </span>
-                      <span className="text-[11px] text-[#86868b]">{STATUS_LABELS[t.status]}</span>
-                    </div>
-                    <div className="truncate text-xs font-semibold text-[#1d1d1f]">{t.title}</div>
-                  </button>
-                ))
+                filteredTasks.map((t) => {
+                  const kindObj = kinds.find((k) => k.code === t.kind);
+                  const kindColor = kindObj?.color || '#64748b';
+                  const kindName = kindObj?.name || KIND_LABELS[t.kind] || t.kind;
+                  const taskLabels = labels.filter((l) => t.labelIds.includes(l.id));
+                  const taskMod = modules.find((m) => m.id === t.moduleId);
+                  const taskAssignees = users.filter((u) => t.assigneeIds.includes(u.id));
+
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setSelectedTask(t)}
+                      className={`flex w-full flex-col gap-1.5 px-4 py-2.5 text-left transition ${
+                        selectedTask?.id === t.id ? 'bg-[#007aff]/10' : 'hover:bg-[#f5f5f7]/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-semibold text-[#0071e3]">
+                            {project.projectKey}-{t.taskNumber}
+                          </span>
+                          <span className="text-[10px] text-[#86868b]">
+                            · {STATUS_LABELS[t.status]}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold"
+                            style={{
+                              color: kindColor,
+                            }}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: kindColor }}
+                            />
+                            {kindName}
+                          </span>
+                          {t.priority !== 'none' && (
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${PRIORITY_BADGE_CLASSES[t.priority]}`}
+                            >
+                              {PRIORITY_LABELS[t.priority]}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="truncate text-xs font-semibold text-[#1d1d1f]">
+                        {t.title}
+                      </div>
+
+                      {taskLabels.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {taskLabels.map((l) => (
+                            <span
+                              key={l.id}
+                              className="inline-flex items-center gap-1 rounded-full bg-white border border-black/[0.08] px-1.5 py-0.5 text-[10px] text-[#424245]"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: l.color }}
+                              />
+                              {l.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {(taskMod || t.dueDate || taskAssignees.length > 0) && (
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#86868b]">
+                          <div className="flex items-center gap-1.5 truncate">
+                            {taskMod && (
+                              <span className="rounded bg-black/[0.05] px-1.5 py-0.5 font-medium text-[#424245]">
+                                {taskMod.name}
+                              </span>
+                            )}
+                            {t.dueDate &&
+                              (() => {
+                                const { isOverdue, daysLate } = getOverdueInfo(
+                                  t.dueDate,
+                                  t.status,
+                                );
+                                return isOverdue ? (
+                                  <span className="inline-flex items-center rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-600">
+                                    마감: {t.dueDate} · D+{daysLate}
+                                  </span>
+                                ) : (
+                                  <span>마감: {t.dueDate}</span>
+                                );
+                              })()}
+                          </div>
+                          {taskAssignees.length > 0 && (
+                            <div className="flex -space-x-1 shrink-0">
+                              {taskAssignees.slice(0, 3).map((u) => (
+                                <span
+                                  key={u.id}
+                                  title={u.name}
+                                  className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0071e3] text-[9px] font-bold text-white ring-1 ring-white"
+                                >
+                                  {u.name.slice(0, 1)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })
               )}
             </div>
 
@@ -928,208 +1030,6 @@ export default function ProjectSpacePage() {
             </div>
           )}
 
-          {activeTab === 'modules' && (
-            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
-              {canWrite && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!newModName.trim()) return;
-                    const created = await deskApi.createModule(project.id, {
-                      name: newModName.trim(),
-                    });
-                    setModules((prev) => [...prev, created]);
-                    setNewModName('');
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newModName}
-                    onChange={(e) => setNewModName(e.target.value)}
-                    placeholder="새 모듈(에픽) 이름 입력..."
-                    className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
-                  >
-                    모듈 추가
-                  </button>
-                </form>
-              )}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {modules.map((m) => (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between rounded-lg border border-black/[0.08] p-3.5"
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-[#1d1d1f]">{m.name}</div>
-                      <div className="mt-0.5 text-[11px] text-[#86868b]">
-                        {m.description || '설명 없음'}
-                      </div>
-                    </div>
-                    {canWrite && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deskApi.deleteModule(m.id);
-                          setModules((prev) => prev.filter((x) => x.id !== m.id));
-                        }}
-                        className="rounded p-1 text-[#86868b] hover:text-red-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'cycles' && (
-            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
-              {canWrite && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!newCycleName.trim() || !newCycleStart || !newCycleEnd) return;
-                    const created = await deskApi.createCycle(project.id, {
-                      name: newCycleName.trim(),
-                      startDate: newCycleStart,
-                      endDate: newCycleEnd,
-                    });
-                    setCycles((prev) => [created, ...prev]);
-                    setNewCycleName('');
-                  }}
-                  className="flex flex-wrap gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newCycleName}
-                    onChange={(e) => setNewCycleName(e.target.value)}
-                    placeholder="사이클명 (예: 2026-12 1주차)"
-                    className="flex-1 min-w-[180px] rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
-                  />
-                  <div className="w-36">
-                    <DatePicker
-                      size="sm"
-                      value={newCycleStart}
-                      placeholder="시작일"
-                      onChange={setNewCycleStart}
-                    />
-                  </div>
-                  <div className="w-36">
-                    <DatePicker
-                      size="sm"
-                      value={newCycleEnd}
-                      placeholder="종료일"
-                      onChange={setNewCycleEnd}
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
-                  >
-                    사이클 추가
-                  </button>
-                </form>
-              )}
-              <div className="space-y-2">
-                {cycles.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex items-center justify-between rounded-lg border border-black/[0.08] px-3.5 py-2.5 text-xs"
-                  >
-                    <div>
-                      <span className="font-semibold text-[#1d1d1f]">{c.name}</span>
-                      <span className="ml-3 text-[#86868b]">
-                        {c.startDate} ~ {c.endDate}
-                      </span>
-                    </div>
-                    {canWrite && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deskApi.deleteCycle(c.id);
-                          setCycles((prev) => prev.filter((x) => x.id !== c.id));
-                        }}
-                        className="rounded p-1 text-[#86868b] hover:text-red-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'labels' && (
-            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
-              {canWrite && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!newLabelName.trim()) return;
-                    const created = await deskApi.createLabel(project.id, {
-                      name: newLabelName.trim(),
-                      color: newLabelColor,
-                    });
-                    setLabels((prev) => [...prev, created]);
-                    setNewLabelName('');
-                  }}
-                  className="flex gap-2 items-center"
-                >
-                  <ColorPickerPopover
-                    value={newLabelColor}
-                    onChange={setNewLabelColor}
-                  />
-                  <input
-                    type="text"
-                    value={newLabelName}
-                    onChange={(e) => setNewLabelName(e.target.value)}
-                    placeholder="새 라벨 이름 (예: 긴급, 프론트엔드)"
-                    className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
-                  >
-                    라벨 추가
-                  </button>
-                </form>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {labels.map((l) => (
-                  <span
-                    key={l.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#f5f5f7] px-3 py-1 text-xs font-medium text-[#1d1d1f]"
-                  >
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: l.color }}
-                    />
-                    {l.name}
-                    {canWrite && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deskApi.deleteLabel(l.id);
-                          setLabels((prev) => prev.filter((x) => x.id !== l.id));
-                        }}
-                        className="ml-1 text-[#86868b] hover:text-red-600"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
           {activeTab === 'archive' && (
             <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-2">
               {archivedTasks.length === 0 ? (
@@ -1167,11 +1067,23 @@ export default function ProjectSpacePage() {
           )}
 
           {activeTab === 'settings' && (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
+              {/* 좌측 컬럼: 프로젝트 설정, 멤버 및 권한, 업무 유형, 모듈, 라벨 */}
+              <div className="space-y-5">
               {/* 프로젝트 정보 */}
               <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
                 <h2 className="text-sm font-bold text-[#1d1d1f]">프로젝트 설정</h2>
                 <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="mb-1 block font-semibold text-[#86868b]">프로젝트 키</label>
+                    <input
+                      type="text"
+                      readOnly
+                      disabled
+                      value={project.projectKey}
+                      className="w-full rounded-lg border border-black/[0.08] bg-[#f5f5f7] px-3 py-2 font-mono font-semibold text-[#1d1d1f]"
+                    />
+                  </div>
                   <div>
                     <label className="mb-1 block font-semibold text-[#86868b]">프로젝트 이름</label>
                     <input
@@ -1217,80 +1129,8 @@ export default function ProjectSpacePage() {
                 </div>
               </div>
 
-              {/* 멤버 관리 */}
-              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
-                <h2 className="text-sm font-bold text-[#1d1d1f]">멤버 및 권한 관리</h2>
-                {isOwner && (
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!inviteUserId) return;
-                      await deskApi.upsertMember(project.id, {
-                        userId: inviteUserId,
-                        role: inviteRole,
-                      });
-                      const list = await deskApi.listMembers(project.id);
-                      setMembers(list);
-                    }}
-                    className="flex gap-2 text-xs"
-                  >
-                    <div className="flex-1">
-                      <SelectDropdown
-                        size="sm"
-                        fullWidth
-                        value={inviteUserId}
-                        placeholder="임직원 선택..."
-                        onChange={setInviteUserId}
-                        options={[
-                          { value: '', label: '임직원 선택...' },
-                          ...users.map((u) => ({
-                            value: u.id,
-                            label: `${u.name} (${u.email})`,
-                          })),
-                        ]}
-                      />
-                    </div>
-                    <SelectDropdown
-                      size="sm"
-                      value={inviteRole}
-                      onChange={(v) => setInviteRole(v as 'owner' | 'member' | 'viewer')}
-                      options={[
-                        { value: 'member', label: '멤버' },
-                        { value: 'viewer', label: '뷰어' },
-                        { value: 'owner', label: '소유자' },
-                      ]}
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-lg bg-[#0071e3] px-3 py-2 font-semibold text-white"
-                    >
-                      추가
-                    </button>
-                  </form>
-                )}
-
-                <div className="space-y-2">
-                  {members.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-center justify-between rounded-lg border border-black/[0.06] px-3 py-2 text-xs"
-                    >
-                      <div>
-                        <span className="font-semibold text-[#1d1d1f]">
-                          {m.userName || m.userId}
-                        </span>
-                        <span className="ml-2 text-[#86868b]">{m.userEmail}</span>
-                      </div>
-                      <span className="rounded-full bg-[#f5f5f7] px-2.5 py-0.5 text-[11px] font-medium text-[#424245]">
-                        {m.role === 'owner' ? '소유자' : m.role === 'member' ? '멤버' : '뷰어'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
               {/* 업무 유형 관리 */}
-              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4 lg:col-span-2">
+              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
                 <div>
                   <h2 className="text-sm font-bold text-[#1d1d1f]">업무 유형 관리</h2>
                   <p className="mt-0.5 text-[11px] text-[#86868b]">
@@ -1332,7 +1172,7 @@ export default function ProjectSpacePage() {
                   </form>
                 )}
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {kinds.map((k) => (
                     <div
                       key={k.id}
@@ -1404,6 +1244,322 @@ export default function ProjectSpacePage() {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              {/* 모듈(에픽) 관리 */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+                <h2 className="text-sm font-bold text-[#1d1d1f]">모듈(에픽) 관리</h2>
+                {canWrite && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newModName.trim()) return;
+                      const created = await deskApi.createModule(project.id, {
+                        name: newModName.trim(),
+                      });
+                      setModules((prev) => [...prev, created]);
+                      setNewModName('');
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={newModName}
+                      onChange={(e) => setNewModName(e.target.value)}
+                      placeholder="새 모듈(에픽) 이름 입력..."
+                      className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      모듈 추가
+                    </button>
+                  </form>
+                )}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {modules.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between rounded-lg border border-black/[0.08] p-3"
+                    >
+                      <div className="text-xs font-bold text-[#1d1d1f]">{m.name}</div>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deskApi.deleteModule(m.id);
+                            setModules((prev) => prev.filter((x) => x.id !== m.id));
+                          }}
+                          className="rounded p-1 text-[#86868b] hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 라벨 관리 */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+                <h2 className="text-sm font-bold text-[#1d1d1f]">라벨 관리</h2>
+                {canWrite && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newLabelName.trim()) return;
+                      const created = await deskApi.createLabel(project.id, {
+                        name: newLabelName.trim(),
+                        color: newLabelColor,
+                      });
+                      setLabels((prev) => [...prev, created]);
+                      setNewLabelName('');
+                    }}
+                    className="flex gap-2 items-center"
+                  >
+                    <ColorPickerPopover
+                      value={newLabelColor}
+                      onChange={setNewLabelColor}
+                    />
+                    <input
+                      type="text"
+                      value={newLabelName}
+                      onChange={(e) => setNewLabelName(e.target.value)}
+                      placeholder="새 라벨 이름 (예: 긴급, 프론트엔드)"
+                      className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      라벨 추가
+                    </button>
+                  </form>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {labels.map((l) => (
+                    <span
+                      key={l.id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#f5f5f7] px-3 py-1 text-xs font-medium text-[#1d1d1f]"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: l.color }}
+                      />
+                      {l.name}
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deskApi.deleteLabel(l.id);
+                            setLabels((prev) => prev.filter((x) => x.id !== l.id));
+                          }}
+                          className="ml-1 text-[#86868b] hover:text-red-600"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              </div>
+
+              {/* 우측 컬럼: 멤버 및 권한 관리 + 사이클(스프린트) 관리 */}
+              <div className="space-y-5">
+                <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+                  <h2 className="text-sm font-bold text-[#1d1d1f]">멤버 및 권한 관리</h2>
+                  {isOwner && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!inviteUserId) return;
+                        await deskApi.upsertMember(project.id, {
+                          userId: inviteUserId,
+                          role: inviteRole,
+                        });
+                        const list = await deskApi.listMembers(project.id);
+                        setMembers(list);
+                        setInviteUserId('');
+                        setInviteQuery('');
+                      }}
+                      className="flex gap-2 text-xs"
+                    >
+                      <div className="relative flex-1">
+                        <input
+                          type="text"
+                          value={inviteQuery}
+                          onFocus={() => setInviteFocused(true)}
+                          onBlur={() => setTimeout(() => setInviteFocused(false), 150)}
+                          onChange={(e) => {
+                            setInviteQuery(e.target.value);
+                            setInviteUserId('');
+                            setInviteFocused(true);
+                          }}
+                          placeholder="이름 또는 이메일 검색 후 선택"
+                          className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/15"
+                        />
+                        {inviteFocused &&
+                          inviteQuery.trim().length > 0 &&
+                          !inviteUserId &&
+                          (() => {
+                            const q = inviteQuery.trim().toLowerCase();
+                            const memberIds = new Set(members.map((m) => m.userId));
+                            const candidates = users
+                              .filter(
+                                (u) =>
+                                  !memberIds.has(u.id) &&
+                                  (u.name.toLowerCase().includes(q) ||
+                                    u.email.toLowerCase().includes(q)),
+                              )
+                              .slice(0, 8);
+                            if (candidates.length === 0) {
+                              return (
+                                <div className="absolute left-0 right-0 top-full z-30 mt-1 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
+                                  일치하는 임직원이 없습니다.
+                                </div>
+                              );
+                            }
+                            return (
+                              <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-black/[0.1] bg-white p-1 shadow-lg">
+                                {candidates.map((u) => (
+                                  <button
+                                    key={u.id}
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      setInviteUserId(u.id);
+                                      setInviteQuery(`${u.name} (${u.email})`);
+                                      setInviteFocused(false);
+                                    }}
+                                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[#f5f5f7] transition"
+                                  >
+                                    <span className="font-semibold text-[#1d1d1f]">{u.name}</span>
+                                    <span className="text-[11px] text-[#86868b]">{u.email}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
+                      </div>
+                      <SelectDropdown
+                        size="sm"
+                        value={inviteRole}
+                        onChange={(v) => setInviteRole(v as 'owner' | 'member' | 'viewer')}
+                        options={[
+                          { value: 'member', label: '멤버' },
+                          { value: 'viewer', label: '뷰어' },
+                          { value: 'owner', label: '소유자' },
+                        ]}
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-[#0071e3] px-3 py-2 font-semibold text-white"
+                      >
+                        추가
+                      </button>
+                    </form>
+                  )}
+
+                  <div className="space-y-2">
+                    {members.map((m) => (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between rounded-lg border border-black/[0.06] px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-[#1d1d1f]">
+                            {m.userName || m.userId}
+                          </span>
+                          <span className="ml-2 text-[#86868b]">{m.userEmail}</span>
+                        </div>
+                        <span className="rounded-full bg-[#f5f5f7] px-2.5 py-0.5 text-[11px] font-medium text-[#424245]">
+                          {m.role === 'owner' ? '소유자' : m.role === 'member' ? '멤버' : '뷰어'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 사이클(스프린트) 관리 */}
+                <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+                  <h2 className="text-sm font-bold text-[#1d1d1f]">사이클(스프린트) 관리</h2>
+                {canWrite && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newCycleName.trim() || !newCycleStart || !newCycleEnd) return;
+                      const created = await deskApi.createCycle(project.id, {
+                        name: newCycleName.trim(),
+                        startDate: newCycleStart,
+                        endDate: newCycleEnd,
+                      });
+                      setCycles((prev) => [created, ...prev]);
+                      setNewCycleName('');
+                    }}
+                    className="flex flex-wrap gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={newCycleName}
+                      onChange={(e) => setNewCycleName(e.target.value)}
+                      placeholder="사이클명 (예: 2026-12 1주차)"
+                      className="flex-1 min-w-[180px] rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                    />
+                    <div className="w-36">
+                      <DatePicker
+                        size="sm"
+                        value={newCycleStart}
+                        placeholder="시작일"
+                        onChange={setNewCycleStart}
+                      />
+                    </div>
+                    <div className="w-36">
+                      <DatePicker
+                        size="sm"
+                        value={newCycleEnd}
+                        placeholder="종료일"
+                        onChange={setNewCycleEnd}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
+                    >
+                      사이클 추가
+                    </button>
+                  </form>
+                )}
+                <div className="space-y-2">
+                  {cycles.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between rounded-lg border border-black/[0.08] px-3.5 py-2.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#1d1d1f]">{c.name}</span>
+                        <span className="ml-3 text-[#86868b]">
+                          {c.startDate} ~ {c.endDate}
+                        </span>
+                      </div>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deskApi.deleteCycle(c.id);
+                            setCycles((prev) => prev.filter((x) => x.id !== c.id));
+                          }}
+                          className="rounded p-1 text-[#86868b] hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
               </div>
             </div>
           )}

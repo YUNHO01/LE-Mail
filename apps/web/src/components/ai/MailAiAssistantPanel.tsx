@@ -8,6 +8,7 @@ import {
   Languages,
   UserPlus,
   CalendarPlus,
+  Kanban,
   Image as ImageIcon,
   Loader2,
   CheckCircle2,
@@ -18,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { fetchApi, contactsApi } from '@/lib/api';
+import { DatePicker } from '@/components/common/DatePicker';
 import { useAiAssistant } from '@/hooks/useAiAssistant';
 import {
   AiImageAnalysisResultDto,
@@ -25,6 +27,7 @@ import {
   AiMailSummaryResultDto,
   AiParsedCalendarEventDto,
   AiParsedContactDto,
+  AiParsedDeskTaskDto,
 } from '@lemail/shared-types';
 
 interface AttachmentItem {
@@ -99,6 +102,9 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
   const [draftResult, setDraftResult] = useState<AiMailDraftResultDto | null>(null);
   const [contactDraft, setContactDraft] = useState<AiParsedContactDto | null>(null);
   const [calendarDraft, setCalendarDraft] = useState<AiParsedCalendarEventDto | null>(null);
+  const [deskTaskDraft, setDeskTaskDraft] = useState<AiParsedDeskTaskDto | null>(null);
+  const [deskProjects, setDeskProjects] = useState<{ id: string; name: string; projectKey: string }[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [imageResult, setImageResult] = useState<AiImageAnalysisResultDto | null>(null);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
@@ -150,6 +156,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     setDraftResult(null);
     setContactDraft(null);
     setCalendarDraft(null);
+    setDeskTaskDraft(null);
     setImageResult(null);
   };
 
@@ -159,6 +166,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     setDraftResult(null);
     setContactDraft(null);
     setCalendarDraft(null);
+    setDeskTaskDraft(null);
     setImageResult(null);
     setAutoSummarizing(false);
 
@@ -284,7 +292,17 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     }
   };
 
-  const handleExtractContact = async () => {
+  const handleExtractContact = async (forceAi = false) => {
+    if (!forceAi && summaryResult?.extractedContact) {
+      setError(null);
+      setStatusMsg(null);
+      setDraftResult(null);
+      setCalendarDraft(null);
+      setDeskTaskDraft(null);
+      setImageResult(null);
+      setContactDraft(summaryResult.extractedContact);
+      return;
+    }
     try {
       resetResults();
       setBusyAction('contact');
@@ -329,7 +347,21 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     }
   };
 
-  const handleExtractCalendar = async () => {
+  const handleExtractCalendar = async (forceAi = false) => {
+    if (!forceAi && summaryResult?.extractedCalendar) {
+      setError(null);
+      setStatusMsg(null);
+      setDraftResult(null);
+      setContactDraft(null);
+      setDeskTaskDraft(null);
+      setImageResult(null);
+      setCalendarDraft({
+        ...summaryResult.extractedCalendar,
+        startAt: formatDateTime24(summaryResult.extractedCalendar.startAt),
+        endAt: formatDateTime24(summaryResult.extractedCalendar.endAt),
+      });
+      return;
+    }
     try {
       resetResults();
       setBusyAction('calendar');
@@ -371,6 +403,93 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
       });
       setStatusMsg('일정이 캘린더에 등록되었습니다.');
       setCalendarDraft(null);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const loadDeskProjects = async () => {
+    try {
+      const projects = await fetchApi<{ id: string; name: string; projectKey: string }[]>('/desk/projects');
+      const list = Array.isArray(projects) ? projects : [];
+      setDeskProjects(list);
+      if (list.length > 0 && !list.some((p) => p.id === selectedProjectId)) {
+        setSelectedProjectId(list[0].id);
+      }
+      return list;
+    } catch {
+      return [];
+    }
+  };
+
+  const handleExtractDeskTask = async (forceAi = false) => {
+    if (!forceAi && summaryResult?.extractedDeskTask) {
+      setError(null);
+      setStatusMsg(null);
+      setDraftResult(null);
+      setContactDraft(null);
+      setCalendarDraft(null);
+      setImageResult(null);
+      setDeskTaskDraft(summaryResult.extractedDeskTask);
+      await loadDeskProjects();
+      return;
+    }
+    try {
+      resetResults();
+      setBusyAction('desk');
+      const [res] = await Promise.all([
+        fetchApi<AiParsedDeskTaskDto>('/ai/desk/parse', {
+          method: 'POST',
+          body: JSON.stringify({
+            rawText: bodyText || bodyHtml || '',
+            subject,
+            senderName,
+            senderEmail,
+            referenceDate: new Date().toISOString(),
+          }),
+        }),
+        loadDeskProjects(),
+      ]);
+      setDeskTaskDraft(res);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSaveDeskTask = async () => {
+    if (!deskTaskDraft) return;
+    if (!selectedProjectId) {
+      setError('업무 데스크에 등록할 프로젝트를 선택해 주세요.');
+      return;
+    }
+    if (!deskTaskDraft.title.trim()) {
+      setError('할 일 제목을 입력해 주세요.');
+      return;
+    }
+    try {
+      setBusyAction('save-desk');
+      const created = await fetchApi<{ taskNumber?: number }>('/desk/tasks/from-mail', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: selectedProjectId,
+          title: deskTaskDraft.title.trim(),
+          notes: deskTaskDraft.notes || undefined,
+          priority: deskTaskDraft.priority || 'medium',
+          dueDate: deskTaskDraft.dueDate || undefined,
+          sourceMailId: mailId,
+        }),
+      });
+      const proj = deskProjects.find((p) => p.id === selectedProjectId);
+      setStatusMsg(
+        proj && created?.taskNumber
+          ? `칸반(${proj.projectKey}-${created.taskNumber})에 할 일이 등록되었습니다.`
+          : '칸반에 할 일이 등록되었습니다.',
+      );
+      setDeskTaskDraft(null);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -446,7 +565,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
           </button>
 
           {isToolsOpen && (
-            <div className="absolute right-0 top-full mt-1.5 w-52 rounded-xl border border-black/[0.08] bg-white py-1.5 shadow-xl z-40">
+            <div className="absolute right-0 top-full mt-1.5 min-w-[15.5rem] w-max rounded-xl border border-black/[0.08] bg-white py-1.5 shadow-xl z-40">
               <button
                 type="button"
                 disabled={isBusy}
@@ -454,9 +573,9 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
                   setIsToolsOpen(false);
                   handleDraft('reply');
                 }}
-                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center gap-2 transition"
+                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center gap-2 whitespace-nowrap transition"
               >
-                <Reply className="h-3.5 w-3.5 text-[#0071e3]" />
+                <Reply className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
                 <span>답장 초안 작성</span>
               </button>
               <button
@@ -466,9 +585,9 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
                   setIsToolsOpen(false);
                   handleDraft('translate');
                 }}
-                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center gap-2 transition"
+                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center gap-2 whitespace-nowrap transition"
               >
-                <Languages className="h-3.5 w-3.5 text-[#0071e3]" />
+                <Languages className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
                 <span>한국어 번역</span>
               </button>
               <button
@@ -478,10 +597,17 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
                   setIsToolsOpen(false);
                   handleExtractContact();
                 }}
-                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center gap-2 transition"
+                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center justify-between gap-3 whitespace-nowrap transition"
               >
-                <UserPlus className="h-3.5 w-3.5 text-[#0071e3]" />
-                <span>서명에서 연락처 추출</span>
+                <span className="flex items-center gap-2">
+                  <UserPlus className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
+                  <span>서명에서 연락처 추출</span>
+                </span>
+                {summaryResult?.extractedContact && (
+                  <span className="shrink-0 whitespace-nowrap rounded bg-[#0071e3]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#0071e3]">
+                    요약됨
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -490,10 +616,36 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
                   setIsToolsOpen(false);
                   handleExtractCalendar();
                 }}
-                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center gap-2 transition"
+                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center justify-between gap-3 whitespace-nowrap transition"
               >
-                <CalendarPlus className="h-3.5 w-3.5 text-[#0071e3]" />
-                <span>본문에서 일정 추출</span>
+                <span className="flex items-center gap-2">
+                  <CalendarPlus className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
+                  <span>본문에서 일정 추출</span>
+                </span>
+                {summaryResult?.extractedCalendar && (
+                  <span className="shrink-0 whitespace-nowrap rounded bg-[#0071e3]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#0071e3]">
+                    요약됨
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  setIsToolsOpen(false);
+                  handleExtractDeskTask();
+                }}
+                className="w-full px-3 py-1.5 text-left text-xs text-[#1d1d1f] hover:bg-[#007aff]/10 hover:text-[#0071e3] flex items-center justify-between gap-3 whitespace-nowrap transition"
+              >
+                <span className="flex items-center gap-2">
+                  <Kanban className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
+                  <span>본문에서 칸반 할 일 추출</span>
+                </span>
+                {summaryResult?.extractedDeskTask && (
+                  <span className="shrink-0 whitespace-nowrap rounded bg-[#0071e3]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#0071e3]">
+                    요약됨
+                  </span>
+                )}
               </button>
 
               {canAnalyzeImage && imageCandidates.length > 0 && (
@@ -605,6 +757,45 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
               </ul>
             </div>
           )}
+          {(summaryResult.extractedContact ||
+            summaryResult.extractedCalendar ||
+            summaryResult.extractedDeskTask) && (
+            <div className="pt-1.5 border-t border-black/[0.06] flex flex-wrap items-center gap-1.5">
+              {summaryResult.extractedContact && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleExtractContact(false)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#0071e3]/25 bg-[#0071e3]/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#0071e3] hover:bg-[#0071e3]/[0.12] disabled:opacity-40 transition"
+                >
+                  <UserPlus className="h-3 w-3" />
+                  서명 연락처 등록
+                </button>
+              )}
+              {summaryResult.extractedCalendar && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleExtractCalendar(false)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#0071e3]/25 bg-[#0071e3]/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#0071e3] hover:bg-[#0071e3]/[0.12] disabled:opacity-40 transition"
+                >
+                  <CalendarPlus className="h-3 w-3" />
+                  추출된 일정 등록
+                </button>
+              )}
+              {summaryResult.extractedDeskTask && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleExtractDeskTask(false)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#0071e3]/25 bg-[#0071e3]/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#0071e3] hover:bg-[#0071e3]/[0.12] disabled:opacity-40 transition"
+                >
+                  <Kanban className="h-3 w-3" />
+                  추출된 칸반 할 일 등록
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -699,15 +890,26 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
               className="rounded-lg border border-black/[0.08] px-2.5 py-1.5 focus:border-[#0071e3] focus:outline-none"
             />
           </div>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={handleSaveContact}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062c4]"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            주소록에 저장
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleSaveContact}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062c4]"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              주소록에 저장
+            </button>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => handleExtractContact(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              AI로 다시 추출
+            </button>
+          </div>
         </div>
       )}
 
@@ -749,15 +951,122 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
               className="rounded-lg border border-black/[0.08] px-2.5 py-1.5 sm:col-span-2 focus:border-[#0071e3] focus:outline-none"
             />
           </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleSaveCalendar}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062c4]"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" />
+              일정에 저장
+            </button>
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => handleExtractCalendar(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              AI로 다시 추출
+            </button>
+          </div>
+        </div>
+      )}
+
+      {deskTaskDraft && (
+        <div className="relative rounded-xl border border-black/[0.08] bg-white p-4 text-xs space-y-2.5">
           <button
             type="button"
-            disabled={isBusy}
-            onClick={handleSaveCalendar}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062c4]"
+            onClick={() => setDeskTaskDraft(null)}
+            aria-label="칸반 할 일 추출 닫기"
+            title="닫기"
+            className="absolute right-3 top-3 text-[#86868b] hover:text-[#1d1d1f]"
           >
-            <CalendarPlus className="h-3.5 w-3.5" />
-            일정에 저장
+            <X className="h-3.5 w-3.5" />
           </button>
+          <p className="font-semibold text-[#1d1d1f]">칸반 할 일 등록</p>
+          {deskProjects.length === 0 ? (
+            <p className="text-[#86868b]">
+              업무 데스크에 등록된 프로젝트가 없습니다. 먼저 업무 데스크에서 프로젝트를 생성해 주세요.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <select
+                  value={selectedProjectId}
+                  onChange={(e) => setSelectedProjectId(e.target.value)}
+                  aria-label="칸반 프로젝트 선택"
+                  className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 focus:border-[#0071e3] focus:outline-none"
+                >
+                  {deskProjects.map((proj) => (
+                    <option key={proj.id} value={proj.id}>
+                      [{proj.projectKey}] {proj.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={deskTaskDraft.priority || 'medium'}
+                  onChange={(e) =>
+                    setDeskTaskDraft({
+                      ...deskTaskDraft,
+                      priority: e.target.value as AiParsedDeskTaskDto['priority'],
+                    })
+                  }
+                  aria-label="우선순위 선택"
+                  className="rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 focus:border-[#0071e3] focus:outline-none"
+                >
+                  <option value="none">우선순위: 없음</option>
+                  <option value="low">우선순위: 낮음</option>
+                  <option value="medium">우선순위: 보통</option>
+                  <option value="high">우선순위: 높음</option>
+                  <option value="urgent">우선순위: 긴급</option>
+                </select>
+                <DatePicker
+                  value={deskTaskDraft.dueDate || ''}
+                  onChange={(dateStr) =>
+                    setDeskTaskDraft({ ...deskTaskDraft, dueDate: dateStr || null })
+                  }
+                  placeholder="마감일 선택"
+                  size="sm"
+                  allowClear
+                />
+                <input
+                  value={deskTaskDraft.title}
+                  onChange={(e) => setDeskTaskDraft({ ...deskTaskDraft, title: e.target.value })}
+                  placeholder="할 일 제목"
+                  className="rounded-lg border border-black/[0.08] px-2.5 py-1.5 sm:col-span-3 focus:border-[#0071e3] focus:outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={deskTaskDraft.notes || ''}
+                  onChange={(e) => setDeskTaskDraft({ ...deskTaskDraft, notes: e.target.value })}
+                  placeholder="세부 내용 (선택)"
+                  className="rounded-lg border border-black/[0.08] px-2.5 py-1.5 sm:col-span-3 focus:border-[#0071e3] focus:outline-none resize-none"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleSaveDeskTask}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062c4] disabled:opacity-40"
+                >
+                  <Kanban className="h-3.5 w-3.5" />
+                  칸반에 할 일 등록
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleExtractDeskTask(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f]"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  AI로 다시 추출
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

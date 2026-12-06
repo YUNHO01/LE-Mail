@@ -87,25 +87,6 @@ pub fn format_brand_name(status: &SystemLicenseInfo) -> String {
     "LEMail".to_string()
 }
 
-pub fn resolve_license_file_path() -> PathBuf {
-    if let Ok(env_path) = env::var("LICENSE_FILE_PATH") {
-        if !env_path.trim().is_empty() {
-            return PathBuf::from(env_path);
-        }
-    }
-    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let candidates = [
-        cwd.join("license/lemail-license.lic"),
-        cwd.join("apps/api/license/lemail-license.lic"),
-        cwd.join("../api/license/lemail-license.lic"),
-    ];
-    for p in &candidates {
-        if p.exists() {
-            return p.clone();
-        }
-    }
-    candidates[0].clone()
-}
 
 pub fn resolve_public_key_pem() -> String {
     if let Ok(env_key) = env::var("LICENSE_PUBLIC_KEY") {
@@ -194,126 +175,47 @@ pub async fn get_license_status(pool: &MySqlPool) -> Result<SystemLicenseInfo, A
     let is_unlimited: bool = row.try_get("is_unlimited").unwrap_or(false);
     let issued_at_raw: Option<NaiveDateTime> = row.try_get("issued_at").ok().flatten();
     let created_at_raw: Option<NaiveDateTime> = row.try_get("created_at").ok().flatten();
-    let db_file_hash: String = row.try_get("file_hash").unwrap_or_default();
     let license_raw: String = row.try_get("license_raw").unwrap_or_default();
     let db_signature: String = row.try_get("signature").unwrap_or_default();
 
-    let license_path = resolve_license_file_path();
-    if !license_path.exists() {
-        let mut res = SystemLicenseInfo::invalid(
-            current_users,
-            "라이선스 파일과 DB 정보 불일치: 서버에 라이선스 파일이 존재하지 않습니다. 라이선스를 다시 등록해 주세요.",
-        );
-        res.license_id = Some(license_id);
-        res.organization_name = Some(organization_name);
-        return Ok(res);
-    }
-
-    let file_content = match fs::read_to_string(&license_path) {
-        Ok(c) => c,
-        Err(e) => {
+    let db_raw_val: Value = match serde_json::from_str::<Value>(&license_raw) {
+        Ok(v) if v.is_object() => v,
+        _ => {
             return Ok(SystemLicenseInfo::invalid(
                 current_users,
-                format!("라이선스 파일을 읽을 수 없습니다: {e}"),
+                "데이터베이스에 저장된 원본 라이선스 데이터가 손상되었습니다.",
             ));
         }
     };
 
-    let disk_hash = calculate_hash(&file_content);
-    if disk_hash != db_file_hash {
-        let mut res = SystemLicenseInfo::invalid(
-            current_users,
-            "라이선스 무결성 위반: 디스크의 라이선스 파일과 데이터베이스 저장 해시가 일치하지 않습니다.",
-        );
-        res.license_id = Some(license_id);
-        res.organization_name = Some(organization_name);
-        return Ok(res);
-    }
-
-    let parsed: Value = match serde_json::from_str(&file_content) {
-        Ok(v) => v,
-        Err(_) => {
-            return Ok(SystemLicenseInfo::invalid(
-                current_users,
-                "디스크의 라이선스 파일 포맷이 올바르지 않습니다.",
-            ));
-        }
-    };
-
-    let payload = match parsed.get("payload") {
-        Some(p) => p,
-        None => {
-            return Ok(SystemLicenseInfo::invalid(
-                current_users,
-                "라이선스 파일 구조가 유효하지 않습니다.",
-            ));
-        }
-    };
-    let signature = match parsed.get("signature").and_then(|v| v.as_str()) {
-        Some(s) => s,
-        None => {
-            return Ok(SystemLicenseInfo::invalid(
-                current_users,
-                "라이선스 서명이 누락되었습니다.",
-            ));
-        }
-    };
-
-    let f_product = payload.get("product").and_then(|v| v.as_str()).unwrap_or("");
-    if f_product != "LEMail" {
+    let r_prod = db_raw_val.get("product").and_then(|v| v.as_str()).unwrap_or("");
+    if r_prod != "LEMail" {
         return Ok(SystemLicenseInfo::invalid(
             current_users,
-            format!("타 제품({f_product})의 라이선스는 LEMail에서 사용할 수 없습니다."),
+            format!("타 제품({r_prod})의 라이선스는 LEMail에서 사용할 수 없습니다."),
         ));
     }
 
-    let f_id = payload.get("licenseId").and_then(|v| v.as_str()).unwrap_or("");
-    let f_org = payload
+    let r_id = db_raw_val.get("licenseId").and_then(|v| v.as_str()).unwrap_or("");
+    let r_org = db_raw_val
         .get("organizationName")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let f_max = payload.get("maxUsers").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
+    let r_max = db_raw_val.get("maxUsers").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
 
-    if f_id != license_id
-        || f_org != organization_name
-        || f_max != max_users
-        || f_product != product
-        || signature != db_signature
-    {
+    if r_id != license_id || r_org != organization_name || r_max != max_users || r_prod != product {
         return Ok(SystemLicenseInfo::invalid(
             current_users,
-            "라이선스 파일과 데이터베이스 정보가 일치하지 않습니다.",
-        ));
-    }
-
-    // Verify DB raw payload matches DB columns
-    if let Ok(db_raw_val) = serde_json::from_str::<Value>(&license_raw) {
-        let r_id = db_raw_val.get("licenseId").and_then(|v| v.as_str()).unwrap_or("");
-        let r_org = db_raw_val
-            .get("organizationName")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let r_max = db_raw_val.get("maxUsers").and_then(|v| v.as_i64()).unwrap_or(-1) as i32;
-        let r_prod = db_raw_val.get("product").and_then(|v| v.as_str()).unwrap_or("");
-        if r_id != license_id || r_org != organization_name || r_max != max_users || r_prod != "LEMail" {
-            return Ok(SystemLicenseInfo::invalid(
-                current_users,
-                "데이터베이스 컬럼 정보가 원본 서명 데이터와 일치하지 않습니다 (DB 변조 감지).",
-            ));
-        }
-    } else {
-        return Ok(SystemLicenseInfo::invalid(
-            current_users,
-            "데이터베이스에 저장된 원본 라이선스 데이터가 손상되었습니다.",
+            "데이터베이스 컬럼 정보가 원본 서명 데이터와 일치하지 않습니다 (DB 변조 감지).",
         ));
     }
 
     let pub_key = resolve_public_key_pem();
-    let canonical = canonical_json_string(payload).map_err(AppError::Internal)?;
-    if !verify_signature(&pub_key, &canonical, signature) {
+    let canonical = canonical_json_string(&db_raw_val).map_err(AppError::Internal)?;
+    if !verify_signature(&pub_key, &canonical, &db_signature) {
         return Ok(SystemLicenseInfo::invalid(
             current_users,
-            "라이선스 전자서명 검증에 실패했습니다. 키가 일치하지 않거나 파일이 변조되었습니다.",
+            "라이선스 전자서명 검증에 실패했습니다. 키가 일치하지 않거나 데이터가 변조되었습니다.",
         ));
     }
 
@@ -400,7 +302,6 @@ pub async fn get_license_status(pool: &MySqlPool) -> Result<SystemLicenseInfo, A
 pub async fn register_license(
     pool: &MySqlPool,
     license_content: &str,
-    write_to_disk: bool,
 ) -> Result<SystemLicenseInfo, AppError> {
     let trimmed = license_content.trim();
     if trimmed.is_empty() {
@@ -468,15 +369,6 @@ pub async fn register_license(
                 "라이선스 등록 가능 기한이 만료되었습니다.".to_string(),
             ));
         }
-    }
-
-    if write_to_disk {
-        let dest = resolve_license_file_path();
-        if let Some(parent) = dest.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        fs::write(&dest, trimmed)
-            .map_err(|e| AppError::Internal(format!("라이선스 파일 저장 실패: {e}")))?;
     }
 
     let file_hash = calculate_hash(trimmed);

@@ -127,6 +127,7 @@ impl Modify for SecurityAddon {
         settings::save_ai_admin_settings,
         settings::test_relay,
         settings::test_redis,
+        settings::test_storage,
         settings::restart_module,
         settings::get_modules_status,
         settings::reveal_secret,
@@ -255,6 +256,7 @@ impl Modify for SecurityAddon {
         ai::analyze_image_ai,
         ai::parse_contacts_ai,
         ai::parse_calendar_ai,
+        ai::parse_desk_task_ai,
         mcp::mcp_health,
         mcp::mcp_sse,
         mcp::mcp_messages,
@@ -521,6 +523,7 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/platform/settings/test-relay", post(settings::test_relay))
         .route("/platform/settings/test-redis", post(settings::test_redis))
+        .route("/platform/settings/test-storage", post(settings::test_storage))
         .route("/platform/settings/restart-module", post(settings::restart_module))
         .route("/platform/settings/modules-status", get(settings::get_modules_status))
         .route("/platform/settings/reveal-secret", post(settings::reveal_secret))
@@ -767,6 +770,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/ai/mail/analyze-image", post(ai::analyze_image_ai))
         .route("/ai/contacts/parse", post(ai::parse_contacts_ai))
         .route("/ai/calendar/parse", post(ai::parse_calendar_ai))
+        .route("/ai/desk/parse", post(ai::parse_desk_task_ai))
         // MCP
         .route("/mcp/health", get(mcp::mcp_health))
         .route("/mcp/sse", get(mcp::mcp_sse))

@@ -2090,6 +2090,9 @@ pub struct FromMailTaskDto {
     pub title: String,
     pub notes: Option<String>,
     pub source_mail_id: String,
+    pub priority: Option<String>,
+    pub due_date: Option<String>,
+    pub lane_id: Option<String>,
 }
 
 #[utoipa::path(
@@ -2105,17 +2108,28 @@ pub async fn create_task_from_mail(
     State(state): State<AppState>,
     Json(body): Json<FromMailTaskDto>,
 ) -> Result<(StatusCode, Json<DeskTaskDto>), AppError> {
+    let lane_id = if body.lane_id.is_some() {
+        body.lane_id
+    } else {
+        sqlx::query_scalar::<_, String>(
+            "SELECT `id` FROM `desk_lanes` WHERE `project_id` = ? AND `status` = 'todo' ORDER BY `sort_order` ASC LIMIT 1",
+        )
+        .bind(&body.project_id)
+        .fetch_optional(&state.db)
+        .await?
+    };
+
     create_task(
         user,
         Path(body.project_id),
         State(state),
         Json(CreateDeskTaskDto {
             title: body.title,
-            lane_id: None,
+            lane_id,
             notes: body.notes,
-            priority: Some("medium".to_string()),
+            priority: Some(body.priority.unwrap_or_else(|| "medium".to_string())),
             kind: Some("task".to_string()),
-            due_date: None,
+            due_date: body.due_date,
             module_id: None,
             cycle_id: None,
             source_mail_id: Some(body.source_mail_id),
@@ -2266,7 +2280,7 @@ pub async fn delete_attachment(
     State(state): State<AppState>,
 ) -> Result<StatusCode, AppError> {
     let row = sqlx::query(
-        "SELECT a.tenant_id, a.file_size, t.project_id
+        "SELECT a.tenant_id, a.file_size, a.storage_path, t.project_id
          FROM `desk_task_attachments` a
          INNER JOIN `desk_tasks` t ON t.id = a.task_id
          WHERE a.id = ?",
@@ -2281,10 +2295,14 @@ pub async fn delete_attachment(
     require_write_role(&role)?;
 
     let file_size: u64 = row.get("file_size");
+    let storage_path: String = row.get("storage_path");
     sqlx::query("DELETE FROM `desk_task_attachments` WHERE `id` = ?")
         .bind(&attachment_id)
         .execute(&state.db)
         .await?;
+
+    let storage = state.storage_service().await;
+    let _ = storage.delete_object(&storage_path).await;
 
     let sub_bytes = -(i64::try_from(file_size).unwrap_or(0));
     let _ = crate::services::entitlement::adjust_service_storage_usage(
@@ -2579,18 +2597,16 @@ pub async fn upload_attachment(
     let safe_name = body
         .file_name
         .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let dir = std::path::PathBuf::from("desk_uploads")
-        .join(&user.tenant_id)
-        .join(&task_id);
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| AppError::Internal(format!("업로드 폴더 생성 실패: {e}")))?;
-    let file_path = dir.join(format!("{id}_{safe_name}"));
-    tokio::fs::write(&file_path, &bytes)
-        .await
-        .map_err(|e| AppError::Internal(format!("파일 저장 실패: {e}")))?;
-
-    let storage_path = file_path.to_string_lossy().to_string();
+    let obj_key = crate::services::storage::StorageService::tenant_desk_attachment_key(
+        &user.tenant_id,
+        &task_id,
+        &id,
+        &safe_name,
+    );
+    let storage = state.storage_service().await;
+    let storage_path = storage
+        .put_object(&obj_key, &bytes, &body.content_type)
+        .await?;
     sqlx::query(
         "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -2659,9 +2675,11 @@ pub async fn download_attachment(
     let storage_path: String = row.get("storage_path");
     let file_name: String = row.get("file_name");
     let content_type: String = row.get("content_type");
-    let bytes = tokio::fs::read(&storage_path)
+    let storage = state.storage_service().await;
+    let bytes = storage
+        .get_object(&storage_path)
         .await
-        .map_err(|_| AppError::NotFound("디스크에서 파일을 찾을 수 없습니다.".to_string()))?;
+        .map_err(|_| AppError::NotFound("스토리지에서 파일을 찾을 수 없습니다.".to_string()))?;
 
     let mut resp = axum::response::Response::new(axum::body::Body::from(bytes));
     if let Ok(val) = axum::http::HeaderValue::from_str(&content_type) {

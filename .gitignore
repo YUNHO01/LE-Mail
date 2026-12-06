@@ -20,6 +20,7 @@ yarn-error.log*
 mail-spool/
 mail-archive/
 mail-attachments/
+apps/api/archive/
 services/haraka/queue/
 
 # Env
