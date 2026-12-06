@@ -1,0 +1,1443 @@
+'use client';
+
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { useParams, useSearchParams, useRouter } from 'next/navigation';
+import {
+  Plus,
+  RotateCcw,
+  Download,
+  Upload,
+  Search,
+  Trash2,
+  SlidersHorizontal,
+} from 'lucide-react';
+import type {
+  DeskCycleDto,
+  DeskLabelDto,
+  DeskLaneDto,
+  DeskModuleDto,
+  DeskPinDto,
+  DeskProjectDto,
+  DeskProjectMemberDto,
+  DeskProjectVisibility,
+  DeskTaskDto,
+  DeskTaskKindDto,
+  DeskThemeMode,
+} from '@lemail/shared-types';
+import { deskApi } from '../../../../lib/deskApi';
+import {
+  KIND_BADGE_CLASSES,
+  KIND_LABELS,
+  PRIORITY_BADGE_CLASSES,
+  PRIORITY_LABELS,
+  STATUS_LABELS,
+} from '../../../../lib/labels';
+import { TaskDetailDrawer } from '../../../../components/kanban/TaskDetailDrawer';
+import { SelectDropdown } from '../../../../components/common/SelectDropdown';
+import { DatePicker } from '../../../../components/common/DatePicker';
+import { ColorPickerPopover } from '../../../../components/common/ColorPickerPopover';
+
+const TABS = [
+  { id: 'board', label: '보드' },
+  { id: 'list', label: '목록' },
+  { id: 'overview', label: '개요' },
+  { id: 'modules', label: '모듈' },
+  { id: 'cycles', label: '사이클' },
+  { id: 'labels', label: '라벨' },
+  { id: 'archive', label: '보관함' },
+  { id: 'settings', label: '설정' },
+] as const;
+
+export default function ProjectSpacePage() {
+  const params = useParams<{ key: string }>();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const keyOrId = params?.key || '';
+  const initialTaskId = searchParams.get('taskId');
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  const [project, setProject] = useState<DeskProjectDto | null>(null);
+  const [lanes, setLanes] = useState<DeskLaneDto[]>([]);
+  const [tasks, setTasks] = useState<DeskTaskDto[]>([]);
+  const [modules, setModules] = useState<DeskModuleDto[]>([]);
+  const [cycles, setCycles] = useState<DeskCycleDto[]>([]);
+  const [labels, setLabels] = useState<DeskLabelDto[]>([]);
+  const [kinds, setKinds] = useState<DeskTaskKindDto[]>([]);
+  const [members, setMembers] = useState<DeskProjectMemberDto[]>([]);
+  const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
+  const [pins, setPins] = useState<DeskPinDto[]>([]);
+  const [archivedTasks, setArchivedTasks] = useState<DeskTaskDto[]>([]);
+
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('board');
+  const [selectedTask, setSelectedTask] = useState<DeskTaskDto | null>(null);
+  const [addingLaneId, setAddingLaneId] = useState<string | null>(null);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [detailWidth, setDetailWidth] = useState<number>(380);
+
+  const handleStartResizeDetail = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = detailWidth;
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(380, Math.min(860, startWidth + (ev.clientX - startX)));
+      setDetailWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  // 캘린더 스타일 헤더 검색 & 서브 필터
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterKind, setFilterKind] = useState('all');
+  const [filterPriority, setFilterPriority] = useState('all');
+  const [filterLabelId, setFilterLabelId] = useState('all');
+  const [filterModuleId, setFilterModuleId] = useState('all');
+  const [filterCycleId, setFilterCycleId] = useState('all');
+  const [cardDensity, setCardDensity] = useState<'compact' | 'normal' | 'comfort'>('normal');
+  const [showDisplayMenu, setShowDisplayMenu] = useState(false);
+  const [showMeta, setShowMeta] = useState({ labels: true, module: true, assignee: true, due: true });
+
+  // 레인 추가/수정
+  const [addingNewLane, setAddingNewLane] = useState(false);
+  const [newLaneName, setNewLaneName] = useState('');
+  const [newLaneStatus, setNewLaneStatus] = useState('todo');
+
+  // 모듈/사이클/라벨 생성
+  const [newModName, setNewModName] = useState('');
+  const [newCycleName, setNewCycleName] = useState('');
+  const [newCycleStart, setNewCycleStart] = useState('');
+  const [newCycleEnd, setNewCycleEnd] = useState('');
+  const [newLabelName, setNewLabelName] = useState('');
+  const [newLabelColor, setNewLabelColor] = useState('#0071e3');
+  const [newKindName, setNewKindName] = useState('');
+  const [newKindColor, setNewKindColor] = useState('#0071e3');
+
+  // 설정 탭 상태
+  const [editName, setEditName] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editVis, setEditVis] = useState<DeskProjectVisibility>('private');
+  const [themeColors, setThemeColors] = useState<string[]>(['#8b5cf6', '#d946ef']);
+  const [themeMode, setThemeMode] = useState<DeskThemeMode>('auto');
+  const [themeIntensity, setThemeIntensity] = useState(50);
+  const [themeGrain, setThemeGrain] = useState(0);
+  const [inviteUserId, setInviteUserId] = useState('');
+  const [inviteRole, setInviteRole] = useState<'member' | 'viewer' | 'owner'>('member');
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadSpace = useCallback(async () => {
+    if (!keyOrId) return;
+    setLoading(true);
+    setError('');
+    try {
+      const proj = await deskApi.getProject(keyOrId);
+      setProject(proj);
+      setEditName(proj.name);
+      setEditNotes(proj.notes || '');
+      setEditVis(proj.visibility);
+      if (proj.themeColors && proj.themeColors.length > 0) {
+        setThemeColors(proj.themeColors);
+      }
+      setThemeMode(proj.themeMode || 'auto');
+      setThemeIntensity(proj.themeIntensity ?? 50);
+      setThemeGrain(proj.themeGrain ?? 0);
+
+      const [laneList, taskList, modList, cycList, labList, kindList, memList, userList, pinList] =
+        await Promise.all([
+          deskApi.listLanes(proj.id),
+          deskApi.listTasks(proj.id, false),
+          deskApi.listModules(proj.id),
+          deskApi.listCycles(proj.id),
+          deskApi.listLabels(proj.id),
+          deskApi.listKinds(proj.id),
+          deskApi.listMembers(proj.id),
+          deskApi.listUsers(),
+          deskApi.listPins(),
+        ]);
+      setLanes(laneList);
+      setTasks(taskList);
+      setModules(modList);
+      setCycles(cycList);
+      setLabels(labList);
+      setKinds(kindList);
+      setMembers(memList);
+      setUsers(userList);
+      setPins(pinList);
+      if (initialTaskId) {
+        const found = taskList.find((t) => t.id === initialTaskId);
+        if (found) setSelectedTask(found);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '프로젝트를 불러오지 못했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }, [keyOrId, initialTaskId]);
+
+  useEffect(() => {
+    loadSpace();
+  }, [loadSpace]);
+
+  useEffect(() => {
+    const es = new EventSource('/api/desk/events', { withCredentials: true });
+    es.addEventListener('desk_update', () => {
+      loadSpace();
+    });
+    return () => es.close();
+  }, [loadSpace]);
+
+  useEffect(() => {
+    if (activeTab === 'archive' && project) {
+      deskApi.listTasks(project.id, true).then(setArchivedTasks).catch(() => {});
+    }
+  }, [activeTab, project]);
+
+  const canWrite = project?.myRole === 'owner' || project?.myRole === 'member';
+  const isOwner = project?.myRole === 'owner';
+
+  const handleQuickCreate = async (laneId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project || !newTaskTitle.trim()) return;
+    const created = await deskApi.createTask(project.id, {
+      title: newTaskTitle.trim(),
+      laneId,
+    });
+    setTasks((prev) => [created, ...prev]);
+    setNewTaskTitle('');
+    setAddingLaneId(null);
+  };
+
+  const handleDropOnLane = async (targetLaneId: string) => {
+    if (!draggedTaskId || !canWrite) return;
+    const targetTask = tasks.find((t) => t.id === draggedTaskId);
+    setDraggedTaskId(null);
+    if (!targetTask || targetTask.laneId === targetLaneId) return;
+
+    const targetLane = lanes.find((l) => l.id === targetLaneId);
+    if (!targetLane) return;
+
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === targetTask.id
+          ? { ...t, laneId: targetLaneId, status: targetLane.status }
+          : t,
+      ),
+    );
+    try {
+      const updated = await deskApi.updateTask(targetTask.id, { laneId: targetLaneId });
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch {
+      loadSpace();
+    }
+  };
+
+  const handleTogglePin = async (task: DeskTaskDto) => {
+    const existing = pins.find((p) => p.kind === 'task' && p.itemId === task.id);
+    if (existing) {
+      await deskApi.deletePin(existing.id);
+      setPins((prev) => prev.filter((p) => p.id !== existing.id));
+    } else {
+      const created = await deskApi.createPin({
+        projectId: task.projectId,
+        kind: 'task',
+        itemId: task.id,
+      });
+      setPins((prev) => [...prev, created]);
+    }
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const imported = await deskApi.importProject(parsed);
+      router.push(`/kanban/projects/${imported.projectKey}`);
+    } catch {
+      alert('유효한 OpenBoard JSON 파일이 아닙니다.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  if (loading) {
+    return <div className="py-12 text-center text-xs text-[#86868b]">프로젝트를 불러오는 중...</div>;
+  }
+
+  if (error || !project) {
+    return (
+      <div className="mx-auto max-w-xl rounded-xl border border-black/[0.08] bg-white p-8 text-center text-xs text-red-600">
+        {error || '프로젝트를 찾을 수 없습니다.'}
+      </div>
+    );
+  }
+
+  const filteredTasks = tasks.filter((t) => {
+    if (filterKind !== 'all' && t.kind !== filterKind) return false;
+    if (filterPriority !== 'all' && t.priority !== filterPriority) return false;
+    if (filterLabelId !== 'all' && !t.labelIds.includes(filterLabelId)) return false;
+    if (filterModuleId !== 'all' && t.moduleId !== filterModuleId) return false;
+    if (filterCycleId !== 'all' && t.cycleId !== filterCycleId) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.title.toLowerCase().includes(q) ||
+      `${project.projectKey}-${t.taskNumber}`.toLowerCase().includes(q)
+    );
+  });
+
+  const doneCount = tasks.filter((t) => t.status === 'done').length;
+  const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
+
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+      {/* 웹메일 캘린더 스타일 상단 헤더 바 (사이드바 h-12와 1px 오차 없이 정렬) */}
+      <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-black/[0.08] bg-white px-5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="rounded-md bg-[#0071e3]/10 px-2 py-0.5 font-mono text-xs font-bold text-[#0071e3] shrink-0">
+            {project.projectKey}
+          </span>
+          <h1 className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate">
+            {project.name}
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="relative hidden sm:block">
+            <Search className="h-3.5 w-3.5 text-[#86868b] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="업무 검색..."
+              className="w-40 sm:w-48 rounded-lg border border-black/[0.12] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+            />
+          </div>
+
+          {/* 캘린더 스타일 세그먼트 탭 */}
+          <div className="inline-flex rounded-lg bg-black/[0.05] p-0.5">
+            {TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-all ${
+                  activeTab === tab.id
+                    ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold'
+                    : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="h-4 w-px bg-black/[0.08] hidden sm:block mx-0.5" />
+
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportJson}
+          />
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+            title="JSON 가져오기"
+          >
+            <Upload className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const json = await deskApi.exportProject(project.id);
+              const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${project.projectKey}-export.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+            title="JSON 내보내기"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+
+          {canWrite && activeTab === 'board' && (
+            <button
+              type="button"
+              onClick={() => setAddingNewLane(true)}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>새 레인</span>
+            </button>
+          )}
+
+          {canWrite && lanes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('board');
+                setAddingLaneId(lanes[0].id);
+                setNewTaskTitle('');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span>새 업무</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 캘린더 스타일 서브 필터 & 표시 옵션 바 */}
+      {(activeTab === 'board' || activeTab === 'list') && (
+        <div className="relative flex flex-wrap items-center justify-between gap-2 bg-[#f5f5f7]/60 border-b border-black/[0.08] px-5 py-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-[11px] font-semibold text-[#6e6e73] mr-1">필터</span>
+
+            <SelectDropdown
+              size="sm"
+              value={filterKind}
+              onChange={setFilterKind}
+              options={[
+                { value: 'all', label: '유형: 전체' },
+                ...(kinds.length > 0
+                  ? kinds.map((k) => ({
+                      value: k.code,
+                      label: k.name,
+                      icon: (
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: k.color }}
+                        />
+                      ),
+                    }))
+                  : [
+                      { value: 'task', label: '업무' },
+                      { value: 'bug', label: '버그' },
+                      { value: 'feature', label: '기능' },
+                      { value: 'improvement', label: '개선' },
+                    ]),
+              ]}
+            />
+
+            <SelectDropdown
+              size="sm"
+              value={filterPriority}
+              onChange={setFilterPriority}
+              options={[
+                { value: 'all', label: '우선순위: 전체' },
+                { value: 'urgent', label: '긴급' },
+                { value: 'high', label: '높음' },
+                { value: 'medium', label: '보통' },
+                { value: 'low', label: '낮음' },
+              ]}
+            />
+
+            {labels.length > 0 && (
+              <SelectDropdown
+                size="sm"
+                value={filterLabelId}
+                onChange={setFilterLabelId}
+                options={[
+                  { value: 'all', label: '라벨: 전체' },
+                  ...labels.map((l) => ({ value: l.id, label: l.name })),
+                ]}
+              />
+            )}
+
+            {modules.length > 0 && (
+              <SelectDropdown
+                size="sm"
+                value={filterModuleId}
+                onChange={setFilterModuleId}
+                options={[
+                  { value: 'all', label: '모듈: 전체' },
+                  ...modules.map((m) => ({ value: m.id, label: m.name })),
+                ]}
+              />
+            )}
+
+            {cycles.length > 0 && (
+              <SelectDropdown
+                size="sm"
+                value={filterCycleId}
+                onChange={setFilterCycleId}
+                options={[
+                  { value: 'all', label: '사이클: 전체' },
+                  ...cycles.map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowDisplayMenu((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-md border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
+            >
+              <SlidersHorizontal className="h-3 w-3 text-[#6e6e73]" />
+              <span>표시 옵션</span>
+            </button>
+
+            {showDisplayMenu && (
+              <div className="absolute right-0 top-8 z-30 w-52 rounded-xl border border-black/[0.1] bg-white p-3 shadow-lg space-y-2.5 text-xs">
+                <div>
+                  <div className="mb-1 text-[11px] font-semibold text-[#86868b]">카드 밀도</div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(['compact', 'normal', 'comfort'] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setCardDensity(d)}
+                        className={`rounded py-1 text-[11px] font-medium ${
+                          cardDensity === d
+                            ? 'bg-[#0071e3] text-white'
+                            : 'bg-[#f5f5f7] text-[#424245]'
+                        }`}
+                      >
+                        {d === 'compact' ? '좁게' : d === 'normal' ? '보통' : '넓게'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="border-t border-black/[0.06] pt-2 space-y-1">
+                  <div className="text-[11px] font-semibold text-[#86868b]">카드 표시 항목</div>
+                  {(
+                    [
+                      ['labels', '라벨'],
+                      ['module', '모듈'],
+                      ['assignee', '담당자'],
+                      ['due', '마감일'],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <label key={k} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showMeta[k]}
+                        onChange={() =>
+                          setShowMeta((prev) => ({ ...prev, [k]: !prev[k] }))
+                        }
+                      />
+                      <span>{lbl}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 보드 뷰 */}
+      {activeTab === 'board' && (
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          <div className="flex-1 overflow-auto bg-[#f5f5f7]/40 p-4">
+            <div className="flex gap-4 min-h-full items-start">
+              {lanes.map((lane) => {
+                const laneTasks = filteredTasks.filter((t) => t.laneId === lane.id);
+                const showInlineDetailHere =
+                  selectedTask && selectedTask.laneId === lane.id;
+                return (
+                  <React.Fragment key={lane.id}>
+                  <div
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDropOnLane(lane.id)}
+                    className="flex w-72 shrink-0 flex-col rounded-xl border border-black/[0.08] bg-white/95 p-3 shadow-xs min-h-[360px]"
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-[#1d1d1f]">{lane.name}</span>
+                        <span className="rounded-full bg-[#f5f5f7] px-2 py-0.5 text-[11px] font-medium text-[#86868b]">
+                          {laneTasks.length}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-0.5">
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingLaneId(lane.id);
+                              setNewTaskTitle('');
+                            }}
+                            className="rounded-md p-1 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f]"
+                            title="업무 추가"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {canWrite && laneTasks.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deskApi.deleteLane(lane.id);
+                              setLanes((prev) => prev.filter((l) => l.id !== lane.id));
+                            }}
+                            className="rounded-md p-1 text-[#86868b] hover:text-red-600"
+                            title="빈 레인 삭제"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {addingLaneId === lane.id && (
+                      <form onSubmit={(e) => handleQuickCreate(lane.id, e)} className="mb-2.5 space-y-1.5">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={newTaskTitle}
+                          onChange={(e) => setNewTaskTitle(e.target.value)}
+                          placeholder="업무 제목 입력 후 Enter..."
+                          className="w-full rounded-lg border border-[#0071e3] px-2.5 py-1.5 text-xs focus:outline-none"
+                        />
+                        <div className="flex justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setAddingLaneId(null)}
+                            className="rounded px-2 py-1 text-[11px] text-[#86868b] hover:bg-black/[0.05]"
+                          >
+                            취소
+                          </button>
+                          <button
+                            type="submit"
+                            className="rounded bg-[#0071e3] px-2.5 py-1 text-[11px] font-semibold text-white"
+                          >
+                            추가
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    <div className="flex-1 space-y-2">
+                      {laneTasks.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-black/[0.08] p-4 text-center text-xs text-[#86868b]">
+                          업무 카드가 없습니다
+                        </div>
+                      ) : (
+                        laneTasks.map((t) => {
+                          const taskLabels = labels.filter((l) => t.labelIds.includes(l.id));
+                          const taskMod = modules.find((m) => m.id === t.moduleId);
+                          const taskAssignees = users.filter((u) => t.assigneeIds.includes(u.id));
+                          const kindObj = kinds.find((k) => k.code === t.kind);
+                          const kindColor = kindObj?.color || '#64748b';
+                          const kindName = kindObj?.name || KIND_LABELS[t.kind] || t.kind;
+                          const padCls =
+                            cardDensity === 'compact'
+                              ? 'p-2'
+                              : cardDensity === 'comfort'
+                              ? 'p-4'
+                              : 'p-3';
+
+                          return (
+                            <div
+                              key={t.id}
+                              draggable={canWrite}
+                              onDragStart={() => setDraggedTaskId(t.id)}
+                              onClick={() => setSelectedTask(t)}
+                              className={`cursor-pointer rounded-xl border transition ${padCls} ${
+                                selectedTask?.id === t.id
+                                  ? 'border-[#0071e3] bg-[#007aff]/5'
+                                  : 'border-black/[0.08] bg-white hover:border-[#0071e3]/40 shadow-2xs'
+                              }`}
+                            >
+                              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                                <span className="font-mono text-[11px] font-semibold text-[#0071e3]">
+                                  {project.projectKey}-{t.taskNumber}
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                    style={{
+                                      backgroundColor: `${kindColor}1A`,
+                                      borderColor: `${kindColor}40`,
+                                      color: kindColor,
+                                    }}
+                                  >
+                                    <span
+                                      className="h-1.5 w-1.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: kindColor }}
+                                    />
+                                    {kindName}
+                                  </span>
+                                  {t.priority !== 'none' && (
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${PRIORITY_BADGE_CLASSES[t.priority]}`}
+                                    >
+                                      {PRIORITY_LABELS[t.priority]}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="text-xs font-semibold text-[#1d1d1f] leading-snug">
+                                {t.title}
+                              </div>
+
+                              {showMeta.labels && taskLabels.length > 0 && (
+                                <div className="mt-2 flex flex-wrap gap-1">
+                                  {taskLabels.map((l) => (
+                                    <span
+                                      key={l.id}
+                                      className="inline-flex items-center gap-1 rounded-full bg-white border border-black/[0.08] px-1.5 py-0.5 text-[10px] text-[#424245]"
+                                    >
+                                      <span
+                                        className="h-1.5 w-1.5 rounded-full"
+                                        style={{ backgroundColor: l.color }}
+                                      />
+                                      {l.name}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              {(showMeta.module || showMeta.due || showMeta.assignee) &&
+                                (taskMod || t.dueDate || taskAssignees.length > 0) && (
+                                  <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-[#86868b]">
+                                    <div className="flex items-center gap-1.5 truncate">
+                                      {showMeta.module && taskMod && (
+                                        <span className="rounded bg-black/[0.05] px-1.5 py-0.5 font-medium text-[#424245]">
+                                          {taskMod.name}
+                                        </span>
+                                      )}
+                                      {showMeta.due && t.dueDate && <span>마감: {t.dueDate}</span>}
+                                    </div>
+                                    {showMeta.assignee && taskAssignees.length > 0 && (
+                                      <div className="flex -space-x-1 shrink-0">
+                                        {taskAssignees.slice(0, 3).map((u) => (
+                                          <span
+                                            key={u.id}
+                                            title={u.name}
+                                            className="flex h-5 w-5 items-center justify-center rounded-full bg-[#0071e3] text-[9px] font-bold text-white ring-1 ring-white"
+                                          >
+                                            {u.name.slice(0, 1)}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                  {showInlineDetailHere && selectedTask && (
+                    <div
+                      style={{ width: `${detailWidth}px` }}
+                      className="relative hidden lg:flex min-w-[380px] shrink-0 rounded-xl border border-black/[0.08] bg-white shadow-sm overflow-hidden self-stretch max-h-[calc(100vh-140px)]"
+                    >
+                      <div className="flex-1 min-w-0 h-full">
+                        <TaskDetailDrawer
+                          mode="inline"
+                          task={selectedTask}
+                          projectKey={project.projectKey}
+                          lanes={lanes}
+                          modules={modules}
+                          cycles={cycles}
+                          labels={labels}
+                          kinds={kinds}
+                          users={users}
+                          isPinned={pins.some(
+                            (p) => p.kind === 'task' && p.itemId === selectedTask.id,
+                          )}
+                          onTogglePin={handleTogglePin}
+                          canWrite={canWrite}
+                          onClose={() => setSelectedTask(null)}
+                          onUpdated={(updated) => {
+                            setSelectedTask(updated);
+                            setTasks((prev) =>
+                              prev.map((t) => (t.id === updated.id ? updated : t)),
+                            );
+                          }}
+                          onArchived={(taskId) => {
+                            setTasks((prev) => prev.filter((t) => t.id !== taskId));
+                            setSelectedTask(null);
+                          }}
+                        />
+                      </div>
+                      <div
+                        onPointerDown={handleStartResizeDetail}
+                        title="드래그하여 상세 패널 넓이 조절"
+                        className="absolute inset-y-0 right-0 z-20 w-1.5 cursor-col-resize hover:bg-[#0071e3]/40 active:bg-[#0071e3] transition-colors"
+                      />
+                    </div>
+                  )}
+                  </React.Fragment>
+                );
+              })}
+
+              {/* 새 레인 추가 카드 */}
+              {canWrite && addingNewLane && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newLaneName.trim()) return;
+                    const created = await deskApi.createLane(project.id, {
+                      name: newLaneName.trim(),
+                      status: newLaneStatus,
+                    });
+                    setLanes((prev) => [...prev, created]);
+                    setNewLaneName('');
+                    setAddingNewLane(false);
+                  }}
+                  className="w-72 shrink-0 rounded-xl border border-[#0071e3] bg-white p-3.5 shadow-xs space-y-2"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={newLaneName}
+                    onChange={(e) => setNewLaneName(e.target.value)}
+                    placeholder="새 레인 이름..."
+                    className="w-full rounded-lg border border-black/[0.1] px-2.5 py-1.5 text-xs focus:border-[#0071e3] focus:outline-none"
+                  />
+                  <SelectDropdown
+                    size="sm"
+                    fullWidth
+                    value={newLaneStatus}
+                    onChange={setNewLaneStatus}
+                    options={[
+                      { value: 'backlog', label: '백로그' },
+                      { value: 'todo', label: '할 일' },
+                      { value: 'doing', label: '진행 중' },
+                      { value: 'done', label: '완료' },
+                    ]}
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAddingNewLane(false)}
+                      className="rounded px-2.5 py-1 text-xs text-[#86868b]"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded bg-[#0071e3] px-3 py-1 text-xs font-semibold text-white"
+                    >
+                      레인 추가
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 목록 뷰 (웹메일 받은편지함 스타일 2단 분할) */}
+      {activeTab === 'list' && (
+        <div className="flex flex-1 min-h-0 overflow-hidden bg-white">
+          <div className="flex h-full w-full md:w-[340px] lg:w-[360px] shrink-0 flex-col border-r border-black/[0.08]">
+            <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
+              {filteredTasks.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[#86868b]">표시할 업무가 없습니다.</div>
+              ) : (
+                filteredTasks.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedTask(t)}
+                    className={`flex w-full flex-col gap-1 px-4 py-2.5 text-left transition ${
+                      selectedTask?.id === t.id ? 'bg-[#007aff]/10' : 'hover:bg-[#f5f5f7]/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-semibold text-[#0071e3]">
+                        {project.projectKey}-{t.taskNumber}
+                      </span>
+                      <span className="text-[11px] text-[#86868b]">{STATUS_LABELS[t.status]}</span>
+                    </div>
+                    <div className="truncate text-xs font-semibold text-[#1d1d1f]">{t.title}</div>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="flex h-8 shrink-0 items-center border-t border-black/[0.08] px-3.5 text-[11px] text-[#86868b]">
+              {filteredTasks.length > 0 ? `1-${filteredTasks.length} / ${filteredTasks.length}건` : '0건'}
+            </div>
+          </div>
+
+          <div className="hidden md:flex flex-1 min-w-0 h-full">
+            <TaskDetailDrawer
+              mode="inline"
+              task={selectedTask}
+              projectKey={project.projectKey}
+              lanes={lanes}
+              modules={modules}
+              cycles={cycles}
+              labels={labels}
+              kinds={kinds}
+              users={users}
+              isPinned={
+                selectedTask
+                  ? pins.some((p) => p.kind === 'task' && p.itemId === selectedTask.id)
+                  : false
+              }
+              onTogglePin={handleTogglePin}
+              canWrite={canWrite}
+              onClose={() => setSelectedTask(null)}
+              onUpdated={(updated) => {
+                setSelectedTask(updated);
+                setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+              }}
+              onArchived={(taskId) => {
+                setTasks((prev) => prev.filter((t) => t.id !== taskId));
+                setSelectedTask(null);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 기타 탭 (개요/모듈/사이클/라벨/보관함/설정) */}
+      {activeTab !== 'board' && activeTab !== 'list' && (
+        <div className="flex-1 overflow-y-auto bg-[#f5f5f7]/30 p-6 space-y-4">
+          {activeTab === 'overview' && (
+            <div className="rounded-xl border border-black/[0.08] bg-white p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-[#1d1d1f]">프로젝트 진행률</h2>
+                <span className="text-sm font-bold text-[#0071e3]">{progressPct}%</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#f5f5f7]">
+                <div
+                  className="h-full rounded-full bg-[#0071e3] transition-all"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-[#86868b]">
+                전체 {tasks.length}개 업무 중 {doneCount}개 완료
+              </p>
+            </div>
+          )}
+
+          {activeTab === 'modules' && (
+            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+              {canWrite && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newModName.trim()) return;
+                    const created = await deskApi.createModule(project.id, {
+                      name: newModName.trim(),
+                    });
+                    setModules((prev) => [...prev, created]);
+                    setNewModName('');
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newModName}
+                    onChange={(e) => setNewModName(e.target.value)}
+                    placeholder="새 모듈(에픽) 이름 입력..."
+                    className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    모듈 추가
+                  </button>
+                </form>
+              )}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {modules.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center justify-between rounded-lg border border-black/[0.08] p-3.5"
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-[#1d1d1f]">{m.name}</div>
+                      <div className="mt-0.5 text-[11px] text-[#86868b]">
+                        {m.description || '설명 없음'}
+                      </div>
+                    </div>
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deskApi.deleteModule(m.id);
+                          setModules((prev) => prev.filter((x) => x.id !== m.id));
+                        }}
+                        className="rounded p-1 text-[#86868b] hover:text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'cycles' && (
+            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+              {canWrite && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newCycleName.trim() || !newCycleStart || !newCycleEnd) return;
+                    const created = await deskApi.createCycle(project.id, {
+                      name: newCycleName.trim(),
+                      startDate: newCycleStart,
+                      endDate: newCycleEnd,
+                    });
+                    setCycles((prev) => [created, ...prev]);
+                    setNewCycleName('');
+                  }}
+                  className="flex flex-wrap gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newCycleName}
+                    onChange={(e) => setNewCycleName(e.target.value)}
+                    placeholder="사이클명 (예: 2026-12 1주차)"
+                    className="flex-1 min-w-[180px] rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                  />
+                  <div className="w-36">
+                    <DatePicker
+                      size="sm"
+                      value={newCycleStart}
+                      placeholder="시작일"
+                      onChange={setNewCycleStart}
+                    />
+                  </div>
+                  <div className="w-36">
+                    <DatePicker
+                      size="sm"
+                      value={newCycleEnd}
+                      placeholder="종료일"
+                      onChange={setNewCycleEnd}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    사이클 추가
+                  </button>
+                </form>
+              )}
+              <div className="space-y-2">
+                {cycles.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between rounded-lg border border-black/[0.08] px-3.5 py-2.5 text-xs"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#1d1d1f]">{c.name}</span>
+                      <span className="ml-3 text-[#86868b]">
+                        {c.startDate} ~ {c.endDate}
+                      </span>
+                    </div>
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deskApi.deleteCycle(c.id);
+                          setCycles((prev) => prev.filter((x) => x.id !== c.id));
+                        }}
+                        className="rounded p-1 text-[#86868b] hover:text-red-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'labels' && (
+            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+              {canWrite && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newLabelName.trim()) return;
+                    const created = await deskApi.createLabel(project.id, {
+                      name: newLabelName.trim(),
+                      color: newLabelColor,
+                    });
+                    setLabels((prev) => [...prev, created]);
+                    setNewLabelName('');
+                  }}
+                  className="flex gap-2 items-center"
+                >
+                  <ColorPickerPopover
+                    value={newLabelColor}
+                    onChange={setNewLabelColor}
+                  />
+                  <input
+                    type="text"
+                    value={newLabelName}
+                    onChange={(e) => setNewLabelName(e.target.value)}
+                    placeholder="새 라벨 이름 (예: 긴급, 프론트엔드)"
+                    className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#0071e3] px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    라벨 추가
+                  </button>
+                </form>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {labels.map((l) => (
+                  <span
+                    key={l.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-[#f5f5f7] px-3 py-1 text-xs font-medium text-[#1d1d1f]"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: l.color }}
+                    />
+                    {l.name}
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deskApi.deleteLabel(l.id);
+                          setLabels((prev) => prev.filter((x) => x.id !== l.id));
+                        }}
+                        className="ml-1 text-[#86868b] hover:text-red-600"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'archive' && (
+            <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-2">
+              {archivedTasks.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#86868b]">보관된 업무가 없습니다.</div>
+              ) : (
+                archivedTasks.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between rounded-lg border border-black/[0.06] px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-[#86868b]">
+                        {project.projectKey}-{t.taskNumber}
+                      </span>
+                      <span className="font-medium text-[#1d1d1f]">{t.title}</span>
+                    </div>
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deskApi.restoreTask(t.id);
+                          setArchivedTasks((prev) => prev.filter((x) => x.id !== t.id));
+                          loadSpace();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] px-2.5 py-1 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04]"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>복원</span>
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTab === 'settings' && (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {/* 프로젝트 정보 */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+                <h2 className="text-sm font-bold text-[#1d1d1f]">프로젝트 설정</h2>
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="mb-1 block font-semibold text-[#86868b]">프로젝트 이름</label>
+                    <input
+                      type="text"
+                      disabled={!isOwner}
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="w-full rounded-lg border border-black/[0.1] px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-[#86868b]">공개 범위</label>
+                    <SelectDropdown
+                      size="sm"
+                      fullWidth
+                      disabled={!isOwner}
+                      value={editVis}
+                      onChange={(v) => setEditVis(v as DeskProjectVisibility)}
+                      options={[
+                        { value: 'private', label: '개인 비공개' },
+                        { value: 'department', label: '부서 공유' },
+                        { value: 'tenant', label: '전사 공개' },
+                      ]}
+                    />
+                  </div>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const updated = await deskApi.updateProject(project.id, {
+                          name: editName,
+                          notes: editNotes,
+                          visibility: editVis,
+                        });
+                        setProject(updated);
+                        alert('저장되었습니다.');
+                      }}
+                      className="rounded-lg bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      설정 저장
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 멤버 관리 */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
+                <h2 className="text-sm font-bold text-[#1d1d1f]">멤버 및 권한 관리</h2>
+                {isOwner && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!inviteUserId) return;
+                      await deskApi.upsertMember(project.id, {
+                        userId: inviteUserId,
+                        role: inviteRole,
+                      });
+                      const list = await deskApi.listMembers(project.id);
+                      setMembers(list);
+                    }}
+                    className="flex gap-2 text-xs"
+                  >
+                    <div className="flex-1">
+                      <SelectDropdown
+                        size="sm"
+                        fullWidth
+                        value={inviteUserId}
+                        placeholder="임직원 선택..."
+                        onChange={setInviteUserId}
+                        options={[
+                          { value: '', label: '임직원 선택...' },
+                          ...users.map((u) => ({
+                            value: u.id,
+                            label: `${u.name} (${u.email})`,
+                          })),
+                        ]}
+                      />
+                    </div>
+                    <SelectDropdown
+                      size="sm"
+                      value={inviteRole}
+                      onChange={(v) => setInviteRole(v as 'owner' | 'member' | 'viewer')}
+                      options={[
+                        { value: 'member', label: '멤버' },
+                        { value: 'viewer', label: '뷰어' },
+                        { value: 'owner', label: '소유자' },
+                      ]}
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#0071e3] px-3 py-2 font-semibold text-white"
+                    >
+                      추가
+                    </button>
+                  </form>
+                )}
+
+                <div className="space-y-2">
+                  {members.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between rounded-lg border border-black/[0.06] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#1d1d1f]">
+                          {m.userName || m.userId}
+                        </span>
+                        <span className="ml-2 text-[#86868b]">{m.userEmail}</span>
+                      </div>
+                      <span className="rounded-full bg-[#f5f5f7] px-2.5 py-0.5 text-[11px] font-medium text-[#424245]">
+                        {m.role === 'owner' ? '소유자' : m.role === 'member' ? '멤버' : '뷰어'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 업무 유형 관리 */}
+              <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4 lg:col-span-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[#1d1d1f]">업무 유형 관리</h2>
+                  <p className="mt-0.5 text-[11px] text-[#86868b]">
+                    프로젝트에서 사용할 업무 유형을 추가·수정·삭제할 수 있습니다. (커스텀 유형 삭제 시 해당 업무는 기본 &lsquo;업무&rsquo; 유형으로 변경됩니다.)
+                  </p>
+                </div>
+
+                {isOwner && (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!newKindName.trim()) return;
+                      const created = await deskApi.createKind(project.id, {
+                        name: newKindName.trim(),
+                        color: newKindColor,
+                      });
+                      setKinds((prev) => [...prev, created]);
+                      setNewKindName('');
+                    }}
+                    className="flex flex-wrap items-center gap-2 text-xs"
+                  >
+                    <ColorPickerPopover
+                      value={newKindColor}
+                      onChange={setNewKindColor}
+                    />
+                    <input
+                      type="text"
+                      value={newKindName}
+                      onChange={(e) => setNewKindName(e.target.value)}
+                      placeholder="새 업무 유형 이름 (예: 디자인, QA, 긴급대응)"
+                      className="flex-1 min-w-[200px] rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-[#0071e3] px-3.5 py-2 font-semibold text-white hover:bg-[#0062c4]"
+                    >
+                      유형 추가
+                    </button>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {kinds.map((k) => (
+                    <div
+                      key={k.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.08] px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        {isOwner ? (
+                          <ColorPickerPopover
+                            value={k.color}
+                            onChange={async (nextColor) => {
+                              const updated = await deskApi.updateKind(k.id, { color: nextColor });
+                              setKinds((prev) =>
+                                prev.map((x) => (x.id === updated.id ? updated : x)),
+                              );
+                            }}
+                          />
+                        ) : (
+                          <span
+                            className="h-3 w-3 rounded-full shrink-0"
+                            style={{ backgroundColor: k.color }}
+                          />
+                        )}
+                        {isOwner ? (
+                          <input
+                            type="text"
+                            defaultValue={k.name}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                (e.currentTarget as HTMLInputElement).blur();
+                              }
+                            }}
+                            onBlur={async (e) => {
+                              const nextName = e.target.value.trim();
+                              if (nextName && nextName !== k.name) {
+                                const updated = await deskApi.updateKind(k.id, { name: nextName });
+                                setKinds((prev) =>
+                                  prev.map((x) => (x.id === updated.id ? updated : x)),
+                                );
+                              }
+                            }}
+                            className="w-full bg-transparent font-semibold text-[#1d1d1f] focus:bg-[#f5f5f7] focus:outline-none rounded px-1.5 py-1"
+                          />
+                        ) : (
+                          <span className="font-semibold text-[#1d1d1f] truncate">{k.name}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {k.isDefault ? (
+                          <span className="rounded bg-[#f5f5f7] px-1.5 py-0.5 text-[10px] font-medium text-[#86868b]">
+                            기본
+                          </span>
+                        ) : (
+                          isOwner && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deskApi.deleteKind(k.id);
+                                setKinds((prev) => prev.filter((x) => x.id !== k.id));
+                                loadSpace();
+                              }}
+                              className="rounded p-1 text-[#86868b] hover:text-red-600"
+                              title="유형 삭제"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 모바일/태블릿용 오버레이 드로어 */}
+      {selectedTask && (
+        <div className={activeTab === 'board' ? 'lg:hidden' : 'md:hidden'}>
+          <TaskDetailDrawer
+            mode="drawer"
+            task={selectedTask}
+            projectKey={project.projectKey}
+            lanes={lanes}
+            modules={modules}
+            cycles={cycles}
+            labels={labels}
+            kinds={kinds}
+            users={users}
+            isPinned={pins.some((p) => p.kind === 'task' && p.itemId === selectedTask.id)}
+            onTogglePin={handleTogglePin}
+            canWrite={canWrite}
+            onClose={() => setSelectedTask(null)}
+            onUpdated={(updated) => {
+              setSelectedTask(updated);
+              setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+            }}
+            onArchived={(taskId) => {
+              setTasks((prev) => prev.filter((t) => t.id !== taskId));
+              setSelectedTask(null);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

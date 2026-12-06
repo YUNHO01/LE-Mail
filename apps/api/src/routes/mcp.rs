@@ -136,7 +136,12 @@ pub async fn mcp_messages(
                 { "name": "create_folder", "description": "편지함 생성", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } },
                 { "name": "create_contact", "description": "연락처 생성", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "email": { "type": "string" } }, "required": ["name", "email"] } },
                 { "name": "create_event", "description": "일정 생성", "inputSchema": { "type": "object", "properties": { "calendarId": { "type": "string" }, "title": { "type": "string" }, "startAt": { "type": "string" }, "endAt": { "type": "string" } }, "required": ["calendarId", "title", "startAt", "endAt"] } },
-                { "name": "update_event", "description": "일정 수정", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id"] } }
+                { "name": "update_event", "description": "일정 수정", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id"] } },
+                { "name": "desk_list_projects", "description": "업무 데스크 칸반 프로젝트 목록 조회", "inputSchema": { "type": "object", "properties": {} } },
+                { "name": "desk_list_tasks", "description": "칸반 프로젝트 내 업무 목록 조회", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" } }, "required": ["projectId"] } },
+                { "name": "desk_create_task", "description": "칸반 프로젝트에 새 업무 생성", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "title": { "type": "string" }, "priority": { "type": "string" } }, "required": ["projectId", "title"] } },
+                { "name": "desk_move_task_lane", "description": "칸반 업무 레인 이동", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "laneId": { "type": "string" } }, "required": ["taskId", "laneId"] } },
+                { "name": "desk_archive_task", "description": "칸반 업무 보관", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] } }
             ]
         }),
         "tools/call" => {
@@ -472,6 +477,83 @@ async fn execute_mcp_tool(
                 .execute(&state.db)
                 .await?;
             Ok(serde_json::json!({ "success": true, "id": id }))
+        }
+        "desk_list_projects" => {
+            let Json(res) = crate::routes::desk::list_projects(user.clone(), State(state.clone())).await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "desk_list_tasks" => {
+            let project_id = args.get("projectId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::desk::list_tasks(
+                user.clone(),
+                axum::extract::Path(project_id),
+                axum::extract::Query(crate::routes::desk::TaskListQuery { archived: Some(false), lane_id: None }),
+                State(state.clone()),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "desk_create_task" => {
+            let project_id = args.get("projectId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let priority = args.get("priority").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let (_, Json(res)) = crate::routes::desk::create_task(
+                user.clone(),
+                axum::extract::Path(project_id),
+                State(state.clone()),
+                Json(crate::routes::desk::CreateDeskTaskDto {
+                    title,
+                    lane_id: None,
+                    notes: None,
+                    priority,
+                    kind: None,
+                    due_date: None,
+                    module_id: None,
+                    cycle_id: None,
+                    source_mail_id: None,
+                    label_ids: None,
+                    assignee_ids: None,
+                }),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "desk_move_task_lane" => {
+            let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let lane_id = args.get("laneId").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let Json(res) = crate::routes::desk::update_task(
+                user.clone(),
+                axum::extract::Path(task_id),
+                State(state.clone()),
+                Json(crate::routes::desk::UpdateDeskTaskDto {
+                    title: None,
+                    notes: None,
+                    lane_id,
+                    priority: None,
+                    kind: None,
+                    due_date: None,
+                    clear_due_date: None,
+                    module_id: None,
+                    clear_module_id: None,
+                    cycle_id: None,
+                    clear_cycle_id: None,
+                    sort_order: None,
+                    label_ids: None,
+                    assignee_ids: None,
+                }),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "desk_archive_task" => {
+            let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            crate::routes::desk::archive_task(
+                user.clone(),
+                axum::extract::Path(task_id.clone()),
+                State(state.clone()),
+            )
+            .await?;
+            Ok(serde_json::json!({ "success": true, "taskId": task_id }))
         }
         _ => Err(AppError::BadRequest(format!("지원하지 않는 MCP 도구: {name}"))),
     }

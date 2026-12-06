@@ -36,6 +36,7 @@ import {
   MailCheck,
   Star,
   CalendarPlus,
+  Kanban,
   ExternalLink,
   Lock,
   UserPlus,
@@ -151,6 +152,32 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
   ) => {
     await calendarApi.createEvent(payload as CreateCalendarEventDto);
     showToast('캘린더에 일정이 등록되었습니다.');
+  };
+
+  const handleCreateDeskTask = async () => {
+    if (!mail) return;
+    try {
+      const projects = await fetchApi<any[]>('/desk/projects');
+      if (!projects || projects.length === 0) {
+        showToast('업무 데스크에 먼저 프로젝트를 생성해 주세요.', 'error');
+        return;
+      }
+      const target = projects[0];
+      const created = await fetchApi<any>('/desk/tasks/from-mail', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId: target.id,
+          title: mail.subject || '(제목 없음)',
+          notes: `발신자: ${mail.sender}`,
+          sourceMailId: mail.id,
+        }),
+      });
+      showToast(
+        `업무 데스크(${target.projectKey}-${created.taskNumber})에 등록되었습니다.`,
+      );
+    } catch (err: any) {
+      showToast(err?.message || '업무 등록에 실패했습니다.', 'error');
+    }
   };
 
   useEffect(() => {
@@ -641,6 +668,16 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
           >
             <CalendarPlus className="h-3.5 w-3.5 text-[#0071e3]" />
             <span className="hidden md:inline">일정 등록</span>
+          </button>
+
+          <button
+            onClick={handleCreateDeskTask}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+            title="업무 데스크에 칸반 업무 등록"
+            aria-label="업무 데스크에 칸반 업무 등록"
+          >
+            <Kanban className="h-3.5 w-3.5 text-[#0071e3]" />
+            <span className="hidden md:inline">업무 등록</span>
           </button>
 
           <a

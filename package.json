@@ -35,6 +35,8 @@
         "console:build": "yarn --cwd apps/console build",
         "platform:dev": "yarn --cwd apps/platform dev",
         "platform:build": "yarn --cwd apps/platform build",
+        "desk:dev": "yarn --cwd apps/desk dev",
+        "desk:build": "yarn --cwd apps/desk build",
         "mobile:dev": "yarn --cwd apps/mobile dev",
         "mobile:build": "yarn --cwd apps/mobile build",
         "haraka:dev": "node services/haraka/index.js",

@@ -1,0 +1,866 @@
+'use client';
+
+import React, { useEffect, useState, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import {
+  X,
+  Archive,
+  RotateCcw,
+  MessageSquare,
+  History,
+  FileText,
+  Send,
+  CheckSquare,
+  Pin,
+  Paperclip,
+  Download,
+  Trash2,
+  Mail,
+} from 'lucide-react';
+import type {
+  DeskCycleDto,
+  DeskLabelDto,
+  DeskLaneDto,
+  DeskModuleDto,
+  DeskPriority,
+  DeskTaskAttachmentDto,
+  DeskTaskChangeDto,
+  DeskTaskCommentDto,
+  DeskTaskDto,
+  DeskTaskKind,
+  DeskTaskKindDto,
+} from '@lemail/shared-types';
+import { deskApi } from '../../lib/deskApi';
+import { KIND_LABELS, PRIORITY_LABELS } from '../../lib/labels';
+import { SelectDropdown } from '../common/SelectDropdown';
+import { DatePicker } from '../common/DatePicker';
+
+const WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
+
+function extractInlineAttachmentIds(html: string): Set<string> {
+  const ids = new Set<string>();
+  const regex = /\/api\/desk\/attachments\/([a-zA-Z0-9-]+)\/download/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(html)) !== null) {
+    ids.add(match[1]);
+  }
+  return ids;
+}
+
+const QuillEditor = dynamic(
+  () => import('../common/QuillEditor').then((m) => m.QuillEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[240px] rounded-xl border border-black/[0.1] bg-[#f5f5f7]/50 flex items-center justify-center text-xs text-[#86868b]">
+        에디터를 불러오는 중...
+      </div>
+    ),
+  },
+);
+
+interface TaskDetailDrawerProps {
+  task: DeskTaskDto | null;
+  projectKey: string;
+  lanes: DeskLaneDto[];
+  modules?: DeskModuleDto[];
+  cycles?: DeskCycleDto[];
+  labels?: DeskLabelDto[];
+  kinds?: DeskTaskKindDto[];
+  users?: { id: string; name: string; email: string }[];
+  isPinned?: boolean;
+  onTogglePin?: (task: DeskTaskDto) => void;
+  canWrite: boolean;
+  mode?: 'drawer' | 'inline';
+  onClose: () => void;
+  onUpdated: (updated: DeskTaskDto) => void;
+  onArchived: (taskId: string) => void;
+}
+
+export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
+  task,
+  projectKey,
+  lanes,
+  modules = [],
+  cycles = [],
+  labels = [],
+  kinds = [],
+  users = [],
+  isPinned = false,
+  onTogglePin,
+  canWrite,
+  mode = 'drawer',
+  onClose,
+  onUpdated,
+  onArchived,
+}) => {
+  const [tab, setTab] = useState<'details' | 'comments' | 'history'>('details');
+  const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [comments, setComments] = useState<DeskTaskCommentDto[]>([]);
+  const [history, setHistory] = useState<DeskTaskChangeDto[]>([]);
+  const [attachments, setAttachments] = useState<DeskTaskAttachmentDto[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragOverFile, setDragOverFile] = useState(false);
+  const [assigneeQuery, setAssigneeQuery] = useState('');
+  const [assigneeFocused, setAssigneeFocused] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const knownInlineIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!task) return;
+    setTitle(task.title);
+    setNotes(task.notes || '');
+    knownInlineIdsRef.current = extractInlineAttachmentIds(task.notes || '');
+    setDueDate(task.dueDate || '');
+    setAssigneeQuery('');
+    setAssigneeFocused(false);
+    setTab('details');
+    deskApi.listComments(task.id).then(setComments).catch(() => {});
+    deskApi.listHistory(task.id).then(setHistory).catch(() => {});
+    deskApi.listAttachments(task.id).then(setAttachments).catch(() => {});
+  }, [task]);
+
+  if (!task) {
+    if (mode === 'inline') {
+      return (
+        <div className="flex h-full w-full flex-col items-center justify-center bg-white px-6 text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f5f5f7] text-[#86868b]">
+            <CheckSquare className="h-6 w-6" />
+          </div>
+          <p className="text-sm font-semibold text-[#1d1d1f]">선택된 업무가 없습니다</p>
+          <p className="mt-1 text-xs text-[#86868b]">
+            목록에서 업무를 선택하면 이곳에 상세 정보가 표시됩니다.
+          </p>
+        </div>
+      );
+    }
+    return null;
+  }
+
+  const handlePatch = async (patch: Parameters<typeof deskApi.updateTask>[1]) => {
+    if (!canWrite) return;
+    setSaving(true);
+    try {
+      const updated = await deskApi.updateTask(task.id, patch);
+      onUpdated(updated);
+      deskApi.listHistory(task.id).then(setHistory).catch(() => {});
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleLabel = (labelId: string) => {
+    const exists = task.labelIds.includes(labelId);
+    const next = exists
+      ? task.labelIds.filter((id) => id !== labelId)
+      : [...task.labelIds, labelId];
+    handlePatch({ labelIds: next });
+  };
+
+  const handleToggleAssignee = (userId: string) => {
+    const exists = task.assigneeIds.includes(userId);
+    const next = exists
+      ? task.assigneeIds.filter((id) => id !== userId)
+      : [...task.assigneeIds, userId];
+    handlePatch({ assigneeIds: next });
+  };
+
+  const uploadSingleFile = async (file: File) => {
+    if (!canWrite || !task) return;
+    if (file.size > 25 * 1024 * 1024) {
+      alert('파일 크기는 최대 25 MB까지 첨부할 수 있습니다.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const result = String(reader.result || '');
+        const base64 = result.includes(',') ? result.split(',')[1] : result;
+        try {
+          const uploaded = await deskApi.uploadAttachment(task.id, {
+            fileName: file.name,
+            contentType: file.type || 'application/octet-stream',
+            contentBase64: base64,
+          });
+          setAttachments((prev) => [uploaded, ...prev]);
+        } finally {
+          setUploading(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    } catch {
+      setUploading(false);
+    }
+  };
+
+  const handleInlineImageUpload = async (file: File): Promise<string> => {
+    if (!task) throw new Error('업무가 선택되지 않았습니다.');
+    if (file.size > 25 * 1024 * 1024) {
+      alert('이미지 크기는 최대 25 MB까지 첨부할 수 있습니다.');
+      throw new Error('File too large');
+    }
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        resolve(result.includes(',') ? result.split(',')[1] : result);
+      };
+      reader.onerror = () => reject(new Error('파일 읽기 실패'));
+      reader.readAsDataURL(file);
+    });
+    const uploaded = await deskApi.uploadAttachment(task.id, {
+      fileName: file.name || `inline-${Date.now()}.png`,
+      contentType: file.type || 'image/png',
+      contentBase64: base64,
+    });
+    knownInlineIdsRef.current.add(uploaded.id);
+    setAttachments((prev) => [uploaded, ...prev]);
+    return `/api/desk/attachments/${uploaded.id}/download`;
+  };
+
+  const syncRemovedInlineImages = async (nextHtml: string) => {
+    const nextIds = extractInlineAttachmentIds(nextHtml);
+    const removedIds: string[] = [];
+    knownInlineIdsRef.current.forEach((id) => {
+      if (!nextIds.has(id)) {
+        removedIds.push(id);
+      }
+    });
+    knownInlineIdsRef.current = nextIds;
+    if (removedIds.length > 0) {
+      await Promise.all(
+        removedIds.map((id) => deskApi.deleteAttachment(id).catch(() => {})),
+      );
+      setAttachments((prev) => prev.filter((a) => !removedIds.includes(a.id)));
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) await uploadSingleFile(file);
+    e.target.value = '';
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = commentText.trim();
+    if (!text) return;
+    const created = await deskApi.createComment(task.id, text);
+    setComments((prev) => [...prev, created]);
+    setCommentText('');
+  };
+
+  const handleArchiveToggle = async () => {
+    if (!canWrite) return;
+    if (task.archivedAt) {
+      await deskApi.restoreTask(task.id);
+    } else {
+      await deskApi.archiveTask(task.id);
+    }
+    onArchived(task.id);
+    onClose();
+  };
+
+  const currentKind = kinds.find((k) => k.code === task.kind);
+  const currentKindColor = currentKind?.color || '#64748b';
+  const currentKindName = currentKind?.name || KIND_LABELS[task.kind] || task.kind;
+
+  const contentPanel = (
+    <div
+      className={
+        mode === 'inline'
+          ? 'flex h-full w-full flex-col bg-white'
+          : 'flex h-full w-full max-w-lg flex-col border-l border-black/[0.08] bg-white shadow-2xl'
+      }
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* 헤더 (사이드바 h-12와 1px 오차 없이 정렬) */}
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] px-5">
+        <div className="flex items-center gap-2">
+          <span className="rounded-md bg-[#0071e3]/10 px-2 py-0.5 font-mono text-xs font-bold text-[#0071e3]">
+            {projectKey}-{task.taskNumber}
+          </span>
+          <span
+            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+            style={{
+              backgroundColor: `${currentKindColor}1A`,
+              borderColor: `${currentKindColor}40`,
+              color: currentKindColor,
+            }}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: currentKindColor }}
+            />
+            {currentKindName}
+          </span>
+          {saving && <span className="text-[11px] text-[#86868b]">저장 중...</span>}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={() => onTogglePin(task)}
+              title={isPinned ? '고정 해제' : '사이드바에 고정'}
+              className={`rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                isPinned
+                  ? 'border-[#0071e3]/30 bg-[#0071e3]/10 text-[#0071e3]'
+                  : 'border-black/[0.08] text-[#424245] hover:bg-black/[0.04]'
+              }`}
+            >
+              <Pin className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {canWrite && (
+            <button
+              type="button"
+              onClick={handleArchiveToggle}
+              title={task.archivedAt ? '보관함에서 복원' : '보관함으로 이동'}
+              className="flex items-center gap-1 rounded-lg border border-black/[0.08] px-2.5 py-1 text-xs font-medium text-[#424245] hover:bg-black/[0.04]"
+            >
+              {task.archivedAt ? (
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>복원</span>
+                </>
+              ) : (
+                <>
+                  <Archive className="h-3.5 w-3.5" />
+                  <span>보관</span>
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05]"
+            aria-label="닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* 탭 */}
+      <div className="flex border-b border-black/[0.08] px-5">
+        <button
+          type="button"
+          onClick={() => setTab('details')}
+          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition ${
+            tab === 'details'
+              ? 'border-[#0071e3] text-[#0071e3]'
+              : 'border-transparent text-[#86868b] hover:text-[#1d1d1f]'
+          }`}
+        >
+          <FileText className="h-3.5 w-3.5" />
+          <span>상세 정보</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('comments')}
+          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition ${
+            tab === 'comments'
+              ? 'border-[#0071e3] text-[#0071e3]'
+              : 'border-transparent text-[#86868b] hover:text-[#1d1d1f]'
+          }`}
+        >
+          <MessageSquare className="h-3.5 w-3.5" />
+          <span>댓글 ({comments.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('history')}
+          className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-semibold transition ${
+            tab === 'history'
+              ? 'border-[#0071e3] text-[#0071e3]'
+              : 'border-transparent text-[#86868b] hover:text-[#1d1d1f]'
+          }`}
+        >
+          <History className="h-3.5 w-3.5" />
+          <span>변경 이력 ({history.length})</span>
+        </button>
+      </div>
+
+      {/* 본문 */}
+      <div className="flex-1 overflow-y-auto p-5">
+        {tab === 'details' && (
+          <div className="space-y-4">
+            {task.sourceMailId && (
+              <a
+                href={`${WEB_MAIL_URL}/mail/view/${task.sourceMailId}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-between rounded-lg border border-[#0071e3]/20 bg-[#0071e3]/5 px-3 py-2 text-xs font-medium text-[#0071e3] hover:bg-[#0071e3]/10 transition"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>원본 메일에서 생성된 업무</span>
+                </span>
+                <span>웹메일 보기 →</span>
+              </a>
+            )}
+
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">제목</label>
+              <input
+                type="text"
+                disabled={!canWrite}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                onBlur={() => {
+                  if (title.trim() && title.trim() !== task.title) {
+                    handlePatch({ title: title.trim() });
+                  }
+                }}
+                className="w-full rounded-lg border border-black/[0.1] px-3 py-2 text-sm font-semibold text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none disabled:bg-[#f5f5f7]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">상태(레인)</label>
+                <SelectDropdown
+                  size="sm"
+                  fullWidth
+                  disabled={!canWrite}
+                  value={task.laneId}
+                  onChange={(v) => handlePatch({ laneId: v })}
+                  options={lanes.map((l) => ({ value: l.id, label: l.name }))}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">유형</label>
+                <SelectDropdown
+                  size="sm"
+                  fullWidth
+                  disabled={!canWrite}
+                  value={task.kind}
+                  onChange={(v) => handlePatch({ kind: v })}
+                  options={
+                    kinds.length > 0
+                      ? kinds.map((k) => ({
+                          value: k.code,
+                          label: k.name,
+                          icon: (
+                            <span
+                              className="h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: k.color }}
+                            />
+                          ),
+                        }))
+                      : (Object.keys(KIND_LABELS) as DeskTaskKind[]).map((k) => ({
+                          value: k,
+                          label: KIND_LABELS[k] || k,
+                        }))
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">우선순위</label>
+                <SelectDropdown
+                  size="sm"
+                  fullWidth
+                  disabled={!canWrite}
+                  value={task.priority}
+                  onChange={(v) => handlePatch({ priority: v })}
+                  options={(Object.keys(PRIORITY_LABELS) as DeskPriority[]).map((p) => ({
+                    value: p,
+                    label: PRIORITY_LABELS[p],
+                  }))}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">마감일</label>
+                <DatePicker
+                  size="sm"
+                  disabled={!canWrite}
+                  allowClear
+                  value={dueDate}
+                  placeholder="마감일 선택"
+                  onChange={(val) => {
+                    setDueDate(val);
+                    if (val) {
+                      handlePatch({ dueDate: val });
+                    } else {
+                      handlePatch({ clearDueDate: true });
+                    }
+                  }}
+                />
+              </div>
+
+              {modules.length > 0 && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">모듈(에픽)</label>
+                  <SelectDropdown
+                    size="sm"
+                    fullWidth
+                    disabled={!canWrite}
+                    value={task.moduleId || ''}
+                    onChange={(v) =>
+                      v ? handlePatch({ moduleId: v }) : handlePatch({ clearModuleId: true })
+                    }
+                    options={[
+                      { value: '', label: '지정 안 함' },
+                      ...modules.map((m) => ({ value: m.id, label: m.name })),
+                    ]}
+                  />
+                </div>
+              )}
+
+              {cycles.length > 0 && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[#86868b]">사이클(스프린트)</label>
+                  <SelectDropdown
+                    size="sm"
+                    fullWidth
+                    disabled={!canWrite}
+                    value={task.cycleId || ''}
+                    onChange={(v) =>
+                      v ? handlePatch({ cycleId: v }) : handlePatch({ clearCycleId: true })
+                    }
+                    options={[
+                      { value: '', label: '지정 안 함' },
+                      ...cycles.map((c) => ({ value: c.id, label: c.name })),
+                    ]}
+                  />
+                </div>
+              )}
+            </div>
+
+            {labels.length > 0 && (
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">라벨</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {labels.map((l) => {
+                    const active = task.labelIds.includes(l.id);
+                    return (
+                      <button
+                        key={l.id}
+                        type="button"
+                        disabled={!canWrite}
+                        onClick={() => handleToggleLabel(l.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          active
+                            ? 'border-[#0071e3] bg-[#0071e3]/10 text-[#0071e3]'
+                            : 'border-black/[0.08] bg-[#f5f5f7] text-[#424245]'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: l.color }}
+                        />
+                        {l.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {users.length > 0 && (
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">
+                  담당자
+                </label>
+
+                {canWrite && (
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={assigneeQuery}
+                      onFocus={() => setAssigneeFocused(true)}
+                      onBlur={() => setTimeout(() => setAssigneeFocused(false), 150)}
+                      onChange={(e) => {
+                        setAssigneeQuery(e.target.value);
+                        setAssigneeFocused(true);
+                      }}
+                      placeholder="이름 또는 이메일 검색 후 선택"
+                      className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/15"
+                    />
+
+                    {assigneeFocused &&
+                      assigneeQuery.trim().length > 0 &&
+                      (() => {
+                        const q = assigneeQuery.trim().toLowerCase();
+                        const candidates = users
+                          .filter(
+                            (u) =>
+                              !task.assigneeIds.includes(u.id) &&
+                              (u.name.toLowerCase().includes(q) ||
+                                u.email.toLowerCase().includes(q)),
+                          )
+                          .slice(0, 8);
+                        if (candidates.length === 0) {
+                          return (
+                            <div className="absolute left-0 right-0 top-full z-30 mt-1 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
+                              일치하는 임직원이 없습니다.
+                            </div>
+                          );
+                        }
+                        return (
+                          <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-black/[0.1] bg-white p-1 shadow-lg">
+                            {candidates.map((u) => (
+                              <button
+                                key={u.id}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleToggleAssignee(u.id);
+                                  setAssigneeQuery('');
+                                  setAssigneeFocused(false);
+                                }}
+                                className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-[#f5f5f7] transition"
+                              >
+                                <span className="font-semibold text-[#1d1d1f]">{u.name}</span>
+                                <span className="text-[11px] text-[#86868b]">{u.email}</span>
+                              </button>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                  </div>
+                )}
+
+                {task.assigneeIds.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {task.assigneeIds.map((uid) => {
+                      const u = users.find((x) => x.id === uid);
+                      if (!u) return null;
+                      return (
+                        <span
+                          key={u.id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#0071e3]/20 bg-[#0071e3]/10 px-2.5 py-1 text-xs font-medium text-[#0071e3]"
+                        >
+                          <span>
+                            {u.name} ({u.email})
+                          </span>
+                          {canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAssignee(u.id)}
+                              className="rounded-full p-0.5 hover:bg-[#0071e3]/15"
+                              aria-label={`${u.name} 제거`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">내용</label>
+              <div className="overflow-hidden rounded-xl border border-black/[0.1] bg-white">
+                <QuillEditor
+                  key={task.id}
+                  value={notes}
+                  readOnly={!canWrite}
+                  minHeight="220px"
+                  placeholder="업무 상세 내용을 입력하세요... (이미지 붙여넣기/드래그 지원)"
+                  onChange={(html) => setNotes(html)}
+                  onBlur={(html) => {
+                    if (canWrite && html !== (task.notes || '')) {
+                      void syncRemovedInlineImages(html);
+                      void handlePatch({ notes: html });
+                    }
+                  }}
+                  onUploadImage={handleInlineImageUpload}
+                />
+              </div>
+            </div>
+
+            {/* 첨부파일 */}
+            <div>
+              <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">
+                첨부파일 ({attachments.length})
+              </label>
+              {canWrite && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={handleFileUpload}
+                  />
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOverFile(true);
+                    }}
+                    onDragLeave={() => setDragOverFile(false)}
+                    onDrop={async (e) => {
+                      e.preventDefault();
+                      setDragOverFile(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) await uploadSingleFile(file);
+                    }}
+                    className={`flex flex-wrap items-center gap-3 rounded-xl border border-dashed px-4 py-3 transition ${
+                      dragOverFile
+                        ? 'border-[#0071e3] bg-[#0071e3]/5'
+                        : 'border-black/[0.15] bg-[#f5f5f7]/40'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-xs font-semibold text-[#1d1d1f] shadow-2xs hover:bg-[#f5f5f7] disabled:opacity-50 transition"
+                    >
+                      <Paperclip className="h-3.5 w-3.5 text-[#6e6e73]" />
+                      <span>{uploading ? '업로드 중...' : '파일 첨부'}</span>
+                    </button>
+                    <span className="text-xs text-[#86868b]">
+                      또는 여기에 파일을 끌어다 놓으세요 (최대 25 MB)
+                    </span>
+                  </div>
+                </>
+              )}
+              {attachments.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  {attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between rounded-lg border border-black/[0.08] bg-[#f5f5f7]/50 px-3 py-2 text-xs"
+                    >
+                      <span className="truncate font-medium text-[#1d1d1f]">{att.fileName}</span>
+                      <div className="flex items-center gap-1 shrink-0 ml-2">
+                        <a
+                          href={`/api/desk/attachments/${att.id}/download`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded p-1 text-[#0071e3] hover:bg-black/[0.05]"
+                          title="다운로드"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </a>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deskApi.deleteAttachment(att.id);
+                              setAttachments((prev) => prev.filter((a) => a.id !== att.id));
+                              knownInlineIdsRef.current.delete(att.id);
+                              if (notes.includes(`/api/desk/attachments/${att.id}/download`)) {
+                                const cleaned = notes.replace(
+                                  new RegExp(
+                                    `<img[^>]*src=["'][^"']*\\/api\\/desk\\/attachments\\/${att.id}\\/download["'][^>]*>`,
+                                    'gi',
+                                  ),
+                                  '',
+                                );
+                                setNotes(cleaned);
+                                await handlePatch({ notes: cleaned });
+                              }
+                            }}
+                            className="rounded p-1 text-[#86868b] hover:text-red-600"
+                            title="삭제"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'comments' && (
+          <div className="space-y-4">
+            <form onSubmit={handleAddComment} className="flex gap-2">
+              <input
+                type="text"
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="댓글을 입력하세요..."
+                className="flex-1 rounded-lg border border-black/[0.1] px-3 py-2 text-xs focus:border-[#0071e3] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#0071e3] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0062c4]"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>등록</span>
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {comments.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[#86868b]">등록된 댓글이 없습니다.</p>
+              ) : (
+                comments.map((c) => (
+                  <div key={c.id} className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 p-3">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#1d1d1f]">
+                        {c.userName || '사용자'}
+                      </span>
+                      <span className="text-[10px] text-[#86868b]">
+                        {new Date(c.createdAt).toLocaleString('ko-KR')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#424245] whitespace-pre-wrap">{c.content}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'history' && (
+          <div className="space-y-2.5">
+            {history.length === 0 ? (
+              <p className="py-6 text-center text-xs text-[#86868b]">변경 이력이 없습니다.</p>
+            ) : (
+              history.map((h) => (
+                <div key={h.id} className="rounded-lg border border-black/[0.06] p-2.5 text-xs">
+                  <div className="flex items-center justify-between text-[11px] text-[#86868b]">
+                    <span className="font-semibold text-[#1d1d1f]">
+                      {h.actorUserName || '사용자'} · {h.field}
+                    </span>
+                    <span>{new Date(h.createdAt).toLocaleString('ko-KR')}</span>
+                  </div>
+                  <div className="mt-1 text-[#424245]">
+                    {h.oldValue ? (
+                      <>
+                        <span className="line-through text-[#86868b]">{h.oldValue}</span>
+                        <span className="mx-1.5">→</span>
+                        <span className="font-medium text-[#1d1d1f]">{h.newValue}</span>
+                      </>
+                    ) : (
+                      <span className="font-medium text-[#1d1d1f]">{h.newValue}</span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  if (mode === 'inline') {
+    return contentPanel;
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/20 backdrop-blur-xs" onClick={onClose}>
+      {contentPanel}
+    </div>
+  );
+};

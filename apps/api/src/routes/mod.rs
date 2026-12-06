@@ -3,6 +3,7 @@ pub mod auth;
 pub mod backup;
 pub mod calendar;
 pub mod contacts;
+pub mod desk;
 pub mod domain;
 pub mod health;
 pub mod license;
@@ -66,6 +67,7 @@ impl Modify for SecurityAddon {
         (name = "Monitoring", description = "메일 큐 현황 및 시스템 자원 모니터링"),
         (name = "Contacts", description = "주소록 및 그룹 관리"),
         (name = "Calendar", description = "일정 및 캘린더 관리"),
+        (name = "Desk", description = "업무 데스크 칸반 보드 및 협업 관리"),
         (name = "Holidays", description = "시스템 공휴일 관리"),
         (name = "MailBackup", description = "메일 ZIP 백업 및 다운로드"),
         (name = "Push", description = "웹 푸시 알림 구독 및 설정"),
@@ -270,6 +272,52 @@ impl Modify for SecurityAddon {
         platform::reconcile_platform_tenant_storage,
         platform::bulk_update_platform_tenant_mailbox_quota,
         platform::list_public_plans,
+        desk::get_desk_home,
+        desk::search_desk,
+        desk::list_projects,
+        desk::create_project,
+        desk::get_project,
+        desk::update_project,
+        desk::delete_project,
+        desk::list_members,
+        desk::upsert_member,
+        desk::list_lanes,
+        desk::create_lane,
+        desk::list_tasks,
+        desk::create_task,
+        desk::update_task,
+        desk::archive_task,
+        desk::restore_task,
+        desk::list_comments,
+        desk::create_comment,
+        desk::list_history,
+        desk::list_modules,
+        desk::create_module,
+        desk::list_cycles,
+        desk::create_cycle,
+        desk::list_labels,
+        desk::create_label,
+        desk::list_pins,
+        desk::create_pin,
+        desk::delete_pin,
+        desk::export_project_json,
+        desk::create_task_from_mail,
+        desk::list_attachments,
+        desk::register_attachment,
+        desk::delete_attachment,
+        desk::list_desk_users,
+        desk::update_lane,
+        desk::delete_lane,
+        desk::delete_module,
+        desk::delete_cycle,
+        desk::delete_label,
+        desk::upload_attachment,
+        desk::download_attachment,
+        desk::import_project_json,
+        desk::list_task_kinds,
+        desk::create_task_kind,
+        desk::update_task_kind,
+        desk::delete_task_kind,
     ),
     components(schemas(
         health::HealthResponse,
@@ -347,6 +395,38 @@ impl Modify for SecurityAddon {
         platform::UpdateTenantSubscriptionDto,
         platform::UpdatePlanDto,
         platform::BulkPlatformTenantMailboxQuotaDto,
+        desk::DeskProjectDto,
+        desk::CreateDeskProjectDto,
+        desk::UpdateDeskProjectDto,
+        desk::DeskProjectMemberDto,
+        desk::UpsertDeskMemberDto,
+        desk::DeskLaneDto,
+        desk::CreateDeskLaneDto,
+        desk::UpdateDeskLaneDto,
+        desk::DeskTaskDto,
+        desk::CreateDeskTaskDto,
+        desk::UpdateDeskTaskDto,
+        desk::DeskTaskCommentDto,
+        desk::CreateDeskCommentDto,
+        desk::DeskTaskChangeDto,
+        desk::DeskHomeResponse,
+        desk::DeskSearchResponse,
+        desk::DeskModuleDto,
+        desk::CreateDeskModuleDto,
+        desk::DeskCycleDto,
+        desk::CreateDeskCycleDto,
+        desk::DeskLabelDto,
+        desk::CreateDeskLabelDto,
+        desk::DeskPinDto,
+        desk::CreateDeskPinDto,
+        desk::FromMailTaskDto,
+        desk::DeskTaskAttachmentDto,
+        desk::RegisterDeskAttachmentDto,
+        desk::DeskUserDto,
+        desk::UploadDeskAttachmentDto,
+        desk::DeskTaskKindDto,
+        desk::CreateDeskTaskKindDto,
+        desk::UpdateDeskTaskKindDto,
     ))
 )]
 pub struct ApiDoc;
@@ -736,6 +816,95 @@ pub fn api_router() -> Router<AppState> {
         .route("/billing/plans", get(platform::list_public_plans))
         .route("/auth/platform/login", post(auth::platform_login))
         .route("/auth/saas/register", post(auth::saas_register))
+        // Desk (Kanban)
+        .route("/desk/home", get(desk::get_desk_home))
+        .route("/desk/search", get(desk::search_desk))
+        .route("/desk/projects", get(desk::list_projects).post(desk::create_project))
+        .route(
+            "/desk/projects/{id}",
+            get(desk::get_project)
+                .patch(desk::update_project)
+                .delete(desk::delete_project),
+        )
+        .route(
+            "/desk/projects/{id}/members",
+            get(desk::list_members).post(desk::upsert_member),
+        )
+        .route(
+            "/desk/projects/{id}/lanes",
+            get(desk::list_lanes).post(desk::create_lane),
+        )
+        .route(
+            "/desk/projects/{id}/tasks",
+            get(desk::list_tasks).post(desk::create_task),
+        )
+        .route("/desk/tasks/{task_id}", axum::routing::patch(desk::update_task))
+        .route("/desk/tasks/{task_id}/archive", post(desk::archive_task))
+        .route("/desk/tasks/{task_id}/restore", post(desk::restore_task))
+        .route(
+            "/desk/tasks/{task_id}/comments",
+            get(desk::list_comments).post(desk::create_comment),
+        )
+        .route("/desk/tasks/{task_id}/history", get(desk::list_history))
+        .route(
+            "/desk/projects/{id}/modules",
+            get(desk::list_modules).post(desk::create_module),
+        )
+        .route(
+            "/desk/projects/{id}/cycles",
+            get(desk::list_cycles).post(desk::create_cycle),
+        )
+        .route(
+            "/desk/projects/{id}/labels",
+            get(desk::list_labels).post(desk::create_label),
+        )
+        .route("/desk/pins", get(desk::list_pins).post(desk::create_pin))
+        .route("/desk/pins/{pin_id}", axum::routing::delete(desk::delete_pin))
+        .route("/desk/projects/{id}/export", get(desk::export_project_json))
+        .route("/desk/tasks/from-mail", post(desk::create_task_from_mail))
+        .route(
+            "/desk/tasks/{task_id}/attachments",
+            get(desk::list_attachments).post(desk::register_attachment),
+        )
+        .route(
+            "/desk/attachments/{attachment_id}",
+            axum::routing::delete(desk::delete_attachment),
+        )
+        .route("/desk/events", get(desk::desk_events_sse))
+        .route("/desk/users", get(desk::list_desk_users))
+        .route("/desk/import", post(desk::import_project_json))
+        .route(
+            "/desk/lanes/{lane_id}",
+            axum::routing::patch(desk::update_lane).delete(desk::delete_lane),
+        )
+        .route(
+            "/desk/modules/{module_id}",
+            axum::routing::delete(desk::delete_module),
+        )
+        .route(
+            "/desk/cycles/{cycle_id}",
+            axum::routing::delete(desk::delete_cycle),
+        )
+        .route(
+            "/desk/labels/{label_id}",
+            axum::routing::delete(desk::delete_label),
+        )
+        .route(
+            "/desk/tasks/{task_id}/attachments/upload",
+            post(desk::upload_attachment),
+        )
+        .route(
+            "/desk/attachments/{attachment_id}/download",
+            get(desk::download_attachment),
+        )
+        .route(
+            "/desk/projects/{id}/kinds",
+            get(desk::list_task_kinds).post(desk::create_task_kind),
+        )
+        .route(
+            "/desk/kinds/{kind_id}",
+            axum::routing::patch(desk::update_task_kind).delete(desk::delete_task_kind),
+        )
 }
 
 #[cfg(test)]

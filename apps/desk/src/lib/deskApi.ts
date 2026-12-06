@@ -1,0 +1,274 @@
+import type {
+  DeskCycleDto,
+  DeskHomeResponse,
+  DeskLabelDto,
+  DeskLaneDto,
+  DeskModuleDto,
+  DeskPinDto,
+  DeskProjectDto,
+  DeskProjectMemberDto,
+  DeskTaskAttachmentDto,
+  DeskTaskChangeDto,
+  DeskTaskCommentDto,
+  DeskTaskDto,
+  DeskTaskKindDto,
+} from '@lemail/shared-types';
+
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('lemail_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      ...authHeaders(),
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || `요청 실패 (${res.status})`);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+export const deskApi = {
+  getHome: () => request<DeskHomeResponse>('/desk/home'),
+
+  search: (q: string) =>
+    request<{ projects: DeskProjectDto[]; tasks: DeskTaskDto[] }>(
+      `/desk/search?q=${encodeURIComponent(q)}`,
+    ),
+
+  listProjects: () => request<DeskProjectDto[]>('/desk/projects'),
+
+  createProject: (body: {
+    name: string;
+    projectKey?: string;
+    notes?: string;
+    visibility?: 'private' | 'department' | 'tenant';
+    color?: string;
+  }) =>
+    request<DeskProjectDto>('/desk/projects', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getProject: (idOrKey: string) =>
+    request<DeskProjectDto>(`/desk/projects/${encodeURIComponent(idOrKey)}`),
+
+  listMembers: (projectId: string) =>
+    request<DeskProjectMemberDto[]>(`/desk/projects/${projectId}/members`),
+
+  listLanes: (projectId: string) =>
+    request<DeskLaneDto[]>(`/desk/projects/${projectId}/lanes`),
+
+  createLane: (projectId: string, body: { name: string; status: string }) =>
+    request<DeskLaneDto>(`/desk/projects/${projectId}/lanes`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listTasks: (projectId: string, archived = false) =>
+    request<DeskTaskDto[]>(`/desk/projects/${projectId}/tasks?archived=${archived}`),
+
+  createTask: (
+    projectId: string,
+    body: {
+      title: string;
+      laneId?: string;
+      notes?: string;
+      priority?: string;
+      kind?: string;
+      dueDate?: string;
+    },
+  ) =>
+    request<DeskTaskDto>(`/desk/projects/${projectId}/tasks`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateTask: (
+    taskId: string,
+    body: {
+      title?: string;
+      notes?: string;
+      laneId?: string;
+      priority?: string;
+      kind?: string;
+      dueDate?: string;
+      clearDueDate?: boolean;
+      moduleId?: string;
+      clearModuleId?: boolean;
+      cycleId?: string;
+      clearCycleId?: boolean;
+      sortOrder?: number;
+      labelIds?: string[];
+      assigneeIds?: string[];
+    },
+  ) =>
+    request<DeskTaskDto>(`/desk/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  archiveTask: (taskId: string) =>
+    request<void>(`/desk/tasks/${taskId}/archive`, { method: 'POST' }),
+
+  restoreTask: (taskId: string) =>
+    request<void>(`/desk/tasks/${taskId}/restore`, { method: 'POST' }),
+
+  listComments: (taskId: string) =>
+    request<DeskTaskCommentDto[]>(`/desk/tasks/${taskId}/comments`),
+
+  createComment: (taskId: string, content: string) =>
+    request<DeskTaskCommentDto>(`/desk/tasks/${taskId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+
+  listHistory: (taskId: string) =>
+    request<DeskTaskChangeDto[]>(`/desk/tasks/${taskId}/history`),
+
+  updateProject: (
+    projectId: string,
+    body: {
+      name?: string;
+      notes?: string;
+      visibility?: string;
+      themeColors?: string[];
+      themeMode?: string;
+      themeIntensity?: number;
+      themeGrain?: number;
+    },
+  ) =>
+    request<DeskProjectDto>(`/desk/projects/${projectId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  listModules: (projectId: string) =>
+    request<DeskModuleDto[]>(`/desk/projects/${projectId}/modules`),
+
+  createModule: (projectId: string, body: { name: string; description?: string }) =>
+    request<DeskModuleDto>(`/desk/projects/${projectId}/modules`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listCycles: (projectId: string) =>
+    request<DeskCycleDto[]>(`/desk/projects/${projectId}/cycles`),
+
+  createCycle: (
+    projectId: string,
+    body: { name: string; startDate: string; endDate: string },
+  ) =>
+    request<DeskCycleDto>(`/desk/projects/${projectId}/cycles`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listLabels: (projectId: string) =>
+    request<DeskLabelDto[]>(`/desk/projects/${projectId}/labels`),
+
+  createLabel: (projectId: string, body: { name: string; color?: string }) =>
+    request<DeskLabelDto>(`/desk/projects/${projectId}/labels`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listPins: () => request<DeskPinDto[]>('/desk/pins'),
+
+  createPin: (body: { projectId: string; kind: 'task' | 'cycle' | 'module'; itemId: string }) =>
+    request<DeskPinDto>('/desk/pins', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deletePin: (pinId: string) =>
+    request<void>(`/desk/pins/${pinId}`, { method: 'DELETE' }),
+
+  exportProject: (projectId: string) =>
+    request<Record<string, unknown>>(`/desk/projects/${projectId}/export`),
+
+  listAttachments: (taskId: string) =>
+    request<DeskTaskAttachmentDto[]>(`/desk/tasks/${taskId}/attachments`),
+
+  uploadAttachment: (
+    taskId: string,
+    body: { fileName: string; contentType: string; contentBase64: string },
+  ) =>
+    request<DeskTaskAttachmentDto>(`/desk/tasks/${taskId}/attachments/upload`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deleteAttachment: (attachmentId: string) =>
+    request<void>(`/desk/attachments/${attachmentId}`, { method: 'DELETE' }),
+
+  listUsers: () =>
+    request<{ id: string; name: string; email: string }[]>('/desk/users'),
+
+  upsertMember: (projectId: string, body: { userId: string; role: 'owner' | 'member' | 'viewer' }) =>
+    request<void>(`/desk/projects/${projectId}/members`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateLane: (laneId: string, body: { name?: string; status?: string; sortOrder?: number }) =>
+    request<DeskLaneDto>(`/desk/lanes/${laneId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deleteLane: (laneId: string) =>
+    request<void>(`/desk/lanes/${laneId}`, { method: 'DELETE' }),
+
+  deleteModule: (moduleId: string) =>
+    request<void>(`/desk/modules/${moduleId}`, { method: 'DELETE' }),
+
+  deleteCycle: (cycleId: string) =>
+    request<void>(`/desk/cycles/${cycleId}`, { method: 'DELETE' }),
+
+  deleteLabel: (labelId: string) =>
+    request<void>(`/desk/labels/${labelId}`, { method: 'DELETE' }),
+
+  importProject: (jsonBody: Record<string, unknown>) =>
+    request<DeskProjectDto>('/desk/import', {
+      method: 'POST',
+      body: JSON.stringify(jsonBody),
+    }),
+
+  listKinds: (projectId: string) =>
+    request<DeskTaskKindDto[]>(`/desk/projects/${projectId}/kinds`),
+
+  createKind: (projectId: string, body: { name: string; color?: string }) =>
+    request<DeskTaskKindDto>(`/desk/projects/${projectId}/kinds`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateKind: (kindId: string, body: { name?: string; color?: string; sortOrder?: number }) =>
+    request<DeskTaskKindDto>(`/desk/kinds/${kindId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deleteKind: (kindId: string) =>
+    request<void>(`/desk/kinds/${kindId}`, { method: 'DELETE' }),
+};

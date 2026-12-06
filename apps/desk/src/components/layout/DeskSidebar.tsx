@@ -1,0 +1,397 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  Kanban,
+  Home,
+  ClipboardList,
+  CalendarCheck2,
+  UserCheck,
+  Mail,
+  ChevronDown,
+  LogOut,
+  X,
+  Pin,
+} from 'lucide-react';
+import type { DeskPinDto, DeskProjectDto } from '@lemail/shared-types';
+import { useAuth } from '../../contexts/AuthContext';
+import { deskApi } from '../../lib/deskApi';
+
+interface DeskSidebarProps {
+  sidebarOpen: boolean;
+  setSidebarOpen: (open: boolean) => void;
+}
+
+const WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
+
+export const DeskSidebar: React.FC<DeskSidebarProps> = ({
+  sidebarOpen,
+  setSidebarOpen,
+}) => {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
+
+  const isKanban = pathname?.startsWith('/kanban');
+  const isBoard = pathname?.startsWith('/board');
+  const isBooking = pathname?.startsWith('/booking');
+  const isVisitor = pathname?.startsWith('/visitor');
+
+  const [kanbanExpanded, setKanbanExpanded] = useState<boolean>(
+    !isBoard && !isBooking && !isVisitor,
+  );
+  const [boardExpanded, setBoardExpanded] = useState<boolean>(Boolean(isBoard));
+  const [bookingExpanded, setBookingExpanded] = useState<boolean>(Boolean(isBooking));
+  const [visitorExpanded, setVisitorExpanded] = useState<boolean>(Boolean(isVisitor));
+  const [projects, setProjects] = useState<DeskProjectDto[]>([]);
+  const [pins, setPins] = useState<DeskPinDto[]>([]);
+
+  useEffect(() => {
+    const load = () => {
+      deskApi.listProjects().then(setProjects).catch(() => {});
+      deskApi.listPins().then(setPins).catch(() => {});
+    };
+    load();
+    window.addEventListener('desk:refresh-projects', load);
+    return () => window.removeEventListener('desk:refresh-projects', load);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (isBoard) {
+      setBoardExpanded(true);
+      setKanbanExpanded(false);
+      setBookingExpanded(false);
+      setVisitorExpanded(false);
+    } else if (isBooking) {
+      setBookingExpanded(true);
+      setKanbanExpanded(false);
+      setBoardExpanded(false);
+      setVisitorExpanded(false);
+    } else if (isVisitor) {
+      setVisitorExpanded(true);
+      setKanbanExpanded(false);
+      setBoardExpanded(false);
+      setBookingExpanded(false);
+    } else if (isKanban) {
+      setKanbanExpanded(true);
+      setBoardExpanded(false);
+      setBookingExpanded(false);
+      setVisitorExpanded(false);
+    }
+  }, [isKanban, isBoard, isBooking, isVisitor]);
+
+  const navigate = (href: string) => {
+    setSidebarOpen(false);
+    router.push(href);
+  };
+
+  return (
+    <>
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-black/25 backdrop-blur-xs lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-30 w-60 flex flex-col bg-[#f5f5f7] text-[#1d1d1f] border-r border-black/[0.08] transition-all duration-300 ease-in-out lg:static lg:translate-x-0 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        {/* Brand Header (apps/web UserSidebar와 동일 규격: h-12, 28px 그라데이션 아이콘, 배지) */}
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] px-4">
+          <Link href="/kanban" className="flex items-center gap-2 min-w-0">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-[#2997ff] to-[#0071e3] text-white shadow-xs">
+              <Kanban className="h-4 w-4" />
+            </div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate">
+                업무 데스크
+              </span>
+              <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]">
+                Desk
+              </span>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="rounded-lg p-1 text-[#86868b] hover:bg-black/[0.05] lg:hidden"
+            aria-label="사이드바 닫기"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col flex-1 min-h-0 px-3 py-3">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 pr-0.5">
+            {/* 1. 업무 보드 (칸반) 그룹 */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !kanbanExpanded;
+                  setKanbanExpanded(next);
+                  if (next) navigate('/kanban');
+                }}
+                className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition group"
+              >
+                <div className="flex items-center gap-2">
+                  <Kanban className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>업무 보드</span>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#86868b] group-hover:text-[#1d1d1f] transition-transform duration-200 ${
+                    kanbanExpanded ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
+              </button>
+
+              {kanbanExpanded && (
+                <div className="space-y-0.5 pl-1 pt-0.5 text-xs">
+                  <Link
+                    href="/kanban"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                      pathname === '/kanban'
+                        ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                        : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <Home
+                      className={`h-3.5 w-3.5 ${
+                        pathname === '/kanban' ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                      }`}
+                    />
+                    <span>내 업무 홈</span>
+                  </Link>
+
+                  {pins.length > 0 && (
+                    <div className="pt-1.5">
+                      <div className="px-3 py-1 text-[10px] font-semibold text-[#86868b]">
+                        고정 항목
+                      </div>
+                      {pins.slice(0, 5).map((pin) => {
+                        const proj = projects.find((p) => p.id === pin.projectId);
+                        if (!proj) return null;
+                        return (
+                          <Link
+                            key={pin.id}
+                            href={`/kanban/projects/${proj.projectKey}?taskId=${pin.itemId}`}
+                            onClick={() => setSidebarOpen(false)}
+                            className="flex items-center gap-2 px-3 py-1 rounded-lg text-[11px] text-[#424245] hover:bg-black/[0.04]"
+                          >
+                            <Pin className="h-3 w-3 text-[#0071e3] shrink-0" />
+                            <span className="truncate">{proj.projectKey} 고정 업무</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {projects.length > 0 && (
+                    <div className="pt-1.5">
+                      <div className="px-3 py-1 text-[10px] font-semibold text-[#86868b]">
+                        내 프로젝트
+                      </div>
+                      {projects.slice(0, 8).map((p) => {
+                        const active = pathname === `/kanban/projects/${p.projectKey}`;
+                        return (
+                          <Link
+                            key={p.id}
+                            href={`/kanban/projects/${p.projectKey}`}
+                            onClick={() => setSidebarOpen(false)}
+                            className={`flex items-center justify-between px-3 py-1 rounded-lg text-[11px] transition ${
+                              active
+                                ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                                : 'text-[#424245] hover:bg-black/[0.04]'
+                            }`}
+                          >
+                            <span className="truncate">{p.name}</span>
+                            <span className="font-mono text-[10px] text-[#86868b] ml-1 shrink-0">
+                              {p.projectKey}
+                            </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 2. 게시판 그룹 */}
+            <div className="space-y-1 pt-2 border-t border-black/[0.06]">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !boardExpanded;
+                  setBoardExpanded(next);
+                  if (next) navigate('/board');
+                }}
+                className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition group"
+              >
+                <div className="flex items-center gap-2">
+                  <ClipboardList className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>게시판</span>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#86868b] group-hover:text-[#1d1d1f] transition-transform duration-200 ${
+                    boardExpanded ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
+              </button>
+
+              {boardExpanded && (
+                <div className="space-y-0.5 pl-1 pt-0.5 text-xs">
+                  <Link
+                    href="/board"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                      isBoard
+                        ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                        : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <ClipboardList
+                      className={`h-3.5 w-3.5 ${
+                        isBoard ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                      }`}
+                    />
+                    <span>사내 공지·게시판</span>
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            {/* 3. 시설예약 그룹 */}
+            <div className="space-y-1 pt-2 border-t border-black/[0.06]">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !bookingExpanded;
+                  setBookingExpanded(next);
+                  if (next) navigate('/booking');
+                }}
+                className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition group"
+              >
+                <div className="flex items-center gap-2">
+                  <CalendarCheck2 className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>시설예약</span>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#86868b] group-hover:text-[#1d1d1f] transition-transform duration-200 ${
+                    bookingExpanded ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
+              </button>
+
+              {bookingExpanded && (
+                <div className="space-y-0.5 pl-1 pt-0.5 text-xs">
+                  <Link
+                    href="/booking"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                      isBooking
+                        ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                        : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <CalendarCheck2
+                      className={`h-3.5 w-3.5 ${
+                        isBooking ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                      }`}
+                    />
+                    <span>회의실·시설 예약</span>
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            {/* 4. 방문관리 그룹 */}
+            <div className="space-y-1 pt-2 border-t border-black/[0.06]">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !visitorExpanded;
+                  setVisitorExpanded(next);
+                  if (next) navigate('/visitor');
+                }}
+                className="flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.04] transition group"
+              >
+                <div className="flex items-center gap-2">
+                  <UserCheck className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>방문관리</span>
+                </div>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#86868b] group-hover:text-[#1d1d1f] transition-transform duration-200 ${
+                    visitorExpanded ? 'rotate-0' : '-rotate-90'
+                  }`}
+                />
+              </button>
+
+              {visitorExpanded && (
+                <div className="space-y-0.5 pl-1 pt-0.5 text-xs">
+                  <Link
+                    href="/visitor"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                      isVisitor
+                        ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                        : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <UserCheck
+                      className={`h-3.5 w-3.5 ${
+                        isVisitor ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                      }`}
+                    />
+                    <span>방문객 등록·조회</span>
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 하단 웹메일 이동 */}
+          <div className="pt-2 border-t border-black/[0.06]">
+            <a
+              href={`${WEB_MAIL_URL}/mail/inbox`}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
+            >
+              <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span>웹메일로 이동</span>
+            </a>
+          </div>
+
+          {/* Desktop Account Footer (apps/web UserSidebar와 동일 스타일) */}
+          {user && (
+            <div className="hidden lg:flex shrink-0 items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-black/[0.06] px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0071e3] text-[11px] font-bold text-white uppercase shadow-xs">
+                  {user.name ? user.name.slice(0, 2) : 'US'}
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <div className="text-xs font-semibold text-[#1d1d1f] truncate">{user.name}</div>
+                  <div className="text-[11px] text-[#86868b] truncate">{user.email}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                title="로그아웃"
+                aria-label="로그아웃"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+};

@@ -1277,3 +1277,180 @@ export interface WebPushNotificationPayload {
 }
 
 
+
+// ============================================================================
+// Desk / Kanban Types (@lemail/desk)
+// ============================================================================
+
+export type DeskProjectVisibility = 'private' | 'department' | 'tenant';
+export type DeskProjectRole = 'owner' | 'member' | 'viewer';
+export type DeskTaskStatus = 'backlog' | 'todo' | 'doing' | 'done';
+export type DeskTaskKind = string;
+export type DeskPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
+export type DeskThemeMode = 'auto' | 'light' | 'dark';
+export type DeskPinKind = 'task' | 'cycle' | 'module';
+
+export interface DeskProjectDto {
+  id: string;
+  tenantId: string;
+  name: string;
+  projectKey: string;
+  notes: string;
+  visibility: DeskProjectVisibility;
+  departmentId: string | null;
+  ownerId: string;
+  nextNumber: number;
+  icon: string;
+  color: string;
+  themeColors: string[];
+  themeMode: DeskThemeMode;
+  themeIntensity: number;
+  themeGrain: number;
+  archived: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  myRole?: DeskProjectRole;
+}
+
+export interface DeskProjectMemberDto {
+  id: string;
+  projectId: string;
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  role: DeskProjectRole;
+  createdAt: string;
+}
+
+export interface DeskLaneDto {
+  id: string;
+  projectId: string;
+  name: string;
+  status: DeskTaskStatus;
+  sortOrder: number;
+}
+
+export interface DeskModuleDto {
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+}
+
+export interface DeskCycleDto {
+  id: string;
+  projectId: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  sortOrder: number;
+}
+
+export interface DeskLabelDto {
+  id: string;
+  projectId: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+}
+
+export interface DeskTaskKindDto {
+  id: string;
+  projectId: string;
+  code: string;
+  name: string;
+  color: string;
+  isDefault: boolean;
+  sortOrder: number;
+}
+
+export interface DeskTaskDto {
+  id: string;
+  tenantId: string;
+  projectId: string;
+  projectKey?: string;
+  laneId: string;
+  taskNumber: number;
+  title: string;
+  notes: string;
+  status: DeskTaskStatus;
+  priority: DeskPriority;
+  kind: DeskTaskKind;
+  dueDate: string | null;
+  moduleId: string | null;
+  cycleId: string | null;
+  sourceMailId: string | null;
+  createdBy: string;
+  sortOrder: number;
+  labelIds: string[];
+  assigneeIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  archivedAt: string | null;
+}
+
+export interface DeskTaskCommentDto {
+  id: string;
+  taskId: string;
+  userId: string;
+  userName?: string;
+  content: string;
+  mentions: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeskTaskAttachmentDto {
+  id: string;
+  tenantId: string;
+  taskId: string;
+  uploadedBy: string;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  createdAt: string;
+}
+
+export interface DeskTaskChangeDto {
+  id: string;
+  taskId: string;
+  actorUserId: string;
+  actorUserName?: string;
+  field: string;
+  oldValue: string;
+  newValue: string;
+  createdAt: string;
+}
+
+export interface DeskPinDto {
+  id: string;
+  userId: string;
+  projectId: string;
+  kind: DeskPinKind;
+  itemId: string;
+  sortOrder: number;
+}
+
+export interface DeskHomeResponse {
+  overdue: DeskTaskDto[];
+  dueThisWeek: DeskTaskDto[];
+  inProgress: DeskTaskDto[];
+  myAssigned: DeskTaskDto[];
+}
+
+export interface DeskSseEvent {
+  type:
+    | 'task.created'
+    | 'task.updated'
+    | 'task.moved'
+    | 'task.archived'
+    | 'comment.created'
+    | 'lane.updated';
+  projectId: string;
+  taskId?: string;
+  actorUserId: string;
+  timestamp: string;
+}

@@ -1,0 +1,3012 @@
+use crate::error::AppError;
+use crate::middleware::auth::AuthUser;
+use crate::state::AppState;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::Json;
+use base64::Engine as _;
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use std::sync::OnceLock;
+use utoipa::ToSchema;
+
+static DESK_EVENT_TX: OnceLock<tokio::sync::broadcast::Sender<String>> = OnceLock::new();
+
+fn get_desk_tx() -> &'static tokio::sync::broadcast::Sender<String> {
+    DESK_EVENT_TX.get_or_init(|| {
+        let (tx, _) = tokio::sync::broadcast::channel(256);
+        tx
+    })
+}
+
+fn publish_desk_event(project_id: &str, event_type: &str, actor_user_id: &str) {
+    let payload = serde_json::json!({
+        "type": event_type,
+        "projectId": project_id,
+        "actorUserId": actor_user_id,
+        "timestamp": Utc::now().to_rfc3339(),
+    })
+    .to_string();
+    let _ = get_desk_tx().send(payload);
+}
+
+fn row_dt_iso(row: &sqlx::mysql::MySqlRow, col: &str) -> String {
+    if let Ok(Some(dt)) = row.try_get::<Option<DateTime<Utc>>, _>(col) {
+        return dt.to_rfc3339();
+    }
+    if let Ok(Some(n)) = row.try_get::<Option<NaiveDateTime>, _>(col) {
+        return DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339();
+    }
+    Utc::now().to_rfc3339()
+}
+
+fn row_opt_dt_iso(row: &sqlx::mysql::MySqlRow, col: &str) -> Option<String> {
+    if let Ok(Some(dt)) = row.try_get::<Option<DateTime<Utc>>, _>(col) {
+        return Some(dt.to_rfc3339());
+    }
+    if let Ok(Some(n)) = row.try_get::<Option<NaiveDateTime>, _>(col) {
+        return Some(DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339());
+    }
+    None
+}
+
+fn date_to_opt_str(d: Option<NaiveDate>) -> Option<String> {
+    d.map(|v| v.format("%Y-%m-%d").to_string())
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectDto {
+    pub id: String,
+    pub tenant_id: String,
+    pub name: String,
+    pub project_key: String,
+    pub notes: String,
+    pub visibility: String,
+    pub department_id: Option<String>,
+    pub owner_id: String,
+    pub next_number: i32,
+    pub icon: String,
+    pub color: String,
+    pub theme_colors: Vec<String>,
+    pub theme_mode: String,
+    pub theme_intensity: i32,
+    pub theme_grain: i32,
+    pub archived: bool,
+    pub sort_order: i32,
+    pub created_at: String,
+    pub updated_at: String,
+    pub my_role: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskProjectDto {
+    pub name: String,
+    pub project_key: Option<String>,
+    pub notes: Option<String>,
+    pub visibility: Option<String>,
+    pub department_id: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeskProjectDto {
+    pub name: Option<String>,
+    pub notes: Option<String>,
+    pub visibility: Option<String>,
+    pub department_id: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub theme_colors: Option<Vec<String>>,
+    pub theme_mode: Option<String>,
+    pub theme_intensity: Option<i32>,
+    pub theme_grain: Option<i32>,
+    pub archived: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectMemberDto {
+    pub id: String,
+    pub project_id: String,
+    pub user_id: String,
+    pub user_name: Option<String>,
+    pub user_email: Option<String>,
+    pub role: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpsertDeskMemberDto {
+    pub user_id: String,
+    pub role: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskLaneDto {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub status: String,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskLaneDto {
+    pub name: String,
+    pub status: String,
+    pub sort_order: Option<i32>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeskLaneDto {
+    pub name: Option<String>,
+    pub status: Option<String>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskTaskDto {
+    pub id: String,
+    pub tenant_id: String,
+    pub project_id: String,
+    pub project_key: Option<String>,
+    pub lane_id: String,
+    pub task_number: i32,
+    pub title: String,
+    pub notes: String,
+    pub status: String,
+    pub priority: String,
+    pub kind: String,
+    pub due_date: Option<String>,
+    pub module_id: Option<String>,
+    pub cycle_id: Option<String>,
+    pub source_mail_id: Option<String>,
+    pub created_by: String,
+    pub sort_order: i32,
+    pub label_ids: Vec<String>,
+    pub assignee_ids: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub completed_at: Option<String>,
+    pub archived_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskTaskDto {
+    pub title: String,
+    pub lane_id: Option<String>,
+    pub notes: Option<String>,
+    pub priority: Option<String>,
+    pub kind: Option<String>,
+    pub due_date: Option<String>,
+    pub module_id: Option<String>,
+    pub cycle_id: Option<String>,
+    pub source_mail_id: Option<String>,
+    pub label_ids: Option<Vec<String>>,
+    pub assignee_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeskTaskDto {
+    pub title: Option<String>,
+    pub notes: Option<String>,
+    pub lane_id: Option<String>,
+    pub priority: Option<String>,
+    pub kind: Option<String>,
+    pub due_date: Option<String>,
+    pub clear_due_date: Option<bool>,
+    pub module_id: Option<String>,
+    pub clear_module_id: Option<bool>,
+    pub cycle_id: Option<String>,
+    pub clear_cycle_id: Option<bool>,
+    pub sort_order: Option<i32>,
+    pub label_ids: Option<Vec<String>>,
+    pub assignee_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskTaskCommentDto {
+    pub id: String,
+    pub task_id: String,
+    pub user_id: String,
+    pub user_name: Option<String>,
+    pub content: String,
+    pub mentions: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskCommentDto {
+    pub content: String,
+    pub mentions: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskTaskChangeDto {
+    pub id: String,
+    pub task_id: String,
+    pub actor_user_id: String,
+    pub actor_user_name: Option<String>,
+    pub field: String,
+    pub old_value: String,
+    pub new_value: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskHomeResponse {
+    pub overdue: Vec<DeskTaskDto>,
+    pub due_this_week: Vec<DeskTaskDto>,
+    pub in_progress: Vec<DeskTaskDto>,
+    pub my_assigned: Vec<DeskTaskDto>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskListQuery {
+    pub archived: Option<bool>,
+    pub lane_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskSearchResponse {
+    pub projects: Vec<DeskProjectDto>,
+    pub tasks: Vec<DeskTaskDto>,
+}
+
+fn suggest_project_key(name: &str) -> String {
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let raw: String = match words.as_slice() {
+        [] => String::new(),
+        [w] => w.chars().take(3).collect(),
+        ws => ws.iter().filter_map(|w| w.chars().next()).collect(),
+    };
+    let key: String = raw.to_ascii_uppercase().chars().take(5).collect();
+    if key.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        key
+    } else {
+        "PRJ".to_string()
+    }
+}
+
+async fn get_user_department_id(state: &AppState, user_id: &str) -> Option<String> {
+    sqlx::query_scalar::<_, Option<String>>("SELECT `department_id` FROM `user` WHERE `id` = ?")
+        .bind(user_id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+}
+
+async fn resolve_project_role(
+    state: &AppState,
+    project_id: &str,
+    user: &AuthUser,
+) -> Result<String, AppError> {
+    let row = sqlx::query(
+        "SELECT `tenant_id`, `owner_id`, `visibility`, `department_id` FROM `desk_projects` WHERE `id` = ?",
+    )
+    .bind(project_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("프로젝트를 찾을 수 없습니다.".to_string()))?;
+
+    let tenant_id: String = row.get("tenant_id");
+    if tenant_id != user.tenant_id {
+        return Err(AppError::Forbidden("접근 권한이 없습니다.".to_string()));
+    }
+
+    let owner_id: String = row.get("owner_id");
+    if owner_id == user.id {
+        return Ok("owner".to_string());
+    }
+
+    if let Some(member_role) = sqlx::query_scalar::<_, String>(
+        "SELECT `role` FROM `desk_project_members` WHERE `project_id` = ? AND `user_id` = ?",
+    )
+    .bind(project_id)
+    .bind(&user.id)
+    .fetch_optional(&state.db)
+    .await?
+    {
+        return Ok(member_role);
+    }
+
+    let visibility: String = row.get("visibility");
+    if visibility == "tenant" {
+        return Ok("viewer".to_string());
+    }
+    if visibility == "department" {
+        let proj_dept: Option<String> = row.get("department_id");
+        let user_dept = get_user_department_id(state, &user.id).await;
+        if proj_dept.is_some() && proj_dept == user_dept {
+            return Ok("viewer".to_string());
+        }
+    }
+
+    Err(AppError::Forbidden("이 프로젝트에 접근할 권한이 없습니다.".to_string()))
+}
+
+fn require_write_role(role: &str) -> Result<(), AppError> {
+    if role == "owner" || role == "member" {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden("수정 권한이 없습니다 (읽기 전용).".to_string()))
+    }
+}
+
+fn require_owner_role(role: &str) -> Result<(), AppError> {
+    if role == "owner" {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden("프로젝트 소유자만 수행할 수 있습니다.".to_string()))
+    }
+}
+
+async fn record_task_change(
+    state: &AppState,
+    task_id: &str,
+    actor_user_id: &str,
+    field: &str,
+    old_value: &str,
+    new_value: &str,
+) -> Result<(), AppError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_task_changes` (`id`, `task_id`, `actor_user_id`, `field`, `old_value`, `new_value`) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(task_id)
+    .bind(actor_user_id)
+    .bind(field)
+    .bind(old_value)
+    .bind(new_value)
+    .execute(&state.db)
+    .await?;
+    Ok(())
+}
+
+async fn hydrate_tasks(state: &AppState, rows: Vec<sqlx::mysql::MySqlRow>) -> Result<Vec<DeskTaskDto>, AppError> {
+    let mut tasks = Vec::with_capacity(rows.len());
+    for row in rows {
+        let task_id: String = row.get("id");
+        let label_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT `label_id` FROM `desk_task_labels` WHERE `task_id` = ?",
+        )
+        .bind(&task_id)
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default();
+
+        let assignee_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT `user_id` FROM `desk_task_assignees` WHERE `task_id` = ?",
+        )
+        .bind(&task_id)
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default();
+
+        tasks.push(DeskTaskDto {
+            id: task_id,
+            tenant_id: row.get("tenant_id"),
+            project_id: row.get("project_id"),
+            project_key: row.try_get("project_key").ok(),
+            lane_id: row.get("lane_id"),
+            task_number: row.get("task_number"),
+            title: row.get("title"),
+            notes: row.get::<Option<String>, _>("notes").unwrap_or_default(),
+            status: row.get("status"),
+            priority: row.get("priority"),
+            kind: row.get("kind"),
+            due_date: date_to_opt_str(row.get("due_date")),
+            module_id: row.get("module_id"),
+            cycle_id: row.get("cycle_id"),
+            source_mail_id: row.get("source_mail_id"),
+            created_by: row.get("created_by"),
+            sort_order: row.get("sort_order"),
+            label_ids,
+            assignee_ids,
+            created_at: row_dt_iso(&row, "created_at"),
+            updated_at: row_dt_iso(&row, "updated_at"),
+            completed_at: row_opt_dt_iso(&row, "completed_at"),
+            archived_at: row_opt_dt_iso(&row, "archived_at"),
+        });
+    }
+    Ok(tasks)
+}
+
+fn row_to_project(row: &sqlx::mysql::MySqlRow, my_role: Option<String>) -> DeskProjectDto {
+    let theme_colors: Vec<String> = row
+        .try_get::<Option<String>, _>("theme_colors")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+
+    DeskProjectDto {
+        id: row.get("id"),
+        tenant_id: row.get("tenant_id"),
+        name: row.get("name"),
+        project_key: row.get("project_key"),
+        notes: row.get::<Option<String>, _>("notes").unwrap_or_default(),
+        visibility: row.get("visibility"),
+        department_id: row.get("department_id"),
+        owner_id: row.get("owner_id"),
+        next_number: row.get("next_number"),
+        icon: row.get("icon"),
+        color: row.get("color"),
+        theme_colors,
+        theme_mode: row.get("theme_mode"),
+        theme_intensity: row.get("theme_intensity"),
+        theme_grain: row.get("theme_grain"),
+        archived: row.get("archived"),
+        sort_order: row.get("sort_order"),
+        created_at: row_dt_iso(row, "created_at"),
+        updated_at: row_dt_iso(row, "updated_at"),
+        my_role,
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/home",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "내 업무 홈 요약", body = DeskHomeResponse))
+)]
+pub async fn get_desk_home(
+    user: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<DeskHomeResponse>, AppError> {
+    let user_dept = get_user_department_id(&state, &user.id).await;
+    let base_filter = "
+        SELECT t.*, p.project_key FROM `desk_tasks` t
+        INNER JOIN `desk_projects` p ON p.id = t.project_id
+        LEFT JOIN `desk_project_members` pm ON pm.project_id = p.id AND pm.user_id = ?
+        WHERE t.tenant_id = ?
+          AND t.archived_at IS NULL
+          AND p.archived = FALSE
+          AND (
+            p.owner_id = ?
+            OR pm.user_id IS NOT NULL
+            OR p.visibility = 'tenant'
+            OR (p.visibility = 'department' AND p.department_id IS NOT NULL AND p.department_id = ?)
+          )
+    ";
+
+    let overdue_sql = format!(
+        "{base_filter} AND t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date < CURDATE() ORDER BY t.due_date ASC LIMIT 50"
+    );
+    let overdue_rows = sqlx::query(&overdue_sql)
+        .bind(&user.id)
+        .bind(&user.tenant_id)
+        .bind(&user.id)
+        .bind(&user_dept)
+        .fetch_all(&state.db)
+        .await?;
+
+    let week_sql = format!(
+        "{base_filter} AND t.status != 'done' AND t.due_date IS NOT NULL AND t.due_date >= CURDATE() AND t.due_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY) ORDER BY t.due_date ASC LIMIT 50"
+    );
+    let week_rows = sqlx::query(&week_sql)
+        .bind(&user.id)
+        .bind(&user.tenant_id)
+        .bind(&user.id)
+        .bind(&user_dept)
+        .fetch_all(&state.db)
+        .await?;
+
+    let doing_sql = format!(
+        "{base_filter} AND t.status = 'doing' ORDER BY t.updated_at DESC LIMIT 50"
+    );
+    let doing_rows = sqlx::query(&doing_sql)
+        .bind(&user.id)
+        .bind(&user.tenant_id)
+        .bind(&user.id)
+        .bind(&user_dept)
+        .fetch_all(&state.db)
+        .await?;
+
+    let assigned_sql = format!(
+        "{base_filter} AND t.status != 'done' AND EXISTS (SELECT 1 FROM `desk_task_assignees` dta WHERE dta.task_id = t.id AND dta.user_id = ?) ORDER BY t.updated_at DESC LIMIT 50"
+    );
+    let assigned_rows = sqlx::query(&assigned_sql)
+        .bind(&user.id)
+        .bind(&user.tenant_id)
+        .bind(&user.id)
+        .bind(&user_dept)
+        .bind(&user.id)
+        .fetch_all(&state.db)
+        .await?;
+
+    Ok(Json(DeskHomeResponse {
+        overdue: hydrate_tasks(&state, overdue_rows).await?,
+        due_this_week: hydrate_tasks(&state, week_rows).await?,
+        in_progress: hydrate_tasks(&state, doing_rows).await?,
+        my_assigned: hydrate_tasks(&state, assigned_rows).await?,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/search",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 및 업무 통합 검색", body = DeskSearchResponse))
+)]
+pub async fn search_desk(
+    user: AuthUser,
+    Query(query): Query<SearchQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<DeskSearchResponse>, AppError> {
+    let q = query.q.unwrap_or_default().trim().to_string();
+    if q.is_empty() {
+        return Ok(Json(DeskSearchResponse {
+            projects: Vec::new(),
+            tasks: Vec::new(),
+        }));
+    }
+    let like = format!("%{q}%");
+    let user_dept = get_user_department_id(&state, &user.id).await;
+
+    let proj_rows = sqlx::query(
+        "SELECT p.*, COALESCE(pm.role, IF(p.owner_id = ?, 'owner', 'viewer')) AS my_role
+         FROM `desk_projects` p
+         LEFT JOIN `desk_project_members` pm ON pm.project_id = p.id AND pm.user_id = ?
+         WHERE p.tenant_id = ? AND p.archived = FALSE
+           AND (p.owner_id = ? OR pm.user_id IS NOT NULL OR p.visibility = 'tenant'
+                OR (p.visibility = 'department' AND p.department_id IS NOT NULL AND p.department_id = ?))
+           AND (p.name LIKE ? OR p.project_key LIKE ?)
+         ORDER BY p.sort_order ASC LIMIT 20",
+    )
+    .bind(&user.id)
+    .bind(&user.id)
+    .bind(&user.tenant_id)
+    .bind(&user.id)
+    .bind(&user_dept)
+    .bind(&like)
+    .bind(&like)
+    .fetch_all(&state.db)
+    .await?;
+
+    let projects = proj_rows
+        .iter()
+        .map(|r| row_to_project(r, r.try_get("my_role").ok()))
+        .collect();
+
+    let task_rows = sqlx::query(
+        "SELECT t.*, p.project_key
+         FROM `desk_tasks` t
+         INNER JOIN `desk_projects` p ON p.id = t.project_id
+         LEFT JOIN `desk_project_members` pm ON pm.project_id = p.id AND pm.user_id = ?
+         WHERE t.tenant_id = ? AND t.archived_at IS NULL AND p.archived = FALSE
+           AND (p.owner_id = ? OR pm.user_id IS NOT NULL OR p.visibility = 'tenant'
+                OR (p.visibility = 'department' AND p.department_id IS NOT NULL AND p.department_id = ?))
+           AND (t.title LIKE ? OR t.notes LIKE ? OR CONCAT(p.project_key, '-', t.task_number) LIKE ?)
+         ORDER BY t.updated_at DESC LIMIT 30",
+    )
+    .bind(&user.id)
+    .bind(&user.tenant_id)
+    .bind(&user.id)
+    .bind(&user_dept)
+    .bind(&like)
+    .bind(&like)
+    .bind(&like)
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(DeskSearchResponse {
+        projects,
+        tasks: hydrate_tasks(&state, task_rows).await?,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "접근 가능한 프로젝트 목록 조회", body = Vec<DeskProjectDto>))
+)]
+pub async fn list_projects(
+    user: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskProjectDto>>, AppError> {
+    let user_dept = get_user_department_id(&state, &user.id).await;
+    let rows = sqlx::query(
+        "SELECT p.*, COALESCE(pm.role, IF(p.owner_id = ?, 'owner', 'viewer')) AS my_role
+         FROM `desk_projects` p
+         LEFT JOIN `desk_project_members` pm ON pm.project_id = p.id AND pm.user_id = ?
+         WHERE p.tenant_id = ?
+           AND (p.owner_id = ? OR pm.user_id IS NOT NULL OR p.visibility = 'tenant'
+                OR (p.visibility = 'department' AND p.department_id IS NOT NULL AND p.department_id = ?))
+         ORDER BY p.archived ASC, p.sort_order ASC, p.created_at DESC",
+    )
+    .bind(&user.id)
+    .bind(&user.id)
+    .bind(&user.tenant_id)
+    .bind(&user.id)
+    .bind(&user_dept)
+    .fetch_all(&state.db)
+    .await?;
+
+    let list = rows
+        .iter()
+        .map(|r| row_to_project(r, r.try_get("my_role").ok()))
+        .collect();
+    Ok(Json(list))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskProjectDto,
+    responses((status = 201, description = "프로젝트 생성", body = DeskProjectDto))
+)]
+pub async fn create_project(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskProjectDto>,
+) -> Result<(StatusCode, Json<DeskProjectDto>), AppError> {
+    let name = body.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("프로젝트 이름을 입력해 주세요.".to_string()));
+    }
+
+    let base_key = body
+        .project_key
+        .as_deref()
+        .map(|k| k.trim().to_ascii_uppercase())
+        .filter(|k| !k.is_empty())
+        .unwrap_or_else(|| suggest_project_key(name));
+
+    let valid_key = (1..=5).contains(&base_key.len())
+        && base_key.starts_with(|c: char| c.is_ascii_alphabetic())
+        && base_key.chars().all(|c| c.is_ascii_alphanumeric());
+    if !valid_key {
+        return Err(AppError::BadRequest(
+            "프로젝트 키는 영문 대문자로 시작하는 1~5자리 영숫자여야 합니다.".to_string(),
+        ));
+    }
+
+    let visibility = body
+        .visibility
+        .as_deref()
+        .filter(|v| matches!(*v, "private" | "department" | "tenant"))
+        .unwrap_or("private")
+        .to_string();
+
+    let dept_id = if visibility == "department" {
+        body.department_id.or(get_user_department_id(&state, &user.id).await)
+    } else {
+        None
+    };
+
+    let project_id = uuid::Uuid::new_v4().to_string();
+    let icon = body.icon.unwrap_or_else(|| "folder".to_string());
+    let color = body.color.unwrap_or_else(|| "indigo".to_string());
+    let notes = body.notes.unwrap_or_default();
+
+    sqlx::query(
+        "INSERT INTO `desk_projects` (`id`, `tenant_id`, `name`, `project_key`, `notes`, `visibility`, `department_id`, `owner_id`, `icon`, `color`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&project_id)
+    .bind(&user.tenant_id)
+    .bind(name)
+    .bind(&base_key)
+    .bind(&notes)
+    .bind(&visibility)
+    .bind(&dept_id)
+    .bind(&user.id)
+    .bind(&icon)
+    .bind(&color)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        if let sqlx::Error::Database(ref db_err) = e {
+            if db_err.code().as_deref() == Some("23000") {
+                return AppError::Conflict(format!("프로젝트 키 '{base_key}'가 이미 사용 중입니다."));
+            }
+        }
+        AppError::from(e)
+    })?;
+
+    // 소유자를 멤버로 등록
+    let member_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_project_members` (`id`, `project_id`, `user_id`, `role`) VALUES (?, ?, ?, 'owner')",
+    )
+    .bind(member_id)
+    .bind(&project_id)
+    .bind(&user.id)
+    .execute(&state.db)
+    .await?;
+
+    // 기본 4개 레인 생성 (한글)
+    let default_lanes = [
+        ("백로그", "backlog", 0),
+        ("할 일", "todo", 1),
+        ("진행 중", "doing", 2),
+        ("완료", "done", 3),
+    ];
+    for (lane_name, status, sort_order) in default_lanes {
+        let lane_id = uuid::Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO `desk_lanes` (`id`, `project_id`, `name`, `status`, `sort_order`) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(lane_id)
+        .bind(&project_id)
+        .bind(lane_name)
+        .bind(status)
+        .bind(sort_order)
+        .execute(&state.db)
+        .await?;
+    }
+
+    // 기본 4개 업무 유형 생성
+    seed_default_task_kinds(&state, &project_id).await?;
+
+    let row = sqlx::query("SELECT * FROM `desk_projects` WHERE `id` = ?")
+        .bind(&project_id)
+        .fetch_one(&state.db)
+        .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(row_to_project(&row, Some("owner".to_string()))),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 상세 조회 (ID 또는 키)", body = DeskProjectDto))
+)]
+pub async fn get_project(
+    user: AuthUser,
+    Path(id_or_key): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeskProjectDto>, AppError> {
+    let row = sqlx::query(
+        "SELECT * FROM `desk_projects` WHERE (`id` = ? OR `project_key` = ?) AND `tenant_id` = ? LIMIT 1",
+    )
+    .bind(&id_or_key)
+    .bind(id_or_key.to_ascii_uppercase())
+    .bind(&user.tenant_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("프로젝트를 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = row.get("id");
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    Ok(Json(row_to_project(&row, Some(role))))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/desk/projects/{id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpdateDeskProjectDto,
+    responses((status = 200, description = "프로젝트 수정", body = DeskProjectDto))
+)]
+pub async fn update_project(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDeskProjectDto>,
+) -> Result<Json<DeskProjectDto>, AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+
+    if let Some(name) = body.name {
+        sqlx::query("UPDATE `desk_projects` SET `name` = ? WHERE `id` = ?")
+            .bind(name.trim())
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(notes) = body.notes {
+        sqlx::query("UPDATE `desk_projects` SET `notes` = ? WHERE `id` = ?")
+            .bind(notes)
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(vis) = body.visibility {
+        if matches!(vis.as_str(), "private" | "department" | "tenant") {
+            sqlx::query("UPDATE `desk_projects` SET `visibility` = ? WHERE `id` = ?")
+                .bind(vis)
+                .bind(&project_id)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+    if let Some(dept_id) = body.department_id {
+        sqlx::query("UPDATE `desk_projects` SET `department_id` = ? WHERE `id` = ?")
+            .bind(dept_id)
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(icon) = body.icon {
+        sqlx::query("UPDATE `desk_projects` SET `icon` = ? WHERE `id` = ?")
+            .bind(icon)
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(color) = body.color {
+        sqlx::query("UPDATE `desk_projects` SET `color` = ? WHERE `id` = ?")
+            .bind(color)
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(theme_colors) = body.theme_colors {
+        let json_str = serde_json::to_string(&theme_colors).unwrap_or_else(|_| "[]".to_string());
+        sqlx::query("UPDATE `desk_projects` SET `theme_colors` = ? WHERE `id` = ?")
+            .bind(json_str)
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(theme_mode) = body.theme_mode {
+        if matches!(theme_mode.as_str(), "auto" | "light" | "dark") {
+            sqlx::query("UPDATE `desk_projects` SET `theme_mode` = ? WHERE `id` = ?")
+                .bind(theme_mode)
+                .bind(&project_id)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+    if let Some(intensity) = body.theme_intensity {
+        sqlx::query("UPDATE `desk_projects` SET `theme_intensity` = ? WHERE `id` = ?")
+            .bind(intensity.clamp(0, 100))
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(grain) = body.theme_grain {
+        sqlx::query("UPDATE `desk_projects` SET `theme_grain` = ? WHERE `id` = ?")
+            .bind(grain.clamp(0, 100))
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(archived) = body.archived {
+        sqlx::query("UPDATE `desk_projects` SET `archived` = ? WHERE `id` = ?")
+            .bind(archived)
+            .bind(&project_id)
+            .execute(&state.db)
+            .await?;
+    }
+
+    let row = sqlx::query("SELECT * FROM `desk_projects` WHERE `id` = ?")
+        .bind(&project_id)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(Json(row_to_project(&row, Some(role))))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/projects/{id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "프로젝트 삭제"))
+)]
+pub async fn delete_project(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+    sqlx::query("DELETE FROM `desk_projects` WHERE `id` = ?")
+        .bind(&project_id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/members",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 멤버 목록", body = Vec<DeskProjectMemberDto>))
+)]
+pub async fn list_members(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskProjectMemberDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let rows = sqlx::query(
+        "SELECT pm.*, u.name AS user_name, u.email AS user_email
+         FROM `desk_project_members` pm
+         INNER JOIN `user` u ON u.id = pm.user_id
+         WHERE pm.project_id = ?
+         ORDER BY pm.created_at ASC",
+    )
+    .bind(&project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let members = rows
+        .into_iter()
+        .map(|r| DeskProjectMemberDto {
+            id: r.get("id"),
+            project_id: r.get("project_id"),
+            user_id: r.get("user_id"),
+            user_name: r.try_get("user_name").ok(),
+            user_email: r.try_get("user_email").ok(),
+            role: r.get("role"),
+            created_at: row_dt_iso(&r, "created_at"),
+        })
+        .collect();
+    Ok(Json(members))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/members",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpsertDeskMemberDto,
+    responses((status = 200, description = "프로젝트 멤버 추가/권한 변경"))
+)]
+pub async fn upsert_member(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UpsertDeskMemberDto>,
+) -> Result<StatusCode, AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+    if !matches!(body.role.as_str(), "owner" | "member" | "viewer") {
+        return Err(AppError::BadRequest("유효하지 않은 역할입니다.".to_string()));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_project_members` (`id`, `project_id`, `user_id`, `role`)
+         VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE `role` = VALUES(`role`)",
+    )
+    .bind(id)
+    .bind(&project_id)
+    .bind(&body.user_id)
+    .bind(&body.role)
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::OK)
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/lanes",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 레인 목록", body = Vec<DeskLaneDto>))
+)]
+pub async fn list_lanes(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskLaneDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let rows = sqlx::query(
+        "SELECT * FROM `desk_lanes` WHERE `project_id` = ? ORDER BY `sort_order` ASC",
+    )
+    .bind(&project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let lanes = rows
+        .into_iter()
+        .map(|r| DeskLaneDto {
+            id: r.get("id"),
+            project_id: r.get("project_id"),
+            name: r.get("name"),
+            status: r.get("status"),
+            sort_order: r.get("sort_order"),
+        })
+        .collect();
+    Ok(Json(lanes))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/lanes",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskLaneDto,
+    responses((status = 201, description = "레인 생성", body = DeskLaneDto))
+)]
+pub async fn create_lane(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskLaneDto>,
+) -> Result<(StatusCode, Json<DeskLaneDto>), AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    if !matches!(body.status.as_str(), "backlog" | "todo" | "doing" | "done") {
+        return Err(AppError::BadRequest("유효하지 않은 상태값입니다.".to_string()));
+    }
+    let lane_id = uuid::Uuid::new_v4().to_string();
+    let sort_order = body.sort_order.unwrap_or(99);
+    sqlx::query(
+        "INSERT INTO `desk_lanes` (`id`, `project_id`, `name`, `status`, `sort_order`) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&lane_id)
+    .bind(&project_id)
+    .bind(body.name.trim())
+    .bind(&body.status)
+    .bind(sort_order)
+    .execute(&state.db)
+    .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskLaneDto {
+            id: lane_id,
+            project_id,
+            name: body.name.trim().to_string(),
+            status: body.status,
+            sort_order,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/tasks",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 업무 목록 조회", body = Vec<DeskTaskDto>))
+)]
+pub async fn list_tasks(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    Query(query): Query<TaskListQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskTaskDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let archived = query.archived.unwrap_or(false);
+    let rows = if let Some(lane_id) = query.lane_id {
+        sqlx::query(
+            "SELECT t.*, p.project_key FROM `desk_tasks` t
+             INNER JOIN `desk_projects` p ON p.id = t.project_id
+             WHERE t.project_id = ? AND t.lane_id = ?
+               AND (CASE WHEN ? THEN t.archived_at IS NOT NULL ELSE t.archived_at IS NULL END)
+             ORDER BY t.sort_order ASC, t.created_at DESC",
+        )
+        .bind(&project_id)
+        .bind(lane_id)
+        .bind(archived)
+        .fetch_all(&state.db)
+        .await?
+    } else {
+        sqlx::query(
+            "SELECT t.*, p.project_key FROM `desk_tasks` t
+             INNER JOIN `desk_projects` p ON p.id = t.project_id
+             WHERE t.project_id = ?
+               AND (CASE WHEN ? THEN t.archived_at IS NOT NULL ELSE t.archived_at IS NULL END)
+             ORDER BY t.sort_order ASC, t.created_at DESC",
+        )
+        .bind(&project_id)
+        .bind(archived)
+        .fetch_all(&state.db)
+        .await?
+    };
+
+    Ok(Json(hydrate_tasks(&state, rows).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/tasks",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskTaskDto,
+    responses((status = 201, description = "업무 생성", body = DeskTaskDto))
+)]
+pub async fn create_task(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskTaskDto>,
+) -> Result<(StatusCode, Json<DeskTaskDto>), AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    let title = body.title.trim();
+    if title.is_empty() {
+        return Err(AppError::BadRequest("업무 제목을 입력해 주세요.".to_string()));
+    }
+
+    // 레인 결정 (미지정 시 첫 번째 레인)
+    let lane_row = if let Some(lid) = body.lane_id {
+        sqlx::query("SELECT `id`, `status` FROM `desk_lanes` WHERE `id` = ? AND `project_id` = ?")
+            .bind(lid)
+            .bind(&project_id)
+            .fetch_optional(&state.db)
+            .await?
+    } else {
+        sqlx::query("SELECT `id`, `status` FROM `desk_lanes` WHERE `project_id` = ? ORDER BY `sort_order` ASC LIMIT 1")
+            .bind(&project_id)
+            .fetch_optional(&state.db)
+            .await?
+    }
+    .ok_or_else(|| AppError::BadRequest("유효한 레인을 찾을 수 없습니다.".to_string()))?;
+
+    let lane_id: String = lane_row.get("id");
+    let status: String = lane_row.get("status");
+    let priority = body
+        .priority
+        .as_deref()
+        .filter(|p| matches!(*p, "none" | "low" | "medium" | "high" | "urgent"))
+        .unwrap_or("none")
+        .to_string();
+    let kind = body
+        .kind
+        .as_deref()
+        .map(|k| k.trim())
+        .filter(|k| !k.is_empty() && k.len() <= 64)
+        .unwrap_or("task")
+        .to_string();
+
+    let mut tx = state.db.begin().await?;
+    let next_num: i32 = sqlx::query_scalar(
+        "SELECT `next_number` FROM `desk_projects` WHERE `id` = ? FOR UPDATE",
+    )
+    .bind(&project_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query("UPDATE `desk_projects` SET `next_number` = `next_number` + 1 WHERE `id` = ?")
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
+
+    let task_id = uuid::Uuid::new_v4().to_string();
+    let completed_at = if status == "done" {
+        Some(Utc::now().naive_utc())
+    } else {
+        None
+    };
+
+    sqlx::query(
+        "INSERT INTO `desk_tasks` (`id`, `tenant_id`, `project_id`, `lane_id`, `task_number`, `title`, `notes`, `status`, `priority`, `kind`, `due_date`, `module_id`, `cycle_id`, `source_mail_id`, `created_by`, `completed_at`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&task_id)
+    .bind(&user.tenant_id)
+    .bind(&project_id)
+    .bind(&lane_id)
+    .bind(next_num)
+    .bind(title)
+    .bind(body.notes.unwrap_or_default())
+    .bind(&status)
+    .bind(&priority)
+    .bind(&kind)
+    .bind(body.due_date)
+    .bind(body.module_id)
+    .bind(body.cycle_id)
+    .bind(body.source_mail_id)
+    .bind(&user.id)
+    .bind(completed_at)
+    .execute(&mut *tx)
+    .await?;
+
+    if let Some(assignees) = body.assignee_ids {
+        for uid in assignees {
+            sqlx::query("INSERT IGNORE INTO `desk_task_assignees` (`task_id`, `user_id`) VALUES (?, ?)")
+                .bind(&task_id)
+                .bind(uid)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+
+    if let Some(labels) = body.label_ids {
+        for lid in labels {
+            sqlx::query("INSERT IGNORE INTO `desk_task_labels` (`task_id`, `label_id`) VALUES (?, ?)")
+                .bind(&task_id)
+                .bind(lid)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+
+    tx.commit().await?;
+
+    let _ = record_task_change(&state, &task_id, &user.id, "생성", "", title).await;
+    publish_desk_event(&project_id, "task.created", &user.id);
+
+    let row = sqlx::query(
+        "SELECT t.*, p.project_key FROM `desk_tasks` t INNER JOIN `desk_projects` p ON p.id = t.project_id WHERE t.id = ?",
+    )
+    .bind(&task_id)
+    .fetch_one(&state.db)
+    .await?;
+
+    let mut list = hydrate_tasks(&state, vec![row]).await?;
+    Ok((StatusCode::CREATED, Json(list.remove(0))))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/desk/tasks/{task_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpdateDeskTaskDto,
+    responses((status = 200, description = "업무 수정 및 레인 이동", body = DeskTaskDto))
+)]
+pub async fn update_task(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDeskTaskDto>,
+) -> Result<Json<DeskTaskDto>, AppError> {
+    let existing = sqlx::query("SELECT * FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = existing.get("project_id");
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+
+    if let Some(title) = body.title {
+        let old_title: String = existing.get("title");
+        let trimmed = title.trim().to_string();
+        if !trimmed.is_empty() && trimmed != old_title {
+            sqlx::query("UPDATE `desk_tasks` SET `title` = ? WHERE `id` = ?")
+                .bind(&trimmed)
+                .bind(&task_id)
+                .execute(&state.db)
+                .await?;
+            let _ = record_task_change(&state, &task_id, &user.id, "제목", &old_title, &trimmed).await;
+        }
+    }
+    if let Some(notes) = body.notes {
+        let old_notes: String = existing.get::<Option<String>, _>("notes").unwrap_or_default();
+        if notes != old_notes {
+            sqlx::query("UPDATE `desk_tasks` SET `notes` = ? WHERE `id` = ?")
+                .bind(&notes)
+                .bind(&task_id)
+                .execute(&state.db)
+                .await?;
+            let _ = record_task_change(&state, &task_id, &user.id, "노트", "(이전 내용)", "(수정됨)").await;
+        }
+    }
+    if let Some(new_lane_id) = body.lane_id {
+        let old_lane_id: String = existing.get("lane_id");
+        if new_lane_id != old_lane_id {
+            let lane_row = sqlx::query(
+                "SELECT `name`, `status` FROM `desk_lanes` WHERE `id` = ? AND `project_id` = ?",
+            )
+            .bind(&new_lane_id)
+            .bind(&project_id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::BadRequest("유효한 레인이 아닙니다.".to_string()))?;
+            let new_status: String = lane_row.get("status");
+            let new_lane_name: String = lane_row.get("name");
+            let old_lane_name: String = sqlx::query_scalar(
+                "SELECT `name` FROM `desk_lanes` WHERE `id` = ?",
+            )
+            .bind(&old_lane_id)
+            .fetch_optional(&state.db)
+            .await?
+            .unwrap_or_default();
+
+            let completed_at = if new_status == "done" {
+                Some(Utc::now().naive_utc())
+            } else {
+                None
+            };
+            sqlx::query(
+                "UPDATE `desk_tasks` SET `lane_id` = ?, `status` = ?, `completed_at` = ? WHERE `id` = ?",
+            )
+            .bind(&new_lane_id)
+            .bind(&new_status)
+            .bind(completed_at)
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+            let _ = record_task_change(&state, &task_id, &user.id, "상태", &old_lane_name, &new_lane_name).await;
+        }
+    }
+    if let Some(priority) = body.priority {
+        if matches!(priority.as_str(), "none" | "low" | "medium" | "high" | "urgent") {
+            let old_p: String = existing.get("priority");
+            if priority != old_p {
+                sqlx::query("UPDATE `desk_tasks` SET `priority` = ? WHERE `id` = ?")
+                    .bind(&priority)
+                    .bind(&task_id)
+                    .execute(&state.db)
+                    .await?;
+                let _ = record_task_change(&state, &task_id, &user.id, "우선순위", &old_p, &priority).await;
+            }
+        }
+    }
+    if let Some(kind) = body.kind {
+        let kind = kind.trim().to_string();
+        if !kind.is_empty() && kind.len() <= 64 {
+            let old_k: String = existing.get("kind");
+            if kind != old_k {
+                sqlx::query("UPDATE `desk_tasks` SET `kind` = ? WHERE `id` = ?")
+                    .bind(&kind)
+                    .bind(&task_id)
+                    .execute(&state.db)
+                    .await?;
+                let _ = record_task_change(&state, &task_id, &user.id, "유형", &old_k, &kind).await;
+            }
+        }
+    }
+    if body.clear_due_date.unwrap_or(false) {
+        sqlx::query("UPDATE `desk_tasks` SET `due_date` = NULL WHERE `id` = ?")
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    } else if let Some(due_date) = body.due_date {
+        sqlx::query("UPDATE `desk_tasks` SET `due_date` = ? WHERE `id` = ?")
+            .bind(due_date)
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(sort_order) = body.sort_order {
+        sqlx::query("UPDATE `desk_tasks` SET `sort_order` = ? WHERE `id` = ?")
+            .bind(sort_order)
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if body.clear_module_id.unwrap_or(false) {
+        sqlx::query("UPDATE `desk_tasks` SET `module_id` = NULL WHERE `id` = ?")
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    } else if let Some(module_id) = body.module_id {
+        sqlx::query("UPDATE `desk_tasks` SET `module_id` = ? WHERE `id` = ?")
+            .bind(module_id)
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if body.clear_cycle_id.unwrap_or(false) {
+        sqlx::query("UPDATE `desk_tasks` SET `cycle_id` = NULL WHERE `id` = ?")
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    } else if let Some(cycle_id) = body.cycle_id {
+        sqlx::query("UPDATE `desk_tasks` SET `cycle_id` = ? WHERE `id` = ?")
+            .bind(cycle_id)
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(labels) = body.label_ids {
+        sqlx::query("DELETE FROM `desk_task_labels` WHERE `task_id` = ?")
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+        for lid in labels {
+            sqlx::query("INSERT IGNORE INTO `desk_task_labels` (`task_id`, `label_id`) VALUES (?, ?)")
+                .bind(&task_id)
+                .bind(lid)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+    if let Some(assignees) = body.assignee_ids {
+        sqlx::query("DELETE FROM `desk_task_assignees` WHERE `task_id` = ?")
+            .bind(&task_id)
+            .execute(&state.db)
+            .await?;
+        for uid in assignees {
+            sqlx::query("INSERT IGNORE INTO `desk_task_assignees` (`task_id`, `user_id`) VALUES (?, ?)")
+                .bind(&task_id)
+                .bind(uid)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+    publish_desk_event(&project_id, "task.updated", &user.id);
+
+    let row = sqlx::query(
+        "SELECT t.*, p.project_key FROM `desk_tasks` t INNER JOIN `desk_projects` p ON p.id = t.project_id WHERE t.id = ?",
+    )
+    .bind(&task_id)
+    .fetch_one(&state.db)
+    .await?;
+    let mut list = hydrate_tasks(&state, vec![row]).await?;
+    Ok(Json(list.remove(0)))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{task_id}/archive",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "업무 보관"))
+)]
+pub async fn archive_task(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    sqlx::query("UPDATE `desk_tasks` SET `archived_at` = NOW() WHERE `id` = ?")
+        .bind(&task_id)
+        .execute(&state.db)
+        .await?;
+    let _ = record_task_change(&state, &task_id, &user.id, "보관", "활성", "보관됨").await;
+    Ok(StatusCode::OK)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{task_id}/restore",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "보관된 업무 복원"))
+)]
+pub async fn restore_task(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    sqlx::query("UPDATE `desk_tasks` SET `archived_at` = NULL WHERE `id` = ?")
+        .bind(&task_id)
+        .execute(&state.db)
+        .await?;
+    let _ = record_task_change(&state, &task_id, &user.id, "복원", "보관됨", "활성").await;
+    Ok(StatusCode::OK)
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/tasks/{task_id}/comments",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "업무 댓글 목록", body = Vec<DeskTaskCommentDto>))
+)]
+pub async fn list_comments(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskTaskCommentDto>>, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let rows = sqlx::query(
+        "SELECT c.*, u.name AS user_name FROM `desk_task_comments` c
+         INNER JOIN `user` u ON u.id = c.user_id
+         WHERE c.task_id = ? ORDER BY c.created_at ASC",
+    )
+    .bind(&task_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let comments = rows
+        .into_iter()
+        .map(|r| DeskTaskCommentDto {
+            id: r.get("id"),
+            task_id: r.get("task_id"),
+            user_id: r.get("user_id"),
+            user_name: r.try_get("user_name").ok(),
+            content: r.get("content"),
+            mentions: r
+                .try_get::<Option<String>, _>("mentions")
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default(),
+            created_at: row_dt_iso(&r, "created_at"),
+            updated_at: row_dt_iso(&r, "updated_at"),
+        })
+        .collect();
+    Ok(Json(comments))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{task_id}/comments",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskCommentDto,
+    responses((status = 201, description = "업무 댓글 등록", body = DeskTaskCommentDto))
+)]
+pub async fn create_comment(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskCommentDto>,
+) -> Result<(StatusCode, Json<DeskTaskCommentDto>), AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let content = body.content.trim().to_string();
+    if content.is_empty() {
+        return Err(AppError::BadRequest("댓글 내용을 입력해 주세요.".to_string()));
+    }
+    let mentions = body.mentions.unwrap_or_default();
+    let comment_id = uuid::Uuid::new_v4().to_string();
+
+    let mentions_json = serde_json::to_string(&mentions).unwrap_or_else(|_| "[]".to_string());
+    sqlx::query(
+        "INSERT INTO `desk_task_comments` (`id`, `task_id`, `user_id`, `content`, `mentions`) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&comment_id)
+    .bind(&task_id)
+    .bind(&user.id)
+    .bind(&content)
+    .bind(mentions_json)
+    .execute(&state.db)
+    .await?;
+
+    let now = Utc::now().to_rfc3339();
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskTaskCommentDto {
+            id: comment_id,
+            task_id,
+            user_id: user.id,
+            user_name: Some(user.name),
+            content,
+            mentions,
+            created_at: now.clone(),
+            updated_at: now,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/tasks/{task_id}/history",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "업무 변경 이력 조회", body = Vec<DeskTaskChangeDto>))
+)]
+pub async fn list_history(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskTaskChangeDto>>, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let rows = sqlx::query(
+        "SELECT h.*, u.name AS actor_user_name FROM `desk_task_changes` h
+         INNER JOIN `user` u ON u.id = h.actor_user_id
+         WHERE h.task_id = ? ORDER BY h.created_at DESC",
+    )
+    .bind(&task_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let changes = rows
+        .into_iter()
+        .map(|r| DeskTaskChangeDto {
+            id: r.get("id"),
+            task_id: r.get("task_id"),
+            actor_user_id: r.get("actor_user_id"),
+            actor_user_name: r.try_get("actor_user_name").ok(),
+            field: r.get("field"),
+            old_value: r.get::<Option<String>, _>("old_value").unwrap_or_default(),
+            new_value: r.get::<Option<String>, _>("new_value").unwrap_or_default(),
+            created_at: row_dt_iso(&r, "created_at"),
+        })
+        .collect();
+    Ok(Json(changes))
+}
+
+// ============================================================================
+// Phase 3: Modules, Cycles, Labels, Pins, Export / Import
+// ============================================================================
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskModuleDto {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub description: String,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskModuleDto {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskCycleDto {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub start_date: String,
+    pub end_date: String,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskCycleDto {
+    pub name: String,
+    pub start_date: String,
+    pub end_date: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskLabelDto {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    pub color: String,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskLabelDto {
+    pub name: String,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskPinDto {
+    pub id: String,
+    pub user_id: String,
+    pub project_id: String,
+    pub kind: String,
+    pub item_id: String,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskPinDto {
+    pub project_id: String,
+    pub kind: String,
+    pub item_id: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/modules",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "모듈 목록 조회", body = Vec<DeskModuleDto>))
+)]
+pub async fn list_modules(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskModuleDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let rows = sqlx::query("SELECT * FROM `desk_modules` WHERE `project_id` = ? ORDER BY `sort_order` ASC")
+        .bind(&project_id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskModuleDto {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                name: r.get("name"),
+                description: r.get::<Option<String>, _>("description").unwrap_or_default(),
+                sort_order: r.get("sort_order"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/modules",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskModuleDto,
+    responses((status = 201, description = "모듈 생성", body = DeskModuleDto))
+)]
+pub async fn create_module(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskModuleDto>,
+) -> Result<(StatusCode, Json<DeskModuleDto>), AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let desc = body.description.unwrap_or_default();
+    sqlx::query("INSERT INTO `desk_modules` (`id`, `project_id`, `name`, `description`) VALUES (?, ?, ?, ?)")
+        .bind(&id)
+        .bind(&project_id)
+        .bind(body.name.trim())
+        .bind(&desc)
+        .execute(&state.db)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskModuleDto {
+            id,
+            project_id,
+            name: body.name.trim().to_string(),
+            description: desc,
+            sort_order: 0,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/cycles",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "사이클 목록 조회", body = Vec<DeskCycleDto>))
+)]
+pub async fn list_cycles(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskCycleDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let rows = sqlx::query("SELECT * FROM `desk_cycles` WHERE `project_id` = ? ORDER BY `start_date` DESC")
+        .bind(&project_id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskCycleDto {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                name: r.get("name"),
+                start_date: date_to_opt_str(Some(r.get("start_date"))).unwrap_or_default(),
+                end_date: date_to_opt_str(Some(r.get("end_date"))).unwrap_or_default(),
+                sort_order: r.get("sort_order"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/cycles",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskCycleDto,
+    responses((status = 201, description = "사이클 생성", body = DeskCycleDto))
+)]
+pub async fn create_cycle(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskCycleDto>,
+) -> Result<(StatusCode, Json<DeskCycleDto>), AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_cycles` (`id`, `project_id`, `name`, `start_date`, `end_date`) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&project_id)
+    .bind(body.name.trim())
+    .bind(&body.start_date)
+    .bind(&body.end_date)
+    .execute(&state.db)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskCycleDto {
+            id,
+            project_id,
+            name: body.name.trim().to_string(),
+            start_date: body.start_date,
+            end_date: body.end_date,
+            sort_order: 0,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/labels",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "라벨 목록 조회", body = Vec<DeskLabelDto>))
+)]
+pub async fn list_labels(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskLabelDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let rows = sqlx::query("SELECT * FROM `desk_labels` WHERE `project_id` = ? ORDER BY `sort_order` ASC")
+        .bind(&project_id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskLabelDto {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                name: r.get("name"),
+                color: r.get("color"),
+                sort_order: r.get("sort_order"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/labels",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskLabelDto,
+    responses((status = 201, description = "라벨 생성", body = DeskLabelDto))
+)]
+pub async fn create_label(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskLabelDto>,
+) -> Result<(StatusCode, Json<DeskLabelDto>), AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let color = body.color.unwrap_or_else(|| "blue".to_string());
+    sqlx::query("INSERT INTO `desk_labels` (`id`, `project_id`, `name`, `color`) VALUES (?, ?, ?, ?)")
+        .bind(&id)
+        .bind(&project_id)
+        .bind(body.name.trim())
+        .bind(&color)
+        .execute(&state.db)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskLabelDto {
+            id,
+            project_id,
+            name: body.name.trim().to_string(),
+            color,
+            sort_order: 0,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/pins",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "고정 핀 목록 조회", body = Vec<DeskPinDto>))
+)]
+pub async fn list_pins(
+    user: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskPinDto>>, AppError> {
+    let rows = sqlx::query("SELECT * FROM `desk_pins` WHERE `user_id` = ? ORDER BY `sort_order` ASC")
+        .bind(&user.id)
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskPinDto {
+                id: r.get("id"),
+                user_id: r.get("user_id"),
+                project_id: r.get("project_id"),
+                kind: r.get("kind"),
+                item_id: r.get("item_id"),
+                sort_order: r.get("sort_order"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/pins",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskPinDto,
+    responses((status = 201, description = "사이드바 핀 고정", body = DeskPinDto))
+)]
+pub async fn create_pin(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskPinDto>,
+) -> Result<(StatusCode, Json<DeskPinDto>), AppError> {
+    let _ = resolve_project_role(&state, &body.project_id, &user).await?;
+    if !matches!(body.kind.as_str(), "task" | "cycle" | "module") {
+        return Err(AppError::BadRequest("유효하지 않은 핀 유형입니다.".to_string()));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT IGNORE INTO `desk_pins` (`id`, `user_id`, `project_id`, `kind`, `item_id`) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&user.id)
+    .bind(&body.project_id)
+    .bind(&body.kind)
+    .bind(&body.item_id)
+    .execute(&state.db)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskPinDto {
+            id,
+            user_id: user.id,
+            project_id: body.project_id,
+            kind: body.kind,
+            item_id: body.item_id,
+            sort_order: 0,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/pins/{pin_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "핀 해제"))
+)]
+pub async fn delete_pin(
+    user: AuthUser,
+    Path(pin_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    sqlx::query("DELETE FROM `desk_pins` WHERE `id` = ? AND `user_id` = ?")
+        .bind(pin_id)
+        .bind(&user.id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/export",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 JSON 내보내기"))
+)]
+pub async fn export_project_json(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    let proj_row = sqlx::query("SELECT * FROM `desk_projects` WHERE `id` = ?")
+        .bind(&project_id)
+        .fetch_one(&state.db)
+        .await?;
+    let project = row_to_project(&proj_row, Some(role));
+    let lanes = list_lanes(user.clone(), Path(project_id.clone()), State(state.clone())).await?.0;
+    let modules = list_modules(user.clone(), Path(project_id.clone()), State(state.clone())).await?.0;
+    let cycles = list_cycles(user.clone(), Path(project_id.clone()), State(state.clone())).await?.0;
+    let labels = list_labels(user.clone(), Path(project_id.clone()), State(state.clone())).await?.0;
+    let tasks = list_tasks(
+        user,
+        Path(project_id),
+        Query(TaskListQuery { archived: Some(false), lane_id: None }),
+        State(state),
+    )
+    .await?
+    .0;
+
+    Ok(Json(serde_json::json!({
+        "formatVersion": 1,
+        "exportedAt": Utc::now().to_rfc3339(),
+        "project": project,
+        "lanes": lanes,
+        "modules": modules,
+        "cycles": cycles,
+        "labels": labels,
+        "tasks": tasks,
+    })))
+}
+
+// ============================================================================
+// Phase 4: Mail-to-Task, Attachments (Quota), Real-time SSE
+// ============================================================================
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FromMailTaskDto {
+    pub project_id: String,
+    pub title: String,
+    pub notes: Option<String>,
+    pub source_mail_id: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/from-mail",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = FromMailTaskDto,
+    responses((status = 201, description = "메일에서 칸반 업무 생성", body = DeskTaskDto))
+)]
+pub async fn create_task_from_mail(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<FromMailTaskDto>,
+) -> Result<(StatusCode, Json<DeskTaskDto>), AppError> {
+    create_task(
+        user,
+        Path(body.project_id),
+        State(state),
+        Json(CreateDeskTaskDto {
+            title: body.title,
+            lane_id: None,
+            notes: body.notes,
+            priority: Some("medium".to_string()),
+            kind: Some("task".to_string()),
+            due_date: None,
+            module_id: None,
+            cycle_id: None,
+            source_mail_id: Some(body.source_mail_id),
+            label_ids: None,
+            assignee_ids: None,
+        }),
+    )
+    .await
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskTaskAttachmentDto {
+    pub id: String,
+    pub tenant_id: String,
+    pub task_id: String,
+    pub uploaded_by: String,
+    pub file_name: String,
+    pub content_type: String,
+    pub file_size: u64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisterDeskAttachmentDto {
+    pub file_name: String,
+    pub content_type: String,
+    pub file_size: u64,
+    pub storage_path: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/tasks/{task_id}/attachments",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "업무 첨부파일 목록", body = Vec<DeskTaskAttachmentDto>))
+)]
+pub async fn list_attachments(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskTaskAttachmentDto>>, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let rows = sqlx::query("SELECT * FROM `desk_task_attachments` WHERE `task_id` = ? ORDER BY `created_at` DESC")
+        .bind(&task_id)
+        .fetch_all(&state.db)
+        .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskTaskAttachmentDto {
+                id: r.get("id"),
+                tenant_id: r.get("tenant_id"),
+                task_id: r.get("task_id"),
+                uploaded_by: r.get("uploaded_by"),
+                file_name: r.get("file_name"),
+                content_type: r.get("content_type"),
+                file_size: r.get("file_size"),
+                created_at: row_dt_iso(&r, "created_at"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{task_id}/attachments",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = RegisterDeskAttachmentDto,
+    responses((status = 201, description = "업무 첨부파일 등록 (테넌트 통합 용량 검증)", body = DeskTaskAttachmentDto))
+)]
+pub async fn register_attachment(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<RegisterDeskAttachmentDto>,
+) -> Result<(StatusCode, Json<DeskTaskAttachmentDto>), AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+
+    let add_bytes = i64::try_from(body.file_size).unwrap_or(i64::MAX);
+    crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, add_bytes).await?;
+
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&user.tenant_id)
+    .bind(&task_id)
+    .bind(&user.id)
+    .bind(&body.file_name)
+    .bind(&body.content_type)
+    .bind(body.file_size)
+    .bind(&body.storage_path)
+    .execute(&state.db)
+    .await?;
+
+    crate::services::entitlement::adjust_service_storage_usage(
+        &state,
+        &user.tenant_id,
+        "desk",
+        add_bytes,
+        1,
+    )
+    .await;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskTaskAttachmentDto {
+            id,
+            tenant_id: user.tenant_id,
+            task_id,
+            uploaded_by: user.id,
+            file_name: body.file_name,
+            content_type: body.content_type,
+            file_size: body.file_size,
+            created_at: Utc::now().to_rfc3339(),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/attachments/{attachment_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "업무 첨부파일 삭제 및 스토리지 용량 차감"))
+)]
+pub async fn delete_attachment(
+    user: AuthUser,
+    Path(attachment_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let row = sqlx::query(
+        "SELECT a.tenant_id, a.file_size, t.project_id
+         FROM `desk_task_attachments` a
+         INNER JOIN `desk_tasks` t ON t.id = a.task_id
+         WHERE a.id = ?",
+    )
+    .bind(&attachment_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("첨부파일을 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = row.get("project_id");
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+
+    let file_size: u64 = row.get("file_size");
+    sqlx::query("DELETE FROM `desk_task_attachments` WHERE `id` = ?")
+        .bind(&attachment_id)
+        .execute(&state.db)
+        .await?;
+
+    let sub_bytes = -(i64::try_from(file_size).unwrap_or(0));
+    let _ = crate::services::entitlement::adjust_service_storage_usage(
+        &state,
+        &user.tenant_id,
+        "desk",
+        sub_bytes,
+        -1,
+    )
+    .await;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn desk_events_sse(
+    _user: AuthUser,
+) -> axum::response::Sse<impl tokio_stream::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>>> {
+    let mut rx = get_desk_tx().subscribe();
+    let stream = async_stream::stream! {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(20));
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {
+                    yield Ok(axum::response::sse::Event::default().event("ping").data("ok"));
+                }
+                msg = rx.recv() => {
+                    if let Ok(payload) = msg {
+                        yield Ok(axum::response::sse::Event::default().event("desk_update").data(payload));
+                    }
+                }
+            }
+        }
+    };
+    axum::response::Sse::new(stream).keep_alive(axum::response::sse::KeepAlive::default())
+}
+
+// ============================================================================
+// Gap Fix: Lane/Module/Cycle/Label Update & Delete, Users, Import, Upload/Download
+// ============================================================================
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskUserDto {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/users",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "테넌트 내 임직원 목록 조회", body = Vec<DeskUserDto>))
+)]
+pub async fn list_desk_users(
+    user: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskUserDto>>, AppError> {
+    let rows = sqlx::query(
+        "SELECT `id`, `name`, `email` FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `name` ASC",
+    )
+    .bind(&user.tenant_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskUserDto {
+                id: r.get("id"),
+                name: r.get("name"),
+                email: r.get("email"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/desk/lanes/{lane_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpdateDeskLaneDto,
+    responses((status = 200, description = "레인 수정", body = DeskLaneDto))
+)]
+pub async fn update_lane(
+    user: AuthUser,
+    Path(lane_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDeskLaneDto>,
+) -> Result<Json<DeskLaneDto>, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_lanes` WHERE `id` = ?")
+        .bind(&lane_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("레인을 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+
+    if let Some(name) = body.name {
+        sqlx::query("UPDATE `desk_lanes` SET `name` = ? WHERE `id` = ?")
+            .bind(name.trim())
+            .bind(&lane_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(status) = body.status {
+        if matches!(status.as_str(), "backlog" | "todo" | "doing" | "done") {
+            sqlx::query("UPDATE `desk_lanes` SET `status` = ? WHERE `id` = ?")
+                .bind(status)
+                .bind(&lane_id)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+    if let Some(sort_order) = body.sort_order {
+        sqlx::query("UPDATE `desk_lanes` SET `sort_order` = ? WHERE `id` = ?")
+            .bind(sort_order)
+            .bind(&lane_id)
+            .execute(&state.db)
+            .await?;
+    }
+    publish_desk_event(&project_id, "lane.updated", &user.id);
+
+    let r = sqlx::query("SELECT * FROM `desk_lanes` WHERE `id` = ?")
+        .bind(&lane_id)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(Json(DeskLaneDto {
+        id: r.get("id"),
+        project_id: r.get("project_id"),
+        name: r.get("name"),
+        status: r.get("status"),
+        sort_order: r.get("sort_order"),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/lanes/{lane_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "레인 삭제"))
+)]
+pub async fn delete_lane(
+    user: AuthUser,
+    Path(lane_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_lanes` WHERE `id` = ?")
+        .bind(&lane_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("레인을 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+
+    let task_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `desk_tasks` WHERE `lane_id` = ?")
+        .bind(&lane_id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    if task_cnt > 0 {
+        return Err(AppError::BadRequest("업무가 남아있는 레인은 삭제할 수 없습니다.".to_string()));
+    }
+
+    sqlx::query("DELETE FROM `desk_lanes` WHERE `id` = ?")
+        .bind(&lane_id)
+        .execute(&state.db)
+        .await?;
+    publish_desk_event(&project_id, "lane.updated", &user.id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/modules/{module_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "모듈 삭제"))
+)]
+pub async fn delete_module(
+    user: AuthUser,
+    Path(module_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_modules` WHERE `id` = ?")
+        .bind(&module_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("모듈을 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    sqlx::query("DELETE FROM `desk_modules` WHERE `id` = ?")
+        .bind(&module_id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/cycles/{cycle_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "사이클 삭제"))
+)]
+pub async fn delete_cycle(
+    user: AuthUser,
+    Path(cycle_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_cycles` WHERE `id` = ?")
+        .bind(&cycle_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("사이클을 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    sqlx::query("DELETE FROM `desk_cycles` WHERE `id` = ?")
+        .bind(&cycle_id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/labels/{label_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "라벨 삭제"))
+)]
+pub async fn delete_label(
+    user: AuthUser,
+    Path(label_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_labels` WHERE `id` = ?")
+        .bind(&label_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("라벨을 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    sqlx::query("DELETE FROM `desk_labels` WHERE `id` = ?")
+        .bind(&label_id)
+        .execute(&state.db)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadDeskAttachmentDto {
+    pub file_name: String,
+    pub content_type: String,
+    pub content_base64: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{task_id}/attachments/upload",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UploadDeskAttachmentDto,
+    responses((status = 201, description = "업무 첨부파일 바이너리 업로드", body = DeskTaskAttachmentDto))
+)]
+pub async fn upload_attachment(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UploadDeskAttachmentDto>,
+) -> Result<(StatusCode, Json<DeskTaskAttachmentDto>), AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(body.content_base64.trim())
+        .map_err(|_| AppError::BadRequest("잘못된 Base64 파일 데이터입니다.".to_string()))?;
+    let file_size = u64::try_from(bytes.len()).unwrap_or(0);
+    let add_bytes = i64::try_from(file_size).unwrap_or(i64::MAX);
+
+    crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, add_bytes).await?;
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let safe_name = body
+        .file_name
+        .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let dir = std::path::PathBuf::from("desk_uploads")
+        .join(&user.tenant_id)
+        .join(&task_id);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| AppError::Internal(format!("업로드 폴더 생성 실패: {e}")))?;
+    let file_path = dir.join(format!("{id}_{safe_name}"));
+    tokio::fs::write(&file_path, &bytes)
+        .await
+        .map_err(|e| AppError::Internal(format!("파일 저장 실패: {e}")))?;
+
+    let storage_path = file_path.to_string_lossy().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&user.tenant_id)
+    .bind(&task_id)
+    .bind(&user.id)
+    .bind(&body.file_name)
+    .bind(&body.content_type)
+    .bind(file_size)
+    .bind(&storage_path)
+    .execute(&state.db)
+    .await?;
+
+    crate::services::entitlement::adjust_service_storage_usage(
+        &state,
+        &user.tenant_id,
+        "desk",
+        add_bytes,
+        1,
+    )
+    .await;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskTaskAttachmentDto {
+            id,
+            tenant_id: user.tenant_id,
+            task_id,
+            uploaded_by: user.id,
+            file_name: body.file_name,
+            content_type: body.content_type,
+            file_size,
+            created_at: Utc::now().to_rfc3339(),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/attachments/{attachment_id}/download",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "업무 첨부파일 다운로드"))
+)]
+pub async fn download_attachment(
+    user: AuthUser,
+    Path(attachment_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<axum::response::Response, AppError> {
+    let row = sqlx::query(
+        "SELECT a.file_name, a.content_type, a.storage_path, t.project_id
+         FROM `desk_task_attachments` a
+         INNER JOIN `desk_tasks` t ON t.id = a.task_id
+         WHERE a.id = ?",
+    )
+    .bind(&attachment_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("첨부파일을 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = row.get("project_id");
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let storage_path: String = row.get("storage_path");
+    let file_name: String = row.get("file_name");
+    let content_type: String = row.get("content_type");
+    let bytes = tokio::fs::read(&storage_path)
+        .await
+        .map_err(|_| AppError::NotFound("디스크에서 파일을 찾을 수 없습니다.".to_string()))?;
+
+    let mut resp = axum::response::Response::new(axum::body::Body::from(bytes));
+    if let Ok(val) = axum::http::HeaderValue::from_str(&content_type) {
+        resp.headers_mut().insert(axum::http::header::CONTENT_TYPE, val);
+    }
+    let disposition_type = if content_type.starts_with("image/") {
+        "inline"
+    } else {
+        "attachment"
+    };
+    if let Ok(disp) = axum::http::HeaderValue::from_str(&format!("{disposition_type}; filename=\"{file_name}\"")) {
+        resp.headers_mut().insert(axum::http::header::CONTENT_DISPOSITION, disp);
+    }
+    Ok(resp)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/import",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = serde_json::Value,
+    responses((status = 201, description = "OpenBoard 호환 JSON 가져오기", body = DeskProjectDto))
+)]
+pub async fn import_project_json(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<DeskProjectDto>), AppError> {
+    let proj_val = body.get("project").unwrap_or(&body);
+    let name = proj_val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("가져온 프로젝트")
+        .to_string();
+    let notes = proj_val
+        .get("notes")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let raw_key = proj_val
+        .get("projectKey")
+        .or_else(|| proj_val.get("key"))
+        .and_then(|v| v.as_str())
+        .map(|s| format!("{}I", s.chars().take(4).collect::<String>()));
+
+    let (_, Json(created_proj)) = create_project(
+        user.clone(),
+        State(state.clone()),
+        Json(CreateDeskProjectDto {
+            name,
+            project_key: raw_key,
+            notes,
+            visibility: Some("private".to_string()),
+            department_id: None,
+            icon: None,
+            color: None,
+        }),
+    )
+    .await?;
+
+    if let Some(tasks_arr) = body.get("tasks").and_then(|v| v.as_array()) {
+        for t in tasks_arr {
+            if let Some(title) = t.get("title").and_then(|v| v.as_str()) {
+                let _ = create_task(
+                    user.clone(),
+                    Path(created_proj.id.clone()),
+                    State(state.clone()),
+                    Json(CreateDeskTaskDto {
+                        title: title.to_string(),
+                        lane_id: None,
+                        notes: t.get("notes").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        priority: t.get("priority").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        kind: t.get("kind").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        due_date: t.get("dueDate").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                        module_id: None,
+                        cycle_id: None,
+                        source_mail_id: None,
+                        label_ids: None,
+                        assignee_ids: None,
+                    }),
+                )
+                .await;
+            }
+        }
+    }
+
+    Ok((StatusCode::CREATED, Json(created_proj)))
+}
+
+// ============================================================================
+// Project Task Kinds (업무 유형 관리)
+// ============================================================================
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskTaskKindDto {
+    pub id: String,
+    pub project_id: String,
+    pub code: String,
+    pub name: String,
+    pub color: String,
+    pub is_default: bool,
+    pub sort_order: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskTaskKindDto {
+    pub name: String,
+    pub color: Option<String>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeskTaskKindDto {
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub sort_order: Option<i32>,
+}
+
+async fn seed_default_task_kinds(state: &AppState, project_id: &str) -> Result<(), AppError> {
+    let defaults = [
+        ("task", "업무", "#64748b", true, 0),
+        ("bug", "버그", "#dc2626", false, 1),
+        ("feature", "기능", "#0071e3", false, 2),
+        ("improvement", "개선", "#059669", false, 3),
+    ];
+    for (code, name, color, is_default, sort_order) in defaults {
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT IGNORE INTO `desk_task_kinds` (`id`, `project_id`, `code`, `name`, `color`, `is_default`, `sort_order`)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(project_id)
+        .bind(code)
+        .bind(name)
+        .bind(color)
+        .bind(is_default)
+        .bind(sort_order)
+        .execute(&state.db)
+        .await?;
+    }
+    Ok(())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/kinds",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 업무 유형 목록 조회", body = Vec<DeskTaskKindDto>))
+)]
+pub async fn list_task_kinds(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskTaskKindDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `desk_task_kinds` WHERE `project_id` = ?")
+        .bind(&project_id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+    if cnt == 0 {
+        seed_default_task_kinds(&state, &project_id).await?;
+    }
+
+    let rows = sqlx::query(
+        "SELECT * FROM `desk_task_kinds` WHERE `project_id` = ? ORDER BY `sort_order` ASC, `name` ASC",
+    )
+    .bind(&project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskTaskKindDto {
+                id: r.get("id"),
+                project_id: r.get("project_id"),
+                code: r.get("code"),
+                name: r.get("name"),
+                color: r.get("color"),
+                is_default: r.get("is_default"),
+                sort_order: r.get("sort_order"),
+            })
+            .collect(),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/{id}/kinds",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskTaskKindDto,
+    responses((status = 201, description = "업무 유형 추가", body = DeskTaskKindDto))
+)]
+pub async fn create_task_kind(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskTaskKindDto>,
+) -> Result<(StatusCode, Json<DeskTaskKindDto>), AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+    let name = body.name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("유형 이름을 입력해 주세요.".to_string()));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let code = format!("custom_{}", &id[..8]);
+    let color = body.color.unwrap_or_else(|| "#0071e3".to_string());
+    let sort_order = body.sort_order.unwrap_or(10);
+
+    sqlx::query(
+        "INSERT INTO `desk_task_kinds` (`id`, `project_id`, `code`, `name`, `color`, `is_default`, `sort_order`)
+         VALUES (?, ?, ?, ?, ?, FALSE, ?)",
+    )
+    .bind(&id)
+    .bind(&project_id)
+    .bind(&code)
+    .bind(&name)
+    .bind(&color)
+    .bind(sort_order)
+    .execute(&state.db)
+    .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(DeskTaskKindDto {
+            id,
+            project_id,
+            code,
+            name,
+            color,
+            is_default: false,
+            sort_order,
+        }),
+    ))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/desk/kinds/{kind_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpdateDeskTaskKindDto,
+    responses((status = 200, description = "업무 유형 수정", body = DeskTaskKindDto))
+)]
+pub async fn update_task_kind(
+    user: AuthUser,
+    Path(kind_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDeskTaskKindDto>,
+) -> Result<Json<DeskTaskKindDto>, AppError> {
+    let project_id: String =
+        sqlx::query_scalar("SELECT `project_id` FROM `desk_task_kinds` WHERE `id` = ?")
+            .bind(&kind_id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("업무 유형을 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+
+    if let Some(name) = body.name {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            sqlx::query("UPDATE `desk_task_kinds` SET `name` = ? WHERE `id` = ?")
+                .bind(trimmed)
+                .bind(&kind_id)
+                .execute(&state.db)
+                .await?;
+        }
+    }
+    if let Some(color) = body.color {
+        sqlx::query("UPDATE `desk_task_kinds` SET `color` = ? WHERE `id` = ?")
+            .bind(color)
+            .bind(&kind_id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(sort_order) = body.sort_order {
+        sqlx::query("UPDATE `desk_task_kinds` SET `sort_order` = ? WHERE `id` = ?")
+            .bind(sort_order)
+            .bind(&kind_id)
+            .execute(&state.db)
+            .await?;
+    }
+
+    let r = sqlx::query("SELECT * FROM `desk_task_kinds` WHERE `id` = ?")
+        .bind(&kind_id)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(Json(DeskTaskKindDto {
+        id: r.get("id"),
+        project_id: r.get("project_id"),
+        code: r.get("code"),
+        name: r.get("name"),
+        color: r.get("color"),
+        is_default: r.get("is_default"),
+        sort_order: r.get("sort_order"),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/kinds/{kind_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "업무 유형 삭제 (사용 중인 업무는 기본 '업무'로 이관)"))
+)]
+pub async fn delete_task_kind(
+    user: AuthUser,
+    Path(kind_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let row = sqlx::query("SELECT `project_id`, `code`, `is_default` FROM `desk_task_kinds` WHERE `id` = ?")
+        .bind(&kind_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무 유형을 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = row.get("project_id");
+    let code: String = row.get("code");
+    let is_default: bool = row.get("is_default");
+
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+
+    if is_default || code == "task" {
+        return Err(AppError::BadRequest("기본 '업무' 유형은 삭제할 수 없습니다.".to_string()));
+    }
+
+    sqlx::query("UPDATE `desk_tasks` SET `kind` = 'task' WHERE `project_id` = ? AND `kind` = ?")
+        .bind(&project_id)
+        .bind(&code)
+        .execute(&state.db)
+        .await?;
+
+    sqlx::query("DELETE FROM `desk_task_kinds` WHERE `id` = ?")
+        .bind(&kind_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
