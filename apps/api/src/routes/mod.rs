@@ -283,6 +283,7 @@ impl Modify for SecurityAddon {
         desk::delete_project,
         desk::list_members,
         desk::upsert_member,
+        desk::delete_member,
         desk::list_lanes,
         desk::create_lane,
         desk::list_tasks,
@@ -833,6 +834,10 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/projects/{id}/members",
             get(desk::list_members).post(desk::upsert_member),
+        )
+        .route(
+            "/desk/projects/{id}/members/{user_id}",
+            axum::routing::delete(desk::delete_member),
         )
         .route(
             "/desk/projects/{id}/lanes",

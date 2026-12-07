@@ -10,6 +10,7 @@ import {
   History,
   FileText,
   Send,
+  Check,
   CheckSquare,
   Pin,
   Paperclip,
@@ -68,6 +69,7 @@ interface TaskDetailDrawerProps {
   labels?: DeskLabelDto[];
   kinds?: DeskTaskKindDto[];
   users?: { id: string; name: string; email: string }[];
+  assignableUserIds?: string[];
   isPinned?: boolean;
   onTogglePin?: (task: DeskTaskDto) => void;
   canWrite: boolean;
@@ -86,6 +88,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   labels = [],
   kinds = [],
   users = [],
+  assignableUserIds,
   isPinned = false,
   onTogglePin,
   canWrite,
@@ -608,27 +611,53 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
             {labels.length > 0 && (
               <div>
-                <label className="mb-1.5 block text-[11px] font-semibold text-[#86868b]">라벨</label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-[11px] font-semibold text-[#86868b]">라벨</label>
+                  {task.labelIds.length > 0 && (
+                    <span className="text-[10px] font-medium text-[#0071e3]">
+                      {task.labelIds.length}개 선택됨
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {labels.map((l) => {
                     const active = task.labelIds.includes(l.id);
+                    const labelColor = l.color || '#0071e3';
                     return (
                       <button
                         key={l.id}
                         type="button"
                         disabled={!canEdit}
+                        aria-pressed={active}
                         onClick={() => handleToggleLabel(l.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                        style={
                           active
-                            ? 'border-[#0071e3] bg-[#0071e3]/10 text-[#0071e3]'
-                            : 'border-black/[0.08] bg-[#f5f5f7] text-[#424245]'
+                            ? {
+                                borderColor: labelColor,
+                                backgroundColor: `color-mix(in srgb, ${labelColor} 14%, white)`,
+                              }
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition disabled:cursor-default ${
+                          active
+                            ? 'font-semibold text-[#1d1d1f] shadow-xs'
+                            : 'border-dashed border-black/[0.18] bg-white font-normal text-[#86868b] enabled:hover:border-black/[0.32] enabled:hover:bg-[#f5f5f7]/70 enabled:hover:text-[#424245]'
                         }`}
                       >
                         <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: l.color }}
+                          className={`h-2 w-2 shrink-0 rounded-full transition-opacity ${
+                            active ? 'opacity-100' : 'opacity-40'
+                          }`}
+                          style={{ backgroundColor: labelColor }}
                         />
-                        {l.name}
+                        <span>{l.name}</span>
+                        {active && (
+                          <Check
+                            className="h-3 w-3 shrink-0"
+                            style={{ color: labelColor }}
+                            strokeWidth={2.5}
+                          />
+                        )}
                       </button>
                     );
                   })}
@@ -653,7 +682,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         setAssigneeQuery(e.target.value);
                         setAssigneeFocused(true);
                       }}
-                      placeholder="이름 또는 이메일 검색 후 선택"
+                      placeholder={
+                        assignableUserIds
+                          ? '프로젝트 멤버 이름 또는 이메일 검색 후 선택'
+                          : '이름 또는 이메일 검색 후 선택'
+                      }
                       className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/15"
                     />
 
@@ -661,9 +694,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       assigneeQuery.trim().length > 0 &&
                       (() => {
                         const q = assigneeQuery.trim().toLowerCase();
+                        const allowedSet = assignableUserIds ? new Set(assignableUserIds) : null;
                         const candidates = users
                           .filter(
                             (u) =>
+                              (!allowedSet || allowedSet.has(u.id)) &&
                               !task.assigneeIds.includes(u.id) &&
                               (u.name.toLowerCase().includes(q) ||
                                 u.email.toLowerCase().includes(q)),
@@ -672,7 +707,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         if (candidates.length === 0) {
                           return (
                             <div className="absolute left-0 right-0 top-full z-30 mt-1 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
-                              일치하는 임직원이 없습니다.
+                              {assignableUserIds
+                                ? '일치하는 프로젝트 멤버가 없습니다.'
+                                : '일치하는 임직원이 없습니다.'}
                             </div>
                           );
                         }

@@ -25,6 +25,7 @@ import type {
   DeskThemeMode,
 } from '@lemail/shared-types';
 import { deskApi } from '../../../../lib/deskApi';
+import { useAuth } from '../../../../contexts/AuthContext';
 import {
   KIND_BADGE_CLASSES,
   KIND_LABELS,
@@ -51,6 +52,7 @@ export default function ProjectSpacePage() {
   const params = useParams<{ key: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { user: currentUser } = useAuth();
   const keyOrId = params?.key || '';
   const initialTaskId = searchParams.get('taskId');
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -210,6 +212,9 @@ export default function ProjectSpacePage() {
 
   const canWrite = project?.myRole === 'owner' || project?.myRole === 'member';
   const isOwner = project?.myRole === 'owner';
+  const assignableUserIds = project
+    ? Array.from(new Set([project.ownerId, ...members.map((m) => m.userId)]))
+    : [];
 
   const handleQuickCreate = async (laneId: string, e: React.FormEvent) => {
     e.preventDefault();
@@ -783,6 +788,7 @@ export default function ProjectSpacePage() {
                           labels={labels}
                           kinds={kinds}
                           users={users}
+                          assignableUserIds={assignableUserIds}
                           isPinned={pins.some(
                             (p) => p.kind === 'task' && p.itemId === selectedTask.id,
                           )}
@@ -1008,6 +1014,7 @@ export default function ProjectSpacePage() {
               labels={labels}
               kinds={kinds}
               users={users}
+              assignableUserIds={assignableUserIds}
               isPinned={
                 selectedTask
                   ? pins.some((p) => p.kind === 'task' && p.itemId === selectedTask.id)
@@ -1566,22 +1573,104 @@ export default function ProjectSpacePage() {
                   )}
 
                   <div className="space-y-2">
-                    {members.map((m) => (
-                      <div
-                        key={m.id}
-                        className="flex items-center justify-between rounded-lg border border-black/[0.06] px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-semibold text-[#1d1d1f]">
-                            {m.userName || m.userId}
-                          </span>
-                          <span className="ml-2 text-[#86868b]">{m.userEmail}</span>
+                    {members.map((m) => {
+                      const isOriginalOwner = m.userId === project.ownerId;
+                      const isSelf = m.userId === currentUser?.id;
+                      const canManageMember = isOwner && !isOriginalOwner && !isSelf;
+                      return (
+                        <div
+                          key={m.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.06] px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-semibold text-[#1d1d1f]">
+                              {m.userName || m.userId}
+                            </span>
+                            {isOriginalOwner && (
+                              <span className="ml-1.5 rounded bg-[#0071e3]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#0071e3]">
+                                원 소유자
+                              </span>
+                            )}
+                            <span className="ml-2 text-[#86868b]">{m.userEmail}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {canManageMember ? (
+                              <>
+                                <SelectDropdown
+                                  size="sm"
+                                  value={m.role}
+                                  onChange={async (nextRole) => {
+                                    if (nextRole === m.role) return;
+                                    try {
+                                      await deskApi.upsertMember(project.id, {
+                                        userId: m.userId,
+                                        role: nextRole as 'owner' | 'member' | 'viewer',
+                                      });
+                                      const list = await deskApi.listMembers(project.id);
+                                      setMembers(list);
+                                    } catch (err) {
+                                      alert(
+                                        err instanceof Error
+                                          ? err.message
+                                          : '권한 변경에 실패했습니다.',
+                                      );
+                                    }
+                                  }}
+                                  options={[
+                                    { value: 'member', label: '멤버' },
+                                    { value: 'viewer', label: '뷰어' },
+                                    { value: 'owner', label: '소유자' },
+                                  ]}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (
+                                      !confirm(
+                                        `${m.userName || m.userEmail || '해당 사용자'}님을 프로젝트 멤버에서 제거하시겠습니까?\n이 프로젝트 업무의 담당자 배정도 함께 해제됩니다.`,
+                                      )
+                                    ) {
+                                      return;
+                                    }
+                                    try {
+                                      await deskApi.deleteMember(project.id, m.userId);
+                                      const [list, taskList] = await Promise.all([
+                                        deskApi.listMembers(project.id),
+                                        deskApi.listTasks(project.id, false),
+                                      ]);
+                                      setMembers(list);
+                                      setTasks(taskList);
+                                      setSelectedTask((prev) =>
+                                        prev ? taskList.find((t) => t.id === prev.id) || null : null,
+                                      );
+                                    } catch (err) {
+                                      alert(
+                                        err instanceof Error
+                                          ? err.message
+                                          : '멤버 제거에 실패했습니다.',
+                                      );
+                                    }
+                                  }}
+                                  title="멤버 제거"
+                                  aria-label="멤버 제거"
+                                  className="rounded-lg p-1.5 text-[#86868b] hover:bg-red-50 hover:text-red-600 transition"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <span className="rounded-full bg-[#f5f5f7] px-2.5 py-0.5 text-[11px] font-medium text-[#424245]">
+                                {m.role === 'owner'
+                                  ? '소유자'
+                                  : m.role === 'member'
+                                    ? '멤버'
+                                    : '뷰어'}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <span className="rounded-full bg-[#f5f5f7] px-2.5 py-0.5 text-[11px] font-medium text-[#424245]">
-                          {m.role === 'owner' ? '소유자' : m.role === 'member' ? '멤버' : '뷰어'}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1689,6 +1778,7 @@ export default function ProjectSpacePage() {
             labels={labels}
             kinds={kinds}
             users={users}
+            assignableUserIds={assignableUserIds}
             isPinned={pins.some((p) => p.kind === 'task' && p.itemId === selectedTask.id)}
             onTogglePin={handleTogglePin}
             canWrite={canWrite}

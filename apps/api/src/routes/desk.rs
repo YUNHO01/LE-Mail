@@ -371,6 +371,41 @@ fn require_owner_role(role: &str) -> Result<(), AppError> {
     }
 }
 
+async fn validate_project_assignees(
+    state: &AppState,
+    project_id: &str,
+    assignee_ids: &[String],
+) -> Result<(), AppError> {
+    if assignee_ids.is_empty() {
+        return Ok(());
+    }
+    let owner_id: Option<String> =
+        sqlx::query_scalar("SELECT `owner_id` FROM `desk_projects` WHERE `id` = ?")
+            .bind(project_id)
+            .fetch_optional(&state.db)
+            .await?;
+    let member_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT `user_id` FROM `desk_project_members` WHERE `project_id` = ?",
+    )
+    .bind(project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut allowed: std::collections::HashSet<String> = member_ids.into_iter().collect();
+    if let Some(oid) = owner_id {
+        allowed.insert(oid);
+    }
+
+    for uid in assignee_ids {
+        if !allowed.contains(uid) {
+            return Err(AppError::BadRequest(
+                "프로젝트 멤버만 담당자로 지정할 수 있습니다.".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn record_task_change(
     state: &AppState,
     task_id: &str,
@@ -1001,6 +1036,35 @@ pub async fn upsert_member(
     if !matches!(body.role.as_str(), "owner" | "member" | "viewer") {
         return Err(AppError::BadRequest("유효하지 않은 역할입니다.".to_string()));
     }
+
+    let owner_id: String =
+        sqlx::query_scalar("SELECT `owner_id` FROM `desk_projects` WHERE `id` = ?")
+            .bind(&project_id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("프로젝트를 찾을 수 없습니다.".to_string()))?;
+
+    if body.user_id == owner_id && body.role != "owner" {
+        return Err(AppError::BadRequest(
+            "프로젝트 원 소유자의 권한은 변경할 수 없습니다.".to_string(),
+        ));
+    }
+    if body.user_id == user.id && body.role != "owner" {
+        return Err(AppError::BadRequest(
+            "본인의 소유자 권한은 직접 변경할 수 없습니다.".to_string(),
+        ));
+    }
+
+    let target_exists: Option<String> =
+        sqlx::query_scalar("SELECT `id` FROM `user` WHERE `id` = ? AND `tenant_id` = ?")
+            .bind(&body.user_id)
+            .bind(&user.tenant_id)
+            .fetch_optional(&state.db)
+            .await?;
+    if target_exists.is_none() {
+        return Err(AppError::NotFound("대상 사용자를 찾을 수 없습니다.".to_string()));
+    }
+
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO `desk_project_members` (`id`, `project_id`, `user_id`, `role`)
@@ -1013,7 +1077,61 @@ pub async fn upsert_member(
     .bind(&body.role)
     .execute(&state.db)
     .await?;
+    publish_desk_event(&project_id, "member.updated", &user.id);
     Ok(StatusCode::OK)
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/projects/{id}/members/{user_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "프로젝트 멤버 제거"))
+)]
+pub async fn delete_member(
+    user: AuthUser,
+    Path((project_id, target_user_id)): Path<(String, String)>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_owner_role(&role)?;
+
+    let owner_id: String =
+        sqlx::query_scalar("SELECT `owner_id` FROM `desk_projects` WHERE `id` = ?")
+            .bind(&project_id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("프로젝트를 찾을 수 없습니다.".to_string()))?;
+
+    if target_user_id == owner_id {
+        return Err(AppError::BadRequest(
+            "프로젝트 원 소유자는 제거할 수 없습니다.".to_string(),
+        ));
+    }
+    if target_user_id == user.id {
+        return Err(AppError::BadRequest(
+            "본인은 프로젝트에서 제거할 수 없습니다.".to_string(),
+        ));
+    }
+
+    sqlx::query("DELETE FROM `desk_project_members` WHERE `project_id` = ? AND `user_id` = ?")
+        .bind(&project_id)
+        .bind(&target_user_id)
+        .execute(&state.db)
+        .await?;
+
+    sqlx::query(
+        "DELETE dta FROM `desk_task_assignees` dta
+         INNER JOIN `desk_tasks` t ON t.id = dta.task_id
+         WHERE t.project_id = ? AND dta.user_id = ?",
+    )
+    .bind(&project_id)
+    .bind(&target_user_id)
+    .execute(&state.db)
+    .await?;
+
+    publish_desk_event(&project_id, "member.deleted", &user.id);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -1189,6 +1307,10 @@ pub async fn create_task(
         .filter(|k| !k.is_empty() && k.len() <= 64)
         .unwrap_or("task")
         .to_string();
+
+    if let Some(ref assignees) = body.assignee_ids {
+        validate_project_assignees(&state, &project_id, assignees).await?;
+    }
 
     let mut tx = state.db.begin().await?;
     let next_num: i32 = sqlx::query_scalar(
@@ -1438,6 +1560,21 @@ pub async fn update_task(
         }
     }
     if let Some(assignees) = body.assignee_ids {
+        let existing_assignees: std::collections::HashSet<String> = sqlx::query_scalar::<_, String>(
+            "SELECT `user_id` FROM `desk_task_assignees` WHERE `task_id` = ?",
+        )
+        .bind(&task_id)
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .collect();
+        let added_assignees: Vec<String> = assignees
+            .iter()
+            .filter(|uid| !existing_assignees.contains(*uid))
+            .cloned()
+            .collect();
+        validate_project_assignees(&state, &project_id, &added_assignees).await?;
+
         sqlx::query("DELETE FROM `desk_task_assignees` WHERE `task_id` = ?")
             .bind(&task_id)
             .execute(&state.db)

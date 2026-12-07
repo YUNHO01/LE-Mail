@@ -230,6 +230,11 @@ export const deskApi = {
       body: JSON.stringify(body),
     }),
 
+  deleteMember: (projectId: string, userId: string) =>
+    request<void>(`/desk/projects/${projectId}/members/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    }),
+
   updateLane: (laneId: string, body: { name?: string; status?: string; sortOrder?: number }) =>
     request<DeskLaneDto>(`/desk/lanes/${laneId}`, {
       method: 'PATCH',

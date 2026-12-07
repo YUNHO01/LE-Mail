@@ -16,6 +16,8 @@ import type {
   DeskLabelDto,
   DeskLaneDto,
   DeskModuleDto,
+  DeskProjectDto,
+  DeskProjectMemberDto,
   DeskProjectVisibility,
   DeskTaskDto,
   DeskTaskKindDto,
@@ -50,6 +52,8 @@ export default function KanbanHomePage() {
   });
 
   const [selectedTask, setSelectedTask] = useState<DeskTaskDto | null>(null);
+  const [selectedProject, setSelectedProject] = useState<DeskProjectDto | null>(null);
+  const [selectedMembers, setSelectedMembers] = useState<DeskProjectMemberDto[]>([]);
   const [selectedLanes, setSelectedLanes] = useState<DeskLaneDto[]>([]);
   const [selectedModules, setSelectedModules] = useState<DeskModuleDto[]>([]);
   const [selectedCycles, setSelectedCycles] = useState<DeskCycleDto[]>([]);
@@ -141,19 +145,25 @@ export default function KanbanHomePage() {
     setSelectedTask(task);
     setSelectedKinds(kindsByProject[task.projectId] || []);
     try {
-      const [lanes, mods, cycs, labs, ks] = await Promise.all([
+      const [proj, mems, lanes, mods, cycs, labs, ks] = await Promise.all([
+        deskApi.getProject(task.projectId),
+        deskApi.listMembers(task.projectId),
         deskApi.listLanes(task.projectId),
         deskApi.listModules(task.projectId),
         deskApi.listCycles(task.projectId),
         deskApi.listLabels(task.projectId),
         deskApi.listKinds(task.projectId),
       ]);
+      setSelectedProject(proj);
+      setSelectedMembers(mems);
       setSelectedLanes(lanes);
       setSelectedModules(mods);
       setSelectedCycles(cycs);
       setSelectedLabels(labs);
       setSelectedKinds(ks);
     } catch {
+      setSelectedProject(null);
+      setSelectedMembers([]);
       setSelectedLanes([]);
     }
   };
@@ -438,7 +448,12 @@ export default function KanbanHomePage() {
           labels={selectedLabels}
           kinds={selectedKinds}
           users={users}
-          canWrite={true}
+          assignableUserIds={
+            selectedProject
+              ? Array.from(new Set([selectedProject.ownerId, ...selectedMembers.map((m) => m.userId)]))
+              : []
+          }
+          canWrite={selectedProject?.myRole === 'owner' || selectedProject?.myRole === 'member'}
           onClose={() => setSelectedTask(null)}
           onUpdated={(updated) => {
             setSelectedTask(updated);
@@ -464,7 +479,12 @@ export default function KanbanHomePage() {
             labels={selectedLabels}
             kinds={selectedKinds}
             users={users}
-            canWrite={true}
+            assignableUserIds={
+              selectedProject
+                ? Array.from(new Set([selectedProject.ownerId, ...selectedMembers.map((m) => m.userId)]))
+                : []
+            }
+            canWrite={selectedProject?.myRole === 'owner' || selectedProject?.myRole === 'member'}
             onClose={() => setSelectedTask(null)}
             onUpdated={(updated) => {
               setSelectedTask(updated);
