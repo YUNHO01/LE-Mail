@@ -213,7 +213,14 @@ export default function ProjectSpacePage() {
   const canWrite = project?.myRole === 'owner' || project?.myRole === 'member';
   const isOwner = project?.myRole === 'owner';
   const assignableUserIds = project
-    ? Array.from(new Set([project.ownerId, ...members.map((m) => m.userId)]))
+    ? Array.from(
+        new Set([
+          project.ownerId,
+          ...members
+            .filter((m) => m.role === 'owner' || m.role === 'member')
+            .map((m) => m.userId),
+        ]),
+      )
     : [];
 
   const handleQuickCreate = async (laneId: string, e: React.FormEvent) => {

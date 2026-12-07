@@ -385,7 +385,7 @@ async fn validate_project_assignees(
             .fetch_optional(&state.db)
             .await?;
     let member_ids: Vec<String> = sqlx::query_scalar(
-        "SELECT `user_id` FROM `desk_project_members` WHERE `project_id` = ?",
+        "SELECT `user_id` FROM `desk_project_members` WHERE `project_id` = ? AND `role` IN ('owner', 'member')",
     )
     .bind(project_id)
     .fetch_all(&state.db)
@@ -399,7 +399,7 @@ async fn validate_project_assignees(
     for uid in assignee_ids {
         if !allowed.contains(uid) {
             return Err(AppError::BadRequest(
-                "프로젝트 멤버만 담당자로 지정할 수 있습니다.".to_string(),
+                "프로젝트 소유자 또는 멤버(쓰기 권한)만 담당자로 지정할 수 있습니다.".to_string(),
             ));
         }
     }

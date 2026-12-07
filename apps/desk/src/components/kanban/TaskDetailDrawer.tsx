@@ -155,6 +155,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       const updated = await deskApi.updateTask(task.id, patch);
       onUpdated(updated);
       deskApi.listHistory(task.id).then(setHistory).catch(() => {});
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '변경 사항을 저장하지 못했습니다.');
     } finally {
       setSaving(false);
     }

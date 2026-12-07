@@ -143,6 +143,10 @@ export default function KanbanHomePage() {
 
   const handleSelectTask = async (task: DeskTaskDto) => {
     setSelectedTask(task);
+    if (selectedProject?.id !== task.projectId) {
+      setSelectedProject(null);
+      setSelectedMembers([]);
+    }
     setSelectedKinds(kindsByProject[task.projectId] || []);
     try {
       const [proj, mems, lanes, mods, cycs, labs, ks] = await Promise.all([
@@ -450,7 +454,14 @@ export default function KanbanHomePage() {
           users={users}
           assignableUserIds={
             selectedProject
-              ? Array.from(new Set([selectedProject.ownerId, ...selectedMembers.map((m) => m.userId)]))
+              ? Array.from(
+                  new Set([
+                    selectedProject.ownerId,
+                    ...selectedMembers
+                      .filter((m) => m.role === 'owner' || m.role === 'member')
+                      .map((m) => m.userId),
+                  ]),
+                )
               : []
           }
           canWrite={selectedProject?.myRole === 'owner' || selectedProject?.myRole === 'member'}
@@ -481,7 +492,14 @@ export default function KanbanHomePage() {
             users={users}
             assignableUserIds={
               selectedProject
-                ? Array.from(new Set([selectedProject.ownerId, ...selectedMembers.map((m) => m.userId)]))
+                ? Array.from(
+                    new Set([
+                      selectedProject.ownerId,
+                      ...selectedMembers
+                        .filter((m) => m.role === 'owner' || m.role === 'member')
+                        .map((m) => m.userId),
+                    ]),
+                  )
                 : []
             }
             canWrite={selectedProject?.myRole === 'owner' || selectedProject?.myRole === 'member'}
