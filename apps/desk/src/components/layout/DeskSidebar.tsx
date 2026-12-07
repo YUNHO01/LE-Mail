@@ -54,9 +54,21 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
       deskApi.listProjects().then(setProjects).catch(() => {});
       deskApi.listPins().then(setPins).catch(() => {});
     };
+    const handleRefreshPins = (event: Event) => {
+      const customEvent = event as CustomEvent<DeskPinDto[] | undefined>;
+      if (Array.isArray(customEvent.detail)) {
+        setPins(customEvent.detail);
+      } else {
+        deskApi.listPins().then(setPins).catch(() => {});
+      }
+    };
     load();
     window.addEventListener('desk:refresh-projects', load);
-    return () => window.removeEventListener('desk:refresh-projects', load);
+    window.addEventListener('desk:refresh-pins', handleRefreshPins);
+    return () => {
+      window.removeEventListener('desk:refresh-projects', load);
+      window.removeEventListener('desk:refresh-pins', handleRefreshPins);
+    };
   }, [pathname]);
 
   useEffect(() => {

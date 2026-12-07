@@ -251,14 +251,18 @@ export default function ProjectSpacePage() {
     const existing = pins.find((p) => p.kind === 'task' && p.itemId === task.id);
     if (existing) {
       await deskApi.deletePin(existing.id);
-      setPins((prev) => prev.filter((p) => p.id !== existing.id));
+      const nextPins = pins.filter((p) => p.id !== existing.id);
+      setPins(nextPins);
+      window.dispatchEvent(new CustomEvent<DeskPinDto[]>('desk:refresh-pins', { detail: nextPins }));
     } else {
       const created = await deskApi.createPin({
         projectId: task.projectId,
         kind: 'task',
         itemId: task.id,
       });
-      setPins((prev) => [...prev, created]);
+      const nextPins = [...pins, created];
+      setPins(nextPins);
+      window.dispatchEvent(new CustomEvent<DeskPinDto[]>('desk:refresh-pins', { detail: nextPins }));
     }
   };
 
