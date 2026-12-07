@@ -34,6 +34,7 @@ import {
   getOverdueInfo,
 } from '../../../../lib/labels';
 import { TaskDetailDrawer } from '../../../../components/kanban/TaskDetailDrawer';
+import { ProjectOverviewTab } from '../../../../components/kanban/ProjectOverviewTab';
 import { SelectDropdown } from '../../../../components/common/SelectDropdown';
 import { DatePicker } from '../../../../components/common/DatePicker';
 import { ColorPickerPopover } from '../../../../components/common/ColorPickerPopover';
@@ -310,9 +311,6 @@ export default function ProjectSpacePage() {
       `${project.projectKey}-${t.taskNumber}`.toLowerCase().includes(q)
     );
   });
-
-  const doneCount = tasks.filter((t) => t.status === 'done').length;
-  const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-white">
@@ -1154,21 +1152,16 @@ export default function ProjectSpacePage() {
       {activeTab !== 'board' && activeTab !== 'list' && activeTab !== 'archive' && (
         <div className="flex-1 overflow-y-auto bg-[#f5f5f7]/30 p-6 space-y-4">
           {activeTab === 'overview' && (
-            <div className="rounded-xl border border-black/[0.08] bg-white p-6 shadow-xs space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#1d1d1f]">프로젝트 진행률</h2>
-                <span className="text-sm font-bold text-[#0071e3]">{progressPct}%</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#f5f5f7]">
-                <div
-                  className="h-full rounded-full bg-[#0071e3] transition-all"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-              <p className="text-xs text-[#86868b]">
-                전체 {tasks.length}개 업무 중 {doneCount}개 완료
-              </p>
-            </div>
+            <ProjectOverviewTab
+              project={project}
+              tasks={tasks}
+              lanes={lanes}
+              members={members}
+              users={users}
+              modules={modules}
+              cycles={cycles}
+              onSelectTask={(task) => setSelectedTask(task)}
+            />
           )}
 
           {activeTab === 'settings' && (
@@ -1671,9 +1664,17 @@ export default function ProjectSpacePage() {
         </div>
       )}
 
-      {/* 모바일/태블릿용 오버레이 드로어 */}
-      {(activeTab === 'board' || activeTab === 'list') && selectedTask && (
-        <div className={activeTab === 'board' ? 'lg:hidden' : 'md:hidden'}>
+      {/* 모바일/태블릿 및 개요 탭용 오버레이 드로어 */}
+      {(activeTab === 'board' || activeTab === 'list' || activeTab === 'overview') && selectedTask && (
+        <div
+          className={
+            activeTab === 'overview'
+              ? ''
+              : activeTab === 'board'
+                ? 'lg:hidden'
+                : 'md:hidden'
+          }
+        >
           <TaskDetailDrawer
             mode="drawer"
             task={selectedTask}
