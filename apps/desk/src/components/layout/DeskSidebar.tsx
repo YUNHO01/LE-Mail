@@ -135,17 +135,20 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
         {/* Brand Header (apps/web UserSidebar와 동일 규격: h-12, 28px 그라데이션 아이콘, 배지) */}
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] px-4">
           <Link href="/kanban" className="flex items-center gap-2 min-w-0">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-[#2997ff] to-[#0071e3] text-white shadow-xs">
-              <Kanban className="h-4 w-4" />
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#0a84ff] to-[#005bb5] text-white shadow-xs">
+              <svg viewBox="0 0 40 40" className="h-5 w-5" fill="none" aria-hidden="true">
+                <rect x="8" y="10" width="6.5" height="20" rx="2.2" fill="white" />
+                <rect x="16.75" y="10" width="6.5" height="13" rx="2.2" fill="white" />
+                <rect x="25.5" y="10" width="6.5" height="16.5" rx="2.2" fill="white" />
+                <circle cx="32.5" cy="10.5" r="4" fill="#818CF8" />
+              </svg>
             </div>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate">
-                업무 데스크
-              </span>
-              <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]">
-                Desk
-              </span>
-            </div>
+            <span
+              className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
+              title="LE Mail 업무 데스크"
+            >
+              LE Mail 업무 데스크
+            </span>
           </Link>
           <button
             type="button"

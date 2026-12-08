@@ -8290,6 +8290,7 @@
           "maxAttachmentSizeMb",
           "allowAnonymous",
           "requireReadReceipt",
+          "allowPin",
           "prefixes",
           "sortOrder",
           "isArchived",
@@ -8307,6 +8308,9 @@
             "type": "boolean"
           },
           "allowComments": {
+            "type": "boolean"
+          },
+          "allowPin": {
             "type": "boolean"
           },
           "allowReactions": {
@@ -9012,6 +9016,7 @@
           "maxAttachmentSizeMb",
           "allowAnonymous",
           "requireReadReceipt",
+          "allowPin",
           "prefixes",
           "sortOrder",
           "isArchived",
@@ -9029,6 +9034,9 @@
             "type": "boolean"
           },
           "allowComments": {
+            "type": "boolean"
+          },
+          "allowPin": {
             "type": "boolean"
           },
           "allowReactions": {
@@ -9655,6 +9663,12 @@
             ]
           },
           "allowComments": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "allowPin": {
             "type": [
               "boolean",
               "null"
@@ -12904,6 +12918,12 @@
             ]
           },
           "allowComments": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "allowPin": {
             "type": [
               "boolean",
               "null"

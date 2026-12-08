@@ -4,9 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useNavigation } from '../../contexts/NavigationContext';
-import { useAuth } from '../../contexts/AuthContext';
-import { formatBrandName } from '@lemail/shared-types';
-import { ShieldCheck, ExternalLink, ChevronDown } from 'lucide-react';
+import { ExternalLink, ChevronDown } from 'lucide-react';
 import {
   CONSOLE_TOP_ITEMS,
   CONSOLE_NAV_GROUPS,
@@ -38,8 +36,6 @@ export const ConsoleSidebar: React.FC<ConsoleSidebarProps> = ({
   const pathname = usePathname();
   const router = useRouter();
   const { startNavigation } = useNavigation();
-  const { licenseStatus } = useAuth();
-  const brandName = formatBrandName(licenseStatus);
 
   // 아코디언 상태: 현재 선택된 그룹 1개만 펼치고 나머지는 닫힘
   const [openGroupId, setOpenGroupId] = useState<string | null>(() =>
@@ -104,20 +100,24 @@ export const ConsoleSidebar: React.FC<ConsoleSidebarProps> = ({
       {/* Brand Header (웹메일 UserSidebar와 동일한 48px 규격) */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] px-4">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-[#2997ff] to-[#0071e3] text-white shadow-xs">
-            <ShieldCheck className="h-4 w-4" />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-slate-800 text-white shadow-xs">
+            <svg viewBox="0 0 40 40" className="h-5 w-5" fill="none" aria-hidden="true">
+              <path
+                d="M20 6L32 10.5V19.2C32 26.5 26.9 32.8 20 34.8C13.1 32.8 8 26.5 8 19.2V10.5L20 6Z"
+                fill="white"
+              />
+              <rect x="14.5" y="15.5" width="11" height="2.4" rx="1.2" fill="#1D4ED8" />
+              <rect x="14.5" y="19.8" width="7.5" height="2.4" rx="1.2" fill="#1D4ED8" />
+              <rect x="14.5" y="24.1" width="11" height="2.4" rx="1.2" fill="#1D4ED8" />
+              <circle cx="31.5" cy="10.5" r="4" fill="#34D399" />
+            </svg>
           </div>
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
-              title={brandName}
-            >
-              {brandName}
-            </span>
-            <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]">
-              Admin
-            </span>
-          </div>
+          <span
+            className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
+            title="LE Mail 관리 콘솔"
+          >
+            LE Mail 관리 콘솔
+          </span>
         </div>
       </div>
 

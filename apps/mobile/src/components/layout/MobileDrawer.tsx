@@ -135,8 +135,41 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => 
 
       {/* Drawer Panel (Webmail UserSidebar 스타일) */}
       <aside className="relative z-10 flex h-full w-72 max-w-[82vw] flex-col bg-[#f5f5f7] text-[#1d1d1f] border-r border-black/[0.08] shadow-2xl">
+        {/* Brand Header */}
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] px-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-xs">
+              <svg viewBox="0 0 40 40" className="h-5 w-5" fill="none" aria-hidden="true">
+                <rect x="6" y="10" width="28" height="20" rx="4" fill="white" />
+                <path
+                  d="M8.5 12.5L20 21.5L31.5 12.5"
+                  stroke="#0284C7"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx="32.5" cy="11.5" r="4" fill="#38BDF8" />
+              </svg>
+            </div>
+            <span
+              className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
+              title="LE Mail 모바일"
+            >
+              LE Mail 모바일
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="메뉴 닫기"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
         {/* User Profile Header */}
-        <div className="flex items-center justify-between border-b border-black/[0.08] px-4 py-3.5 bg-white/60">
+        <div className="flex items-center border-b border-black/[0.08] px-4 py-3 bg-white/60">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#2997ff] to-[#0071e3] text-xs font-bold text-white shadow-xs">
               {avatarInitial}
@@ -148,14 +181,6 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => 
               <p className="truncate text-[11px] text-[#6e6e73]">{user?.email}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="메뉴 닫기"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
         {/* Scrollable Content */}

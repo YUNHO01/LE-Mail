@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { contactsApi, calendarApi } from '../../lib/api';
 import { openComposeWindow } from '../../lib/composeWindow';
-import { ContactGroupDto, CalendarDto, formatBrandName } from '@lemail/shared-types';
+import { ContactGroupDto, CalendarDto } from '@lemail/shared-types';
 
 interface UserSidebarProps {
   sidebarOpen: boolean;
@@ -40,8 +40,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, isAdmin, logout, refreshStorageUsage, licenseStatus } = useAuth();
-  const brandName = formatBrandName(licenseStatus);
+  const { user, isAdmin, logout, refreshStorageUsage } = useAuth();
   const { startNavigation, navigateWithGuard } = useNavigation();
   const isCompose = pathname === '/mail/compose';
   const isContacts = pathname?.startsWith('/mail/contacts');
@@ -176,20 +175,25 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
       {/* Brand Header */}
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-black/[0.08] px-4">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-b from-[#2997ff] to-[#0071e3] text-white shadow-xs">
-            <Mail className="h-4 w-4" />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-xs">
+            <svg viewBox="0 0 40 40" className="h-5 w-5" fill="none" aria-hidden="true">
+              <rect x="6" y="10" width="28" height="20" rx="4" fill="white" />
+              <path
+                d="M8.5 12.5L20 21.5L31.5 12.5"
+                stroke="#1D4ED8"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="32.5" cy="11.5" r="4" fill="#818CF8" />
+            </svg>
           </div>
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
-              title={brandName}
-            >
-              {brandName}
-            </span>
-            <span className="shrink-0 rounded-md bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]">
-              Webmail
-            </span>
-          </div>
+          <span
+            className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
+            title="LE Mail 웹메일"
+          >
+            LE Mail 웹메일
+          </span>
         </div>
       </div>
 

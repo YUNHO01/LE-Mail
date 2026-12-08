@@ -11,7 +11,6 @@ import {
   LogOut,
   Menu,
   Settings,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 
@@ -62,21 +61,26 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
       <div>
         {/* Brand Header (ConsoleSidebar와 동일 톤) */}
         <div className="flex h-12 items-center justify-between px-4 border-b border-black/[0.06]">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0071e3] text-white shadow-xs">
-              <ShieldCheck className="h-4 w-4" />
+          <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 text-white shadow-xs">
+              <svg viewBox="0 0 40 40" className="h-5 w-5" fill="none" aria-hidden="true">
+                <path
+                  d="M14.5 29H27.5C30.8 29 33.5 26.4 33.5 23.2C33.5 20.3 31.3 17.9 28.4 17.5C27.5 13.4 23.9 10.5 19.6 10.5C14.7 10.5 10.8 14.3 10.6 19.1C8.3 19.8 6.5 21.9 6.5 24.4C6.5 27 8.6 29 11.3 29H14.5Z"
+                  fill="white"
+                />
+                <circle cx="16.5" cy="22" r="2" fill="#1D4ED8" />
+                <circle cx="23.5" cy="22" r="2" fill="#1D4ED8" />
+                <circle cx="20" cy="17" r="2" fill="#1D4ED8" />
+                <path d="M16.5 22L20 17L23.5 22H16.5Z" stroke="#1D4ED8" strokeWidth="1.5" strokeLinejoin="round" />
+                <circle cx="31.5" cy="11.5" r="4" fill="#60A5FA" />
+              </svg>
             </div>
-            <div className="leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[13px] font-bold tracking-tight text-[#1d1d1f]">
-                  LEMail
-                </span>
-                <span className="rounded bg-[#0071e3]/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#0071e3]">
-                  Platform
-                </span>
-              </div>
-              <div className="text-[10px] text-[#86868b]">SaaS 운영 콘솔</div>
-            </div>
+            <span
+              className="text-[15px] font-semibold tracking-tight text-[#1d1d1f] truncate"
+              title="LE Mail 플랫폼 콘솔"
+            >
+              LE Mail 플랫폼 콘솔
+            </span>
           </Link>
           <button
             onClick={() => setSidebarOpen(false)}
