@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'LE Mail 업무 데스크',
+    title: 'LE Mail 데스크',
   },
 };
 

@@ -413,13 +413,9 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => 
 
           <a
             href={`${DESK_URL}/kanban`}
-            target="lemail_desk"
-            onClick={(e) => {
-              e.preventDefault();
-              onClose();
-              const win = window.open(`${DESK_URL}/kanban`, 'lemail_desk');
-              win?.focus();
-            }}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={onClose}
             className="flex w-full items-center justify-between rounded-xl border border-black/[0.08] bg-white px-3 py-2.5 text-xs font-semibold text-[#1d1d1f] hover:bg-black/[0.03] active:scale-[0.98] transition"
           >
             <span className="flex items-center gap-2">

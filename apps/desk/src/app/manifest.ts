@@ -7,12 +7,15 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const brandName = await getServerBrandName();
 
   return {
-    name: `${brandName} 업무 데스크`,
-    short_name: `${brandName} 데스크`,
+    name: 'LE Mail 데스크',
+    short_name: 'LE Mail 데스크',
     description: `${brandName} 칸반 보드 및 사내 협업 포털`,
     start_url: '/kanban',
     scope: '/',
     display: 'standalone',
+    launch_handler: {
+      client_mode: ['navigate-existing', 'auto'],
+    },
     background_color: '#f5f5f7',
     theme_color: '#0071e3',
     lang: 'ko',

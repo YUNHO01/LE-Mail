@@ -18,9 +18,12 @@ const month = String(now.getMonth() + 1).padStart(2, '0');
 const day = String(now.getDate()).padStart(2, '0');
 const dateStr = `${year}${month}${day}`;
 
-const archiveName = `lemail_v${version}_${dateStr}.zip`;
-const stagingDir = path.join(binDir, `lemail_v${version}_${dateStr}`);
+const baseName = `lemail_v${version}_${dateStr}`;
+const archiveName = `${baseName}.zip`;
+const deployScriptName = `deploy_${baseName}.sh`;
+const stagingDir = path.join(binDir, baseName);
 const zipFilePath = path.join(binDir, archiveName);
+const deployScriptPath = path.join(binDir, deployScriptName);
 
 console.log('======================================================================');
 console.log(`📦 [LEMail 패키징 배포] 버전: v${version} | 빌드일자: ${dateStr}`);
@@ -618,9 +621,91 @@ async function runPackaging() {
     archive.finalize();
   });
 
+  const deployScriptContent = [
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    '',
+    'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+    `DEFAULT_ZIP="\${SCRIPT_DIR}/${archiveName}"`,
+    '',
+    'usage() {',
+    '  echo "사용법: $0 [배포_설치_경로] [ZIP_파일_경로]"',
+    '  echo "  배포_설치_경로 : 기본값 현재 디렉터리 (.)"',
+    `  echo "  ZIP_파일_경로  : 기본값 \${DEFAULT_ZIP}"`,
+    '}',
+    '',
+    'if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then',
+    '  usage',
+    '  exit 0',
+    'fi',
+    '',
+    'TARGET_DIR="${1:-.}"',
+    'ZIP_FILE="${2:-${DEFAULT_ZIP}}"',
+    '',
+    'if [[ ! -f "${ZIP_FILE}" ]]; then',
+    '  echo "❌ 압축 파일을 찾을 수 없습니다: ${ZIP_FILE}" >&2',
+    '  exit 1',
+    'fi',
+    '',
+    'if ! command -v unzip >/dev/null 2>&1; then',
+    '  echo "❌ unzip 명령이 설치되어 있지 않습니다. 먼저 unzip 패키지를 설치해 주세요." >&2',
+    '  exit 1',
+    'fi',
+    '',
+    'mkdir -p "${TARGET_DIR}"',
+    'TARGET_DIR="$(cd "${TARGET_DIR}" && pwd)"',
+    '',
+    'echo "======================================================================"',
+    'echo "🚀 LEMail 배포 압축 해제 시작"',
+    'echo "  - 대상 경로: ${TARGET_DIR}"',
+    'echo "  - 압축 파일: ${ZIP_FILE}"',
+    'echo "======================================================================"',
+    '',
+    'NEXT_MODULES=(',
+    '  "apps/web"',
+    '  "apps/mobile"',
+    '  "apps/console"',
+    '  "apps/platform"',
+    '  "apps/desk"',
+    ')',
+    '',
+    'echo "[1/3] 🧹 기존 .next 빌드 캐시 삭제 중..."',
+    'for mod in "${NEXT_MODULES[@]}"; do',
+    '  NEXT_PATH="${TARGET_DIR}/${mod}/.next"',
+    '  if [[ -d "${NEXT_PATH}" ]]; then',
+    '    echo "  -> 삭제: ${NEXT_PATH}"',
+    '    rm -rf "${NEXT_PATH}"',
+    '  fi',
+    'done',
+    '',
+    'echo "[2/3] 📦 압축 파일 해제 중..."',
+    'unzip -o -q "${ZIP_FILE}" -d "${TARGET_DIR}"',
+    '',
+    'echo "[3/3] 🔐 실행 권한 점검..."',
+    'for bin_rel in "apps/api/bin/lemail-api" "services/imap/bin/lemail-imap"; do',
+    '  BIN_PATH="${TARGET_DIR}/${bin_rel}"',
+    '  if [[ -f "${BIN_PATH}" ]]; then',
+    '    chmod +x "${BIN_PATH}"',
+    '  fi',
+    'done',
+    '',
+    'echo "✅ 배포 파일 반영 완료!"',
+    'echo "다음 명령으로 의존성 동기화 및 서비스를 재시작하세요:"',
+    'echo "  cd ${TARGET_DIR} && yarn install --production && pm2 restart ecosystem.config.js"',
+    '',
+  ].join('\n');
+
+  fs.writeFileSync(deployScriptPath, deployScriptContent, 'utf8');
+  try {
+    fs.chmodSync(deployScriptPath, 0o755);
+  } catch {
+    // ignore on Windows
+  }
+
   console.log('\n[5/5] ✅ 패키징 배포 산출물 생성 완료!');
   console.log(`📂 복사 디렉터리: ${stagingDir}`);
   console.log(`🎁 압축 배포 파일: ${zipFilePath}`);
+  console.log(`📜 배포 해제 스크립트: ${deployScriptPath}`);
   console.log('======================================================================\n');
 }
 

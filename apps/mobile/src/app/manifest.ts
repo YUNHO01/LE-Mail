@@ -7,12 +7,15 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const brandName = await getServerBrandName();
 
   return {
-    name: brandName,
-    short_name: brandName,
+    name: 'LE Mail 웹메일',
+    short_name: 'LE Mail 웹메일',
     description: `${brandName} 외부 접속용 모바일 웹메일 서비스`,
     start_url: '/mail/inbox',
     scope: '/',
     display: 'standalone',
+    launch_handler: {
+      client_mode: ['navigate-existing', 'auto'],
+    },
     orientation: 'portrait',
     background_color: '#F2F2F7',
     theme_color: '#007AFF',

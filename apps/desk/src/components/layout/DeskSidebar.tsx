@@ -462,16 +462,12 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
             </div>
           </div>
 
-          {/* 하단 웹메일 이동 (기존 named 탭 재사용 및 포커스, 없으면 새 탭) */}
+          {/* 하단 웹메일 이동 (설치된 웹메일 PWA가 있으면 링크 캡처로 실행, 없으면 새 탭) */}
           <div className="pt-2 border-t border-black/[0.06]">
             <a
               href={`${webmailUrl}/mail/inbox`}
-              target="lemail_webmail"
-              onClick={(e) => {
-                e.preventDefault();
-                const win = window.open(`${webmailUrl}/mail/inbox`, 'lemail_webmail');
-                win?.focus();
-              }}
+              target="_blank"
+              rel="noopener noreferrer"
               className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
             >
               <span className="flex items-center gap-2">

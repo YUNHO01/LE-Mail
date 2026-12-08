@@ -659,17 +659,13 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
           </div>
         </div>
 
-        {/* 하단 데스크 이동 (기존 named 탭 재사용 및 포커스, 없으면 새 탭) */}
+        {/* 하단 데스크 이동 (설치된 데스크 PWA가 있으면 링크 캡처로 실행, 없으면 새 탭) */}
         <div className="shrink-0 mt-2 pt-2 border-t border-black/[0.06]">
           <a
             href={`${deskUrl}/kanban`}
-            target="lemail_desk"
-            onClick={(e) => {
-              e.preventDefault();
-              setSidebarOpen(false);
-              const win = window.open(`${deskUrl}/kanban`, 'lemail_desk');
-              win?.focus();
-            }}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setSidebarOpen(false)}
             className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
           >
             <span className="flex items-center gap-2">
