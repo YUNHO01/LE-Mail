@@ -2,6 +2,46 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.7.0](https://github.com/YUNHO01/LE-Mail/compare/v1.6.0...v1.7.0) (2026-12-08)
+
+
+### 📦 Maintenance (유지보수 및 설정)
+
+* ignore dist-linux directory in gitignore ([65f49a2](https://github.com/YUNHO01/LE-Mail/commit/65f49a27e09a5f469510eac0e6a78361283ca6f4))
+
+
+### ✨ Features (기능 추가)
+
+* 게시판 기능 추가 및 UI 수정 등 ([e6262b2](https://github.com/YUNHO01/LE-Mail/commit/e6262b2286476092c3ef20ba69066bff92173775))
+* 메일 새창 쓰기 기능 추가 ([e0a6db9](https://github.com/YUNHO01/LE-Mail/commit/e0a6db9c300ad2c2c32ffe2c802acaf02d162733))
+* 테넌트별 조직도 공유 기능 추가 ([910abb1](https://github.com/YUNHO01/LE-Mail/commit/910abb130bf8195a800233434e99cca89310b621))
+* 플랫폼 테넌트 용량 산정관련 내용 추가 ([49f5276](https://github.com/YUNHO01/LE-Mail/commit/49f5276f2556b71f32ccff6a6d27497078bb17d0))
+* desk 칸반보드 기능 추가 ([c8c921c](https://github.com/YUNHO01/LE-Mail/commit/c8c921cad6e6ae464b754482f101c40241408964))
+* initialize LEMail project with Rust API and Next.js console, platform applications ([c23f835](https://github.com/YUNHO01/LE-Mail/commit/c23f8350c055c0f47c9ff7e643b83647befee288))
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 데모데이터 및 보관함 기능 수정 ([68f39cc](https://github.com/YUNHO01/LE-Mail/commit/68f39cc9ac340034fbd80f0b2f17ef7b23c972e0))
+* 메일 새창 쓰기 후 발송 시 오류 수정 ([08d44dc](https://github.com/YUNHO01/LE-Mail/commit/08d44dc6a18efda191f2c7b19be2054dff839808))
+* 배포 스크립트 수정 ([72b3b41](https://github.com/YUNHO01/LE-Mail/commit/72b3b4109506c80550e57c3cb4ff0b2815e33f8b))
+* 설치 가이드 및 패키지 관리 수정 ([5206b92](https://github.com/YUNHO01/LE-Mail/commit/5206b925afa53514c1f6294b4f523c876e34718a))
+* 설치 가이드 수정 ([bcf9875](https://github.com/YUNHO01/LE-Mail/commit/bcf9875e348b9518a513bfecd77f7b63a580af2e))
+* 설치 내용 업데이트 ([5c62020](https://github.com/YUNHO01/LE-Mail/commit/5c620203651f04a898c6fa2c0f6b7e5b45949c93))
+* 오류 수정 및 nextjs 버전 업그레이드 ([aa1d946](https://github.com/YUNHO01/LE-Mail/commit/aa1d9464a09cf3c2e0c28e0014796b4d68cff1f1))
+* 조직도 공유 기능 수정 ([5f9aed4](https://github.com/YUNHO01/LE-Mail/commit/5f9aed44a8f8aae9f36d3d658f1e40c25ccb4bd2))
+* 주소록 사내 조직도 정보 UI 수정 ([0d4c8eb](https://github.com/YUNHO01/LE-Mail/commit/0d4c8eb409978eecd66a5e3c4ab6d7277e3104be))
+* 칸반 권한 오류 수정 ([5ac8ff6](https://github.com/YUNHO01/LE-Mail/commit/5ac8ff6c16412b23e99706bf9446e5cfc4768abf))
+* 칸반 보드의 UI 수정 및 기능 정리, 웹메일 오류 수정 등 ([d5c6f05](https://github.com/YUNHO01/LE-Mail/commit/d5c6f0522fe08db844ac1789e670b6b077a5313a))
+* 칸반 카드 고정 메뉴 싱크 처리 ([96c3c9b](https://github.com/YUNHO01/LE-Mail/commit/96c3c9b1cb9f507780ac3469675a62e0299e3761))
+* 칸반 프로젝트 개요 수정 ([6a04df8](https://github.com/YUNHO01/LE-Mail/commit/6a04df89c1a2271dcefbf2d53b74e8bedb20edfb))
+* 칸반보드 권한 오류 수정 ([9753341](https://github.com/YUNHO01/LE-Mail/commit/9753341ad6398b8bbcb2aef778c4ad4c0eac8726))
+* 캘린더 오류 수정 ([7282ed6](https://github.com/YUNHO01/LE-Mail/commit/7282ed6b2b4fd8bdf97250b1da65b82a3d737fd4))
+* 타이틀 수정 및 모바일 배경화면 변경 ([5f197ce](https://github.com/YUNHO01/LE-Mail/commit/5f197ce6cd11a0b6dd10ec9045acb83a13bac764))
+* add distribution packaging script and update build configurations ([429cec6](https://github.com/YUNHO01/LE-Mail/commit/429cec671ddb12c8e588c5237ff6b13a2c38ab67))
+* console 휴일 설정 오류 수정 ([11b3b25](https://github.com/YUNHO01/LE-Mail/commit/11b3b25b2c0d65756eda4e136b3f7a5b45205246))
+* update dependencies in yarn.lock ([4d88a44](https://github.com/YUNHO01/LE-Mail/commit/4d88a441d82f2e828e4e19a2dfdcdf39e54df9d0))
+
 ## [1.6.0](https://github.com/YUNHO01/LE-Mail/compare/v1.5.8...v1.6.0) (2026-11-30)
 
 
