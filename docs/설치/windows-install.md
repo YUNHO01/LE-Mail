@@ -14,7 +14,7 @@
 * **데이터베이스**: MySQL 8.0 for Windows (utf8mb4 인코딩)
 * **캐시 & 작업 큐**: Memurai (Redis 7 호환 엔진, `requirepass` 인증 필수)
 * **보안 백신**: ClamAV for Windows (`clamd`, TCP: 3310 첨부파일 실시간 검사)
-* **프로세스 관리**: PM2 프로세스 매니저 또는 NSSM (7대 핵심 서비스: Core API, Webmail, Admin Console, Mobile PWA, Platform Console, IMAP v2 Rust 네이티브, Haraka 및 Nginx/ClamAV 백그라운드 상시화)
+* **프로세스 관리**: PM2 프로세스 매니저 또는 NSSM (8대 핵심 서비스: Core API, Webmail, Admin Console, Mobile PWA, Platform Console, Desk PWA, IMAP v2 Rust 네이티브, Haraka 및 Nginx/ClamAV 백그라운드 상시화)
 
 ---
 
@@ -156,7 +156,7 @@ notepad .env
 # ==========================================
 # LEMail Production Environment Configuration
 # ==========================================
-# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
+# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400), Desk PWA(9500) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
 NODE_ENV=production
 
 # 1. Database
@@ -241,7 +241,7 @@ http {
     # 1. HTTP -> HTTPS 리다이렉트
     server {
         listen 80;
-        server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com;
+        server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com;
         return 301 https://$host$request_uri;
     }
 
@@ -377,6 +377,39 @@ http {
             proxy_read_timeout 300s;
         }
     }
+
+    # 5. Desk PWA HTTPS (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
+    server {
+        listen 443 ssl http2;
+        server_name desk.yourdomain.com;
+
+        ssl_certificate C:/LEMail/ssl/fullchain.pem;
+        ssl_certificate_key C:/LEMail/ssl/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        location / {
+            proxy_pass http://127.0.0.1:9500;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location /api {
+            proxy_pass http://127.0.0.1:9200;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_read_timeout 300s;
+        }
+    }
 }
 ```
 
@@ -393,7 +426,7 @@ nssm start Nginx
 
 ## 8. Windows 프로세스 상시화 및 서비스 등록 (PM2 / NSSM)
 
-LEMail의 7대 핵심 서비스(Core API, Webmail, Admin Console, Mobile PWA, Platform Console, IMAP, Haraka)를 상시 구동하고 재부팅 시 자동 시작하도록 구성합니다.  
+LEMail의 8대 핵심 서비스(Core API, Webmail, Admin Console, Mobile PWA, Platform Console, Desk PWA, IMAP, Haraka)를 상시 구동하고 재부팅 시 자동 시작하도록 구성합니다.  
 **[방법 1] PM2 프로세스 매니저**를 사용하면 실시간 리소스 모니터링 및 통합 로그 관리가 편리하며, **[방법 2] NSSM**을 사용하면 각 서비스를 Windows 표준 서비스(`services.msc`)로 직접 등록할 수 있습니다.
 
 ---
@@ -508,6 +541,25 @@ module.exports = {
       },
     },
     {
+      name: 'lemail-desk',
+      cwd: './apps/desk',
+      script: '../../node_modules/next/dist/bin/next',
+      args: 'start -p 9500',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=2048',
+      autorestart: true,
+      max_restarts: 10,
+      restart_delay: 5000,
+      watch: false,
+      max_memory_restart: '2G',
+      time: true,
+      env: {
+        NODE_ENV: 'production',
+        PORT: 9500,
+      },
+    },
+    {
       name: 'lemail-imap',
       cwd: './services/imap',
       script: 'bin/lemail-imap.exe',
@@ -568,6 +620,7 @@ pm2 status
 │ 2  │ lemail-console  │ default     │ 1.6.0   │ fork    │ 12347    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
 │ 3  │ lemail-mobile   │ default     │ 1.6.0   │ fork    │ 12348    │ 10s    │ 0    │ online    │ 0.2%     │ 82.5 MB  │
 │ 4  │ lemail-platform │ default     │ 1.6.0   │ fork    │ 12349    │ 10s    │ 0    │ online    │ 0.1%     │ 76.8 MB  │
+│ 5  │ lemail-desk     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
 │ 5  │ lemail-imap     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 18.2 MB  │
 │ 6  │ lemail-haraka   │ default     │ 1.6.0   │ fork    │ 12351    │ 10s    │ 0    │ online    │ 0.1%     │ 72.3 MB  │
 └────┴─────────────────┴─────────────┴─────────┴─────────┴──────────┴────────┴──────┴───────────┴──────────┴──────────┘
@@ -580,7 +633,7 @@ pm2 status
 | **전체 프로세스 기동** | `pm2 start ecosystem.config.js` | 7대 서비스 일괄 등록 및 기동 |
 | **상태 확인** | `pm2 status` | CPU, 메모리, 상태, 재시작 횟수 확인 |
 | **실시간 로그 모니터링** | `pm2 logs` | 전체 서비스 실시간 스트리밍 로그 |
-| **특정 서비스 로그** | `pm2 logs lemail-api` | `lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-imap`, `lemail-haraka` 개별 로그 |
+| **특정 서비스 로그** | `pm2 logs lemail-api` | `lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-desk`, `lemail-imap`, `lemail-haraka` 개별 로그 |
 | **리소스 대시보드** | `pm2 monit` | 실시간 CPU 및 메모리 터미널 대시보드 |
 | **무중단 리로드** | `pm2 reload ecosystem.config.js` | 무중단 순차적 재기동 |
 | **전체 재시작** | `pm2 restart ecosystem.config.js` | 전체 프로세스 재시작 |
@@ -672,6 +725,15 @@ nssm set LEMail-Platform Description "LEMail Next.js Platform Console"
 nssm set LEMail-Platform Start SERVICE_AUTO_START
 ```
 
+#### (5-2) `LEMail-Desk` 등록
+```powershell
+nssm install LEMail-Desk "C:\Program Files\nodejs\node.exe" "C:\LEMail\node_modules\next\dist\bin\next start -p 9500"
+nssm set LEMail-Desk AppDirectory "C:\LEMail\apps\desk"
+nssm set LEMail-Desk AppEnvironmentExtra "NODE_ENV=production" "PORT=9500"
+nssm set LEMail-Desk Description "LEMail Next.js Desk PWA Client"
+nssm set LEMail-Desk Start SERVICE_AUTO_START
+```
+
 #### (6) `LEMail-IMAP` 등록
 ```powershell
 # 기본 Rust v2 네이티브 바이너리 실행:
@@ -728,7 +790,7 @@ netsh interface portproxy add v4tov4 listenport=25 listenaddress=0.0.0.0 connect
 
 ## 10. 설치 후 최종 검증
 
-1. 웹 브라우저에서 웹메일(`https://mail.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속.
+1. 웹 브라우저에서 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속.
 2. 관리자 콘솔에서 초기 관리자 계정(`admin@yourdomain.com`, `SYSTEM_ADMIN` 권한)으로 로그인.
 3. 관리자 메뉴 ➔ **스팸 & 보안 관리 (`/spam-rules`)**에서 ClamAV 연결 테스트 (`127.0.0.1:3310` 성공 확인).
 4. 관리자 메뉴 ➔ **도메인 관리 (`/domains`)**에서 도메인 등록 후 **도메인 헬스체크**를 실행하여 SPF/DKIM/DMARC 및 **Spamhaus RBL 평판(미등재)** 상태 확인.

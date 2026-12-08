@@ -1,11 +1,13 @@
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { AuthProvider } from '../contexts/AuthContext';
+import { PwaProvider } from '../contexts/PwaContext';
 import { DeskLayout } from '../components/layout/DeskLayout';
 
 export const metadata: Metadata = {
   title: 'LE Mail 업무 데스크',
   description: '칸반 보드 및 사내 협업 포털',
+  manifest: '/manifest.webmanifest',
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },
@@ -13,6 +15,11 @@ export const metadata: Metadata = {
       { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
     ],
     apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'LE Mail 업무 데스크',
   },
 };
 
@@ -30,9 +37,11 @@ export default function RootLayout({
   return (
     <html lang="ko" suppressHydrationWarning>
       <body className="antialiased" suppressHydrationWarning>
-        <AuthProvider>
-          <DeskLayout>{children}</DeskLayout>
-        </AuthProvider>
+        <PwaProvider>
+          <AuthProvider>
+            <DeskLayout>{children}</DeskLayout>
+          </AuthProvider>
+        </PwaProvider>
       </body>
     </html>
   );

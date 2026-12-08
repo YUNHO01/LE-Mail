@@ -218,6 +218,9 @@ async function runPackaging() {
   console.log('  -> apps/platform 프로덕션 빌드 (yarn --cwd apps/platform build)...');
   execSync('yarn --cwd apps/platform build', { stdio: 'inherit', cwd: rootDir });
 
+  console.log('  -> apps/desk 프로덕션 빌드 (yarn --cwd apps/desk build)...');
+  execSync('yarn --cwd apps/desk build', { stdio: 'inherit', cwd: rootDir });
+
   // 4. bin 디렉터리 준비
   console.log('\n[2/5] 📁 bin 스테이징 디렉터리 초기화...');
   if (!fs.existsSync(binDir)) {
@@ -245,12 +248,13 @@ async function runPackaging() {
     ],
     scripts: {
       "start": "yarn start:all",
-      "start:all": "concurrently \"yarn start:api\" \"yarn start:web\" \"yarn start:console\" \"yarn start:mobile\" \"yarn start:platform\" \"yarn start:imap\" \"yarn start:haraka\"",
+      "start:all": "concurrently \"yarn start:api\" \"yarn start:web\" \"yarn start:console\" \"yarn start:mobile\" \"yarn start:platform\" \"yarn start:desk\" \"yarn start:imap\" \"yarn start:haraka\"",
       "start:api": "yarn --cwd apps/api start:prod",
       "start:web": "yarn --cwd apps/web start",
       "start:console": "yarn --cwd apps/console start",
       "start:mobile": "yarn --cwd apps/mobile start",
       "start:platform": "yarn --cwd apps/platform start",
+      "start:desk": "yarn --cwd apps/desk start",
       "start:imap": "yarn --cwd services/imap start",
       "start:haraka": "yarn --cwd services/haraka start",
       "pm2:start": "pm2 start ecosystem.config.js",
@@ -398,6 +402,34 @@ async function runPackaging() {
   fs.writeFileSync(path.join(platformDest, 'package.json'), JSON.stringify(prodPlatformPkg, null, 2), 'utf8');
   if (fs.existsSync(path.join(rootDir, 'apps', 'platform', 'next.config.mjs'))) {
     fs.copyFileSync(path.join(rootDir, 'apps', 'platform', 'next.config.mjs'), path.join(platformDest, 'next.config.mjs'));
+  }
+
+  // (4-5) apps/desk (.next, public, next.config.mjs, 운영 전용 package.json)
+  console.log('  -> apps/desk 업무 데스크 산출물 및 운영 전용 package.json 복사');
+  const deskDest = path.join(stagingDir, 'apps', 'desk');
+  fs.mkdirSync(deskDest, { recursive: true });
+
+  copyDirSync(path.join(rootDir, 'apps', 'desk', '.next'), path.join(deskDest, '.next'), ['cache']);
+  if (fs.existsSync(path.join(rootDir, 'apps', 'desk', 'public'))) {
+    copyDirSync(path.join(rootDir, 'apps', 'desk', 'public'), path.join(deskDest, 'public'));
+  }
+  if (fs.existsSync(path.join(rootDir, 'apps', 'desk', 'scripts'))) {
+    copyDirSync(path.join(rootDir, 'apps', 'desk', 'scripts'), path.join(deskDest, 'scripts'));
+  }
+
+  const originalDeskPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'apps', 'desk', 'package.json'), 'utf8'));
+  const prodDeskPkg = {
+    name: originalDeskPkg.name,
+    version: originalDeskPkg.version,
+    private: true,
+    scripts: {
+      "start": "next start -p 9500"
+    },
+    dependencies: originalDeskPkg.dependencies
+  };
+  fs.writeFileSync(path.join(deskDest, 'package.json'), JSON.stringify(prodDeskPkg, null, 2), 'utf8');
+  if (fs.existsSync(path.join(rootDir, 'apps', 'desk', 'next.config.mjs'))) {
+    fs.copyFileSync(path.join(rootDir, 'apps', 'desk', 'next.config.mjs'), path.join(deskDest, 'next.config.mjs'));
   }
 
   // (5) services/imap 복사 (Rust Windows+Linux 바이너리)

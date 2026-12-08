@@ -13,6 +13,8 @@ const targetPackages = [
   path.join(rootDir, 'apps', 'web', 'package.json'),
   path.join(rootDir, 'apps', 'console', 'package.json'),
   path.join(rootDir, 'apps', 'mobile', 'package.json'),
+  path.join(rootDir, 'apps', 'platform', 'package.json'),
+  path.join(rootDir, 'apps', 'desk', 'package.json'),
   path.join(rootDir, 'services', 'imap', 'package.json'),
   path.join(rootDir, 'services', 'haraka', 'package.json'),
 ];

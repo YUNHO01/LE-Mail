@@ -19,6 +19,7 @@
   * Admin Console Next.js (포트 9100, `SYSTEM_ADMIN` 전용)
   * Mobile PWA Next.js (포트 9300)
   * Platform Console Next.js (포트 9400, SaaS 테넌트 및 요금제 운영 콘솔)
+  * Desk PWA Next.js (포트 9500, 업무 데스크: 칸반·게시판·예약·방문객)
   * IMAP4rev1 Microservice (Rust v2 기본 / Node.js v1 지원, 포트 1143, 1993, STARTTLS/IMAPS 지원)
   * Haraka Outbound Relay MTA (포트 2526, TLS 아웃바운드)
 
@@ -232,6 +233,23 @@ services:
     networks:
       - lemail-net
 
+  # 5-5. Desk PWA (Next.js)
+  desk:
+    image: lemail/desk:latest
+    build:
+      context: .
+      dockerfile: apps/desk/Dockerfile
+    container_name: lemail-desk
+    restart: always
+    depends_on:
+      - api
+    env_file:
+      - .env
+    ports:
+      - "9500:9500"
+    networks:
+      - lemail-net
+
   # 6. IMAP4rev1 Microservice (Rust v2 기반 SSL/TLS 지원)
   imap:
     image: lemail/imap:latest
@@ -287,6 +305,7 @@ services:
       - console
       - mobile
       - platform
+      - desk
       - api
       - imap
     ports:
@@ -405,7 +424,7 @@ http {
 
     server {
         listen 80;
-        server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com;
+        server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com;
         return 301 https://$host$request_uri;
     }
 
@@ -540,6 +559,39 @@ http {
             proxy_read_timeout 300s;
         }
     }
+
+    # Desk PWA 프록시 (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
+    server {
+        listen 443 ssl http2;
+        server_name desk.yourdomain.com;
+
+        ssl_certificate /etc/ssl/certs/fullchain.pem;
+        ssl_certificate_key /etc/ssl/certs/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        location / {
+            proxy_pass http://desk:9500;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection 'upgrade';
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location /api {
+            proxy_pass http://api:9200;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection 'upgrade';
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_read_timeout 300s;
+        }
+    }
 }
 ```
 
@@ -562,7 +614,7 @@ docker compose logs -f api
 
 ## 8. 최종 동작 확인
 
-1. 브라우저에서 웹메일(`https://mail.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속 후 `SYSTEM_ADMIN` 계정으로 로그인.
+1. 브라우저에서 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속 후 `SYSTEM_ADMIN` 계정으로 로그인.
 2. 관리자 메뉴 ➔ **스팸 & 보안 설정 (`/spam-rules`)**에서 ClamAV 연결 테스트 실행 (`clamav:3310` 연결 정상 확인).
 3. 관리자 메뉴 ➔ **도메인 관리 (`/domains`)**에서 도메인 등록 후 **도메인 헬스체크**를 실행하여 SPF/DKIM/DMARC 및 **Spamhaus RBL 평판(미등재)** 상태 확인.
 4. 외부 메일 발송 및 IMAP 수신 검증.

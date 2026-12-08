@@ -23,6 +23,7 @@ import {
   CalendarDays,
   CalendarClock,
   LogOut,
+  Kanban,
 } from 'lucide-react';
 import { contactsApi, calendarApi } from '../../lib/api';
 import { openComposeWindow } from '../../lib/composeWindow';
@@ -32,6 +33,8 @@ interface UserSidebarProps {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
 }
+
+const DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
 
 export const UserSidebar: React.FC<UserSidebarProps> = ({
   sidebarOpen,
@@ -620,6 +623,27 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
               <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin text-[#0071e3]' : ''}`} />
             </button>
           </div>
+        </div>
+
+        {/* 하단 데스크 이동 (기존 named 탭 재사용 및 포커스, 없으면 새 탭) */}
+        <div className="shrink-0 mt-2 pt-2 border-t border-black/[0.06]">
+          <a
+            href={`${DESK_URL}/kanban`}
+            target="lemail_desk"
+            onClick={(e) => {
+              e.preventDefault();
+              setSidebarOpen(false);
+              const win = window.open(`${DESK_URL}/kanban`, 'lemail_desk');
+              win?.focus();
+            }}
+            className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
+          >
+            <span className="flex items-center gap-2">
+              <Kanban className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span>데스크로 이동</span>
+            </span>
+            <ExternalLink className="h-3 w-3 text-[#86868b]" />
+          </a>
         </div>
 
         {/* Desktop Account Footer (lg+ 헤더 숨김으로 회수된 계정/로그아웃 컨트롤) */}

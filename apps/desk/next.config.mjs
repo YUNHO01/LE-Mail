@@ -6,6 +6,19 @@ const nextConfig = {
   poweredByHeader: false,
   transpilePackages: ['@lemail/shared-types'],
   distDir: process.env.NODE_ENV === 'development' ? '.next-dev' : '.next',
+  async headers() {
+    return [
+      {
+        source: '/sw.js',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-cache, no-store, must-revalidate',
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

@@ -11,7 +11,7 @@
 
 * **웹 프론트엔드 & 리버스 프록시**: Nginx (HTTPS: 443, HTTP: 80 ➔ 443 자동 리다이렉트)
 * **메일 수신 & 발송**: Nginx Stream 또는 직접 바인딩 (Inbound ESMTP: 25, IMAP: 143/993, Haraka MTA: 2526)
-* **백엔드 및 웹 애플리케이션**: Node.js 20 LTS (Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Haraka MTA) 및 Rust 네이티브 바이너리 (IMAP v2: `services/imap/bin/lemail-imap`)
+* **백엔드 및 웹 애플리케이션**: Node.js 20 LTS (Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Desk PWA, Haraka MTA) 및 Rust 네이티브 바이너리 (IMAP v2: `services/imap/bin/lemail-imap`)
 * **인프라 저장소**: MySQL 8.0 (데이터베이스), Redis 7.x (작업 큐 & 캐시, 비밀번호 인증 필수)
 * **보안 백신**: ClamAV Daemon (`clamd`, TCP: 3310 스트리밍 실시간 첨부파일 검사)
 * **보안 암호화**: 웹 SSL (Let's Encrypt/공인 인증서), 메일 TLS (IMAP STARTTLS/IMAPS, SMTP TLS)
@@ -251,7 +251,7 @@ nano .env
 # ==========================================
 # LEMail Production Environment Configuration
 # ==========================================
-# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
+# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400), Desk PWA(9500) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
 NODE_ENV=production
 
 # 1. MySQL Database
@@ -298,7 +298,7 @@ LICENSE_FILE_PATH=/opt/lemail/license/lemail-license.lic
 
 > [!IMPORTANT]
 > **디스크 저장소 절대 경로 설정 주의사항**
-> LEMail은 Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, IMAP Microservice, Haraka MTA가 프로세스별로 분리 구동됩니다.
+> LEMail은 Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Desk PWA, IMAP Microservice, Haraka MTA가 프로세스별로 분리 구동됩니다.
 > 메일 본문(EML) 및 첨부파일 저장소가 각 서비스별 작업 디렉터리로 격리되지 않고 공유될 수 있도록, `MAIL_ARCHIVE_DIR`, `MAIL_ATTACHMENT_DIR`, `MAIL_SPOOL_DIR`는 반드시 `/opt/lemail/...`과 같은 **절대 경로(Absolute Path)**로 구성하십시오.
 
 ### 5.4 데이터베이스 스키마 및 초기 시드 (자동 초기화)
@@ -336,12 +336,12 @@ Rust 기반 `lemail-api`는 기동 시 MySQL 스키마 동기화 및 초기 관�
 # 1. 80 포트 점유 방지를 위해 Nginx가 실행 중인 경우 일시 정지
 sudo systemctl stop nginx 2>/dev/null || true
 
-# 2. Let's Encrypt 멀티도메인(SAN) 통합 인증서 신규 발급 (웹메일 + 관리자 콘솔 + 모바일 + 플랫폼 콘솔 도메인, RSA 호환 체인)
-sudo certbot certonly --standalone --key-type rsa -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com
+# 2. Let's Encrypt 멀티도메인(SAN) 통합 인증서 신규 발급 (웹메일 + 관리자 콘솔 + 모바일 + 플랫폼 콘솔 + 업무 데스크 도메인, RSA 호환 체인)
+sudo certbot certonly --standalone --key-type rsa -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com -d desk.yourdomain.com
 
-# 3. 기존 인증서(mail.yourdomain.com 등)에 도메인(예: platform.yourdomain.com)을 추가 확장할 경우 (--expand 사용)
+# 3. 기존 인증서(mail.yourdomain.com 등)에 도메인(예: platform.yourdomain.com, desk.yourdomain.com)을 추가 확장할 경우 (--expand 사용)
 #    ※ 기존 인증서에 포함된 모든 도메인을 -d 옵션으로 함께 지정해야 합니다.
-sudo certbot certonly --standalone --key-type rsa --expand -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com
+sudo certbot certonly --standalone --key-type rsa --expand -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com -d desk.yourdomain.com
 ```
 * 발급 원본 경로:
   * 인증서(Full Chain): `/etc/letsencrypt/live/mail.yourdomain.com/fullchain.pem`
@@ -421,7 +421,7 @@ sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/lemail-cert-sync.sh
 # HTTP -> HTTPS 리다이렉트
 server {
     listen 80;
-    server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com;
+    server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com;
     return 301 https://$host$request_uri;
 }
 
@@ -465,6 +465,40 @@ server {
     }
 }
 
+# 5. Desk PWA HTTPS (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
+server {
+    listen 443 ssl http2;
+    server_name desk.yourdomain.com;
+
+    ssl_certificate /opt/lemail/certs/fullchain.pem;
+    ssl_certificate_key /opt/lemail/certs/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:9500;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api {
+        proxy_pass http://127.0.0.1:9200;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}
+
 # 2-2. Admin Console HTTPS (예: console.yourdomain.com, 시스템 관리자 전용)
 server {
     listen 443 ssl http2;
@@ -477,6 +511,40 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:9100;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api {
+        proxy_pass http://127.0.0.1:9200;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}
+
+# 5. Desk PWA HTTPS (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
+server {
+    listen 443 ssl http2;
+    server_name desk.yourdomain.com;
+
+    ssl_certificate /opt/lemail/certs/fullchain.pem;
+    ssl_certificate_key /opt/lemail/certs/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:9500;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -534,6 +602,40 @@ server {
     }
 }
 
+# 5. Desk PWA HTTPS (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
+server {
+    listen 443 ssl http2;
+    server_name desk.yourdomain.com;
+
+    ssl_certificate /opt/lemail/certs/fullchain.pem;
+    ssl_certificate_key /opt/lemail/certs/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:9500;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api {
+        proxy_pass http://127.0.0.1:9200;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}
+
 # 4. Platform Console HTTPS (예: platform.yourdomain.com, SaaS 테넌트/요금제 운영 콘솔)
 server {
     listen 443 ssl http2;
@@ -546,6 +648,40 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:9400;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api {
+        proxy_pass http://127.0.0.1:9200;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}
+
+# 5. Desk PWA HTTPS (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
+server {
+    listen 443 ssl http2;
+    server_name desk.yourdomain.com;
+
+    ssl_certificate /opt/lemail/certs/fullchain.pem;
+    ssl_certificate_key /opt/lemail/certs/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:9500;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -704,6 +840,25 @@ module.exports = {
       },
     },
     {
+      name: 'lemail-desk',
+      cwd: './apps/desk',
+      script: '../../node_modules/next/dist/bin/next',
+      args: 'start -p 9500',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=2048',
+      autorestart: true,
+      max_restarts: 10,
+      restart_delay: 5000,
+      watch: false,
+      max_memory_restart: '2G',
+      time: true,
+      env: {
+        NODE_ENV: 'production',
+        PORT: 9500,
+      },
+    },
+    {
       name: 'lemail-imap',
       cwd: './services/imap',
       script: 'bin/lemail-imap',
@@ -766,6 +921,7 @@ pm2 status
 │ 2  │ lemail-console │ default     │ 1.5.6   │ fork    │ 12347    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
 │ 3  │ lemail-mobile   │ default     │ 1.6.0   │ fork    │ 12348    │ 10s    │ 0    │ online    │ 0.2%     │ 82.5 MB  │
 │ 4  │ lemail-platform │ default     │ 1.6.0   │ fork    │ 12349    │ 10s    │ 0    │ online    │ 0.1%     │ 76.8 MB  │
+│ 5  │ lemail-desk     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
 │ 5  │ lemail-imap     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 18.2 MB  │
 │ 6  │ lemail-haraka   │ default     │ 1.6.0   │ fork    │ 12351    │ 10s    │ 0    │ online    │ 0.1%     │ 72.3 MB  │
 └────┴────────────────┴─────────────┴─────────┴─────────┴──────────┴────────┴──────┴───────────┴──────────┴──────────┘
@@ -791,7 +947,7 @@ pm2 save
 | **전체 프로세스 기동** | `pm2 start ecosystem.config.js` | 7대 서비스 일괄 등록 및 기동 |
 | **실행 상태 확인** | `pm2 status` 또는 `pm2 list` | CPU, 메모리, 업타임, 재시작 횟수 확인 |
 | **실시간 로그 모니터링** | `pm2 logs` | 전체 서비스의 통합 실시간 로그 스트리밍 |
-| **특정 서비스 로그** | `pm2 logs lemail-api` | 지정 서비스(`lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-imap`, `lemail-haraka`) 전용 로그 |
+| **특정 서비스 로그** | `pm2 logs lemail-api` | 지정 서비스(`lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-desk`, `lemail-imap`, `lemail-haraka`) 전용 로그 |
 | **CPU/메모리 실시간 대시보드** | `pm2 monit` | 터미널 기반 실시간 자원 모니터링 대시보드 |
 | **무중단 리로드** | `pm2 reload ecosystem.config.js` | 신규 배포 시 세션 끊김 없는 순차적 재기동 |
 | **서비스 재시작** | `pm2 restart ecosystem.config.js` | 전체 프로세스 재시작 |
@@ -923,6 +1079,26 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
+#### (5-2) Desk PWA (`/etc/systemd/system/lemail-desk.service`)
+```ini
+[Unit]
+Description=LEMail Desk Next.js PWA Client
+After=network.target lemail-api.service
+
+[Service]
+Type=simple
+User=lemail
+WorkingDirectory=/opt/lemail/apps/desk
+Environment=NODE_ENV=production
+Environment=PORT=9500
+ExecStart=/usr/bin/node ../../node_modules/next/dist/bin/next start -p 9500
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
 #### (6) IMAP Microservice (`/etc/systemd/system/lemail-imap.service`)
 > [!NOTE]
 > 서비스 기동 전 `chmod +x /opt/lemail/services/imap/bin/lemail-imap` 실행 권한이 부여되어 있는지 확인하십시오 (`Permission denied` 오류 방지).
@@ -972,10 +1148,10 @@ WantedBy=multi-user.target
 #### (8) 서비스 일괄 등록 및 시작
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-imap lemail-haraka
+sudo systemctl enable --now lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-desk lemail-imap lemail-haraka
 
 # 구동 상태 확인
-sudo systemctl status lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-imap lemail-haraka
+sudo systemctl status lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-desk lemail-imap lemail-haraka
 ```
 
 ---
@@ -1001,7 +1177,7 @@ sudo firewall-cmd --reload
 
 ## 10. 설치 후 최종 검증
 
-1. **웹 브라우저 접속**: 웹메일(`https://mail.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속 확인.
+1. **웹 브라우저 접속**: 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속 확인.
 2. **관리자 로그인**: 관리자 콘솔에서 `admin@yourdomain.com` 및 설정한 비밀번호로 로그인 (`SYSTEM_ADMIN` 권한 전용).
 3. **보안 및 연동 점검**:
    * 관리자 콘솔 ➔ **스팸 & 보안 관리 (`/spam-rules`)** 접속.
