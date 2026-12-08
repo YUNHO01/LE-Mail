@@ -289,3 +289,14 @@ export const orgApi = {
       body: JSON.stringify({ ids }),
     }),
 };
+
+export const adminLinksApi = {
+  getLinks: () =>
+    fetchApi<import('@lemail/shared-types').ServiceLinksDto>('/admin/settings/links'),
+
+  saveLinks: (dto: import('@lemail/shared-types').ServiceLinksDto) =>
+    fetchApi<import('@lemail/shared-types').ServiceLinksDto>('/admin/settings/links', {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    }),
+};

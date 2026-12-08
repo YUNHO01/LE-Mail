@@ -1,19 +1,42 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Menu, LogOut, LogIn, Mail } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { deskApi } from '../../lib/deskApi';
 
 interface DeskHeaderProps {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
 }
 
-const WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
+const DEFAULT_WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
 
 export const DeskHeader: React.FC<DeskHeaderProps> = ({ sidebarOpen, setSidebarOpen }) => {
   const { user, isAuthenticated, logout } = useAuth();
+  const [webmailUrl, setWebmailUrl] = useState<string>(DEFAULT_WEB_MAIL_URL);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) {
+      setWebmailUrl(DEFAULT_WEB_MAIL_URL);
+      return;
+    }
+    let cancelled = false;
+    deskApi
+      .getServiceLinks()
+      .then((res) => {
+        if (!cancelled && res?.webmailUrl) {
+          setWebmailUrl(res.webmailUrl.replace(/\/$/, ''));
+        }
+      })
+      .catch(() => {
+        // 설정 조회 실패 시 기본값 유지
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, user?.id]);
 
   return (
     <header className="sticky top-0 z-20 flex h-12 w-full shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#f5f5f7]/90 backdrop-blur-xl px-4 lg:hidden">
@@ -31,11 +54,11 @@ export const DeskHeader: React.FC<DeskHeaderProps> = ({ sidebarOpen, setSidebarO
 
       <div className="flex items-center gap-2">
         <a
-          href={`${WEB_MAIL_URL}/mail/inbox`}
+          href={`${webmailUrl}/mail/inbox`}
           target="lemail_webmail"
           onClick={(e) => {
             e.preventDefault();
-            const win = window.open(`${WEB_MAIL_URL}/mail/inbox`, 'lemail_webmail');
+            const win = window.open(`${webmailUrl}/mail/inbox`, 'lemail_webmail');
             win?.focus();
           }}
           className="flex items-center gap-1 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f]"

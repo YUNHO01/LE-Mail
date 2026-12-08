@@ -12,6 +12,7 @@ import type {
   DeskTaskCommentDto,
   DeskTaskDto,
   DeskTaskKindDto,
+  ServiceLinksDto,
 } from '@lemail/shared-types';
 
 function authHeaders(): Record<string, string> {
@@ -290,4 +291,6 @@ export const deskApi = {
 
   deleteKind: (kindId: string) =>
     request<void>(`/desk/kinds/${kindId}`, { method: 'DELETE' }),
+
+  getServiceLinks: () => request<ServiceLinksDto>('/service-links'),
 };

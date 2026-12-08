@@ -25,16 +25,16 @@ import {
   LogOut,
   Kanban,
 } from 'lucide-react';
-import { contactsApi, calendarApi } from '../../lib/api';
+import { contactsApi, calendarApi, fetchApi } from '../../lib/api';
 import { openComposeWindow } from '../../lib/composeWindow';
-import { ContactGroupDto, CalendarDto } from '@lemail/shared-types';
+import { ContactGroupDto, CalendarDto, ServiceLinksDto } from '@lemail/shared-types';
 
 interface UserSidebarProps {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
 }
 
-const DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
+const DEFAULT_DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
 
 export const UserSidebar: React.FC<UserSidebarProps> = ({
   sidebarOpen,
@@ -59,6 +59,27 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   const [calendarExpanded, setCalendarExpanded] = React.useState<boolean>(Boolean(isCalendar));
   const [groups, setGroups] = React.useState<ContactGroupDto[]>([]);
   const [calendars, setCalendars] = React.useState<CalendarDto[]>([]);
+  const [deskUrl, setDeskUrl] = React.useState<string>(DEFAULT_DESK_URL);
+
+  React.useEffect(() => {
+    if (!user?.id) {
+      setDeskUrl(DEFAULT_DESK_URL);
+      return;
+    }
+    let cancelled = false;
+    fetchApi<ServiceLinksDto>('/service-links')
+      .then((res) => {
+        if (!cancelled && res?.deskUrl) {
+          setDeskUrl(res.deskUrl.replace(/\/$/, ''));
+        }
+      })
+      .catch(() => {
+        // 설정 조회 실패 시 기본값 유지
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   React.useEffect(() => {
     if (isContacts) {
@@ -628,12 +649,12 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
         {/* 하단 데스크 이동 (기존 named 탭 재사용 및 포커스, 없으면 새 탭) */}
         <div className="shrink-0 mt-2 pt-2 border-t border-black/[0.06]">
           <a
-            href={`${DESK_URL}/kanban`}
+            href={`${deskUrl}/kanban`}
             target="lemail_desk"
             onClick={(e) => {
               e.preventDefault();
               setSidebarOpen(false);
-              const win = window.open(`${DESK_URL}/kanban`, 'lemail_desk');
+              const win = window.open(`${deskUrl}/kanban`, 'lemail_desk');
               win?.focus();
             }}
             className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"

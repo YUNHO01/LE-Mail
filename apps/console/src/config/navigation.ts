@@ -12,6 +12,7 @@ import {
   Award,
   Sparkles,
   ClipboardList,
+  Link2,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -120,6 +121,11 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/holidays',
         label: '공휴일 관리',
         icon: CalendarDays,
+      },
+      {
+        href: '/links',
+        label: '링크 관리',
+        icon: Link2,
       },
     ],
   },

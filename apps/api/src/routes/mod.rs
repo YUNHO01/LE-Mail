@@ -362,12 +362,16 @@ impl Modify for SecurityAddon {
         desk::create_task_kind,
         desk::update_task_kind,
         desk::delete_task_kind,
+        settings::get_service_links,
+        settings::get_admin_service_links,
+        settings::update_admin_service_links,
     ),
     components(schemas(
         health::HealthResponse,
         crate::error::ErrorResponse,
         crate::services::license::SystemLicenseInfo,
         license::PublicBrandResponse,
+        settings::ServiceLinksDto,
         license::RegisterLicenseDto,
         auth::LoginDto,
         auth::SaasRegisterDto,
@@ -768,6 +772,11 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/admin/holidays/settings",
             get(calendar::get_holiday_settings).patch(calendar::update_holiday_settings),
+        )
+        .route("/service-links", get(settings::get_service_links))
+        .route(
+            "/admin/settings/links",
+            get(settings::get_admin_service_links).patch(settings::update_admin_service_links),
         )
         .route("/admin/holidays/sync", post(calendar::sync_holidays))
         .route(

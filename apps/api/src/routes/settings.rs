@@ -1,6 +1,6 @@
 use crate::db::DEFAULT_TENANT_ID;
 use crate::error::AppError;
-use crate::middleware::auth::{AdminUser, PlatformAdminUser};
+use crate::middleware::auth::{AdminUser, AuthUser, PlatformAdminUser};
 use crate::state::AppState;
 use axum::extract::{Path, State};
 use axum::Json;
@@ -574,4 +574,182 @@ pub async fn reveal_secret(
         .flatten();
     let decrypted = raw.map(|v| state.crypto.decrypt(&v).unwrap_or(v)).unwrap_or_default();
     Ok(Json(serde_json::json!({ "key": key, "value": decrypted })))
+}
+
+const SERVICE_WEBMAIL_URL_KEY: &str = "SERVICE_WEBMAIL_URL";
+const SERVICE_DESK_URL_KEY: &str = "SERVICE_DESK_URL";
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceLinksDto {
+    pub webmail_url: String,
+    pub desk_url: String,
+}
+
+fn normalize_service_url(raw: &str, label: &str) -> Result<String, AppError> {
+    let trimmed = raw.trim().trim_end_matches('/').to_string();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"));
+    match rest {
+        Some(after_scheme) if !after_scheme.is_empty() && !after_scheme.starts_with('/') => {
+            Ok(trimmed)
+        }
+        _ => Err(AppError::BadRequest(format!(
+            "{label}은(는) http:// 또는 https:// 로 시작하는 올바른 URL이어야 합니다."
+        ))),
+    }
+}
+
+async fn load_service_links(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<ServiceLinksDto, AppError> {
+    let rows = sqlx::query(
+        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN (?, ?)",
+    )
+    .bind(tenant_id)
+    .bind(SERVICE_WEBMAIL_URL_KEY)
+    .bind(SERVICE_DESK_URL_KEY)
+    .fetch_all(db)
+    .await?;
+
+    let mut webmail_url = String::new();
+    let mut desk_url = String::new();
+    for row in rows {
+        let key: String = row.try_get("key").unwrap_or_default();
+        let val: String = row.try_get::<Option<String>, _>("value").ok().flatten().unwrap_or_default();
+        let normalized = val.trim().trim_end_matches('/').to_string();
+        if key == SERVICE_WEBMAIL_URL_KEY {
+            webmail_url = normalized;
+        } else if key == SERVICE_DESK_URL_KEY {
+            desk_url = normalized;
+        }
+    }
+
+    Ok(ServiceLinksDto {
+        webmail_url,
+        desk_url,
+    })
+}
+
+async fn upsert_service_link_setting(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+    admin_id: &str,
+    key: &str,
+    value: &str,
+    description: &str,
+) -> Result<(), AppError> {
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT `id` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = ? LIMIT 1",
+    )
+    .bind(tenant_id)
+    .bind(key)
+    .fetch_optional(db)
+    .await?;
+
+    if existing.is_some() {
+        sqlx::query(
+            "UPDATE `system_settings` SET `value` = ?, `updated_by` = ? WHERE `tenant_id` = ? AND `key` = ?",
+        )
+        .bind(value)
+        .bind(admin_id)
+        .bind(tenant_id)
+        .bind(key)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO `system_settings` (`id`, `tenant_id`, `category`, `key`, `value`, `value_type`, `is_encrypted`, `is_secret`, `description`, `updated_by`)
+             VALUES (?, ?, 'SERVER', ?, ?, 'string', FALSE, FALSE, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(tenant_id)
+        .bind(key)
+        .bind(value)
+        .bind(description)
+        .bind(admin_id)
+        .execute(db)
+        .await?;
+    }
+
+    Ok(())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/service-links",
+    tag = "Settings",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "테넌트 서비스 이동 링크(웹메일/데스크) 조회", body = ServiceLinksDto)
+    )
+)]
+pub async fn get_service_links(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<ServiceLinksDto>, AppError> {
+    let links = load_service_links(&state.db, &auth.tenant_id).await?;
+    Ok(Json(links))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/settings/links",
+    tag = "Settings",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "관리자 서비스 이동 링크 조회", body = ServiceLinksDto)
+    )
+)]
+pub async fn get_admin_service_links(
+    admin: AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<ServiceLinksDto>, AppError> {
+    let links = load_service_links(&state.db, &admin.0.tenant_id).await?;
+    Ok(Json(links))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/admin/settings/links",
+    tag = "Settings",
+    security(("bearerAuth" = [])),
+    request_body = ServiceLinksDto,
+    responses(
+        (status = 200, description = "관리자 서비스 이동 링크 저장", body = ServiceLinksDto)
+    )
+)]
+pub async fn update_admin_service_links(
+    admin: AdminUser,
+    State(state): State<AppState>,
+    Json(dto): Json<ServiceLinksDto>,
+) -> Result<Json<ServiceLinksDto>, AppError> {
+    let webmail_url = normalize_service_url(&dto.webmail_url, "웹메일 URL")?;
+    let desk_url = normalize_service_url(&dto.desk_url, "업무 데스크 URL")?;
+
+    upsert_service_link_setting(
+        &state.db,
+        &admin.0.tenant_id,
+        &admin.0.id,
+        SERVICE_WEBMAIL_URL_KEY,
+        &webmail_url,
+        "웹메일 서비스 기본 URL",
+    )
+    .await?;
+    upsert_service_link_setting(
+        &state.db,
+        &admin.0.tenant_id,
+        &admin.0.id,
+        SERVICE_DESK_URL_KEY,
+        &desk_url,
+        "업무 데스크 서비스 기본 URL",
+    )
+    .await?;
+
+    Ok(Json(ServiceLinksDto {
+        webmail_url,
+        desk_url,
+    }))
 }

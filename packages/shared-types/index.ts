@@ -1737,3 +1737,8 @@ export interface ResolveBoardReportDto {
   action: 'blind' | 'dismiss' | 'restore';
   note?: string | null;
 }
+
+export interface ServiceLinksDto {
+  webmailUrl: string;
+  deskUrl: string;
+}

@@ -819,6 +819,64 @@
         ]
       }
     },
+    "/api/admin/settings/links": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "get_admin_service_links",
+        "responses": {
+          "200": {
+            "description": "관리자 서비스 이동 링크 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceLinksDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "update_admin_service_links",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceLinksDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "관리자 서비스 이동 링크 저장",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceLinksDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/ai/board/draft": {
       "post": {
         "tags": [
@@ -7643,6 +7701,31 @@
         ]
       }
     },
+    "/api/service-links": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "get_service_links",
+        "responses": {
+          "200": {
+            "description": "테넌트 서비스 이동 링크(웹메일/데스크) 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceLinksDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/spam/analytics": {
       "get": {
         "tags": [
@@ -12327,6 +12410,21 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ServiceLinksDto": {
+        "type": "object",
+        "required": [
+          "webmailUrl",
+          "deskUrl"
+        ],
+        "properties": {
+          "deskUrl": {
+            "type": "string"
+          },
+          "webmailUrl": {
+            "type": "string"
           }
         }
       },

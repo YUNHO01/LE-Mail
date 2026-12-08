@@ -30,7 +30,7 @@ interface DeskSidebarProps {
   setSidebarOpen: (open: boolean) => void;
 }
 
-const WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
+const DEFAULT_WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
 
 export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   sidebarOpen,
@@ -54,6 +54,28 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const [projects, setProjects] = useState<DeskProjectDto[]>([]);
   const [pins, setPins] = useState<DeskPinDto[]>([]);
   const [boards, setBoards] = useState<BoardWithMyPermissionDto[]>([]);
+  const [webmailUrl, setWebmailUrl] = useState<string>(DEFAULT_WEB_MAIL_URL);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setWebmailUrl(DEFAULT_WEB_MAIL_URL);
+      return;
+    }
+    let cancelled = false;
+    deskApi
+      .getServiceLinks()
+      .then((res) => {
+        if (!cancelled && res?.webmailUrl) {
+          setWebmailUrl(res.webmailUrl.replace(/\/$/, ''));
+        }
+      })
+      .catch(() => {
+        // 설정 조회 실패 시 기본값 유지
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -430,11 +452,11 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
           {/* 하단 웹메일 이동 (기존 named 탭 재사용 및 포커스, 없으면 새 탭) */}
           <div className="pt-2 border-t border-black/[0.06]">
             <a
-              href={`${WEB_MAIL_URL}/mail/inbox`}
+              href={`${webmailUrl}/mail/inbox`}
               target="lemail_webmail"
               onClick={(e) => {
                 e.preventDefault();
-                const win = window.open(`${WEB_MAIL_URL}/mail/inbox`, 'lemail_webmail');
+                const win = window.open(`${webmailUrl}/mail/inbox`, 'lemail_webmail');
                 win?.focus();
               }}
               className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
