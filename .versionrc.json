@@ -15,6 +15,8 @@
     { "filename": "apps/web/package.json", "type": "json" },
     { "filename": "apps/console/package.json", "type": "json" },
     { "filename": "apps/mobile/package.json", "type": "json" },
+    { "filename": "apps/platform/package.json", "type": "json" },
+    { "filename": "apps/desk/package.json", "type": "json" },
     { "filename": "services/imap/package.json", "type": "json" },
     { "filename": "services/haraka/package.json", "type": "json" },
     { "filename": "packages/shared-types/package.json", "type": "json" }
@@ -23,7 +25,7 @@
     { "filename": "package.json", "type": "json" }
   ],
   "scripts": {
-    "postbump": "node scripts/sync-workspace-deps.js && git add apps/api/package.json apps/web/package.json apps/console/package.json apps/mobile/package.json services/imap/package.json services/haraka/package.json packages/shared-types/package.json yarn.lock"
+    "postbump": "node scripts/sync-workspace-deps.js && git add apps/api/package.json apps/web/package.json apps/console/package.json apps/mobile/package.json apps/platform/package.json apps/desk/package.json services/imap/package.json services/haraka/package.json packages/shared-types/package.json yarn.lock"
   },
   "commitUrlFormat": "{{host}}/{{owner}}/{{repository}}/commit/{{hash}}",
   "compareUrlFormat": "{{host}}/{{owner}}/{{repository}}/compare/{{previousTag}}...{{currentTag}}"
