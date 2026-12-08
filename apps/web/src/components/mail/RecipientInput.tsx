@@ -358,13 +358,13 @@ export const RecipientInput: React.FC<RecipientInputProps> = React.memo(({
       onDrop={(e) => handleDropOnTarget(e)}
     >
       <div
-        className={`flex items-start gap-3 border-b py-2.5 px-3 transition-all ${
+        className={`flex items-start gap-3 px-4 py-2.5 transition-all ${
           isDragOver
-            ? 'border-sky-500 bg-sky-50/70 ring-1 ring-inset ring-sky-400/60 rounded-lg'
-            : 'border-slate-200 focus-within:border-sky-500 focus-within:bg-sky-50/20'
+            ? 'bg-[#0071e3]/10 ring-1 ring-inset ring-[#0071e3]/40'
+            : 'focus-within:bg-[#0071e3]/[0.02]'
         }`}
       >
-        <label className="w-20 text-xs font-semibold text-slate-500 uppercase tracking-wider shrink-0 pt-1.5">
+        <label className="w-20 text-xs text-[#86868b] shrink-0 pt-1.5">
           {label}
         </label>
         <div className="flex flex-wrap items-center gap-1.5 flex-1 min-h-[32px] relative">

@@ -4,14 +4,12 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatBrandName } from '@lemail/shared-types';
 import { Mail, Lock, ArrowRight, AlertCircle, Info } from 'lucide-react';
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login, licenseStatus } = useAuth();
-  const brandName = formatBrandName(licenseStatus);
+  const { login } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -81,11 +79,21 @@ function LoginForm() {
 
       {/* Top Brand Header */}
       <div className="mb-8 flex flex-col items-center text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-500/30 ring-4 ring-white/20">
-          <Mail className="h-8 w-8" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-700 text-white shadow-xl shadow-blue-500/30 ring-4 ring-white/20">
+          <svg viewBox="0 0 40 40" className="h-9 w-9" fill="none" aria-hidden="true">
+            <rect x="6" y="10" width="28" height="20" rx="4" fill="white" />
+            <path
+              d="M8.5 12.5L20 21.5L31.5 12.5"
+              stroke="#1D4ED8"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="32.5" cy="11.5" r="4" fill="#818CF8" />
+          </svg>
         </div>
         <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
-          {brandName}
+          LE Mail 웹메일
         </h1>
         <p className="mt-1.5 text-xs font-medium text-slate-200 drop-shadow-sm sm:text-sm">
           안전하고 효율적인 기업용 웹메일 서비스

@@ -2,22 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { FolderKanban, Plus, X } from 'lucide-react';
-import type { DeskProjectDto, DeskProjectVisibility } from '@lemail/shared-types';
+import { FolderKanban, Plus } from 'lucide-react';
+import type { DeskProjectDto } from '@lemail/shared-types';
 import { deskApi } from '../../../lib/deskApi';
 import { VISIBILITY_LABELS } from '../../../lib/labels';
-import { SelectDropdown } from '../../../components/common/SelectDropdown';
+import { CreateProjectModal } from '../../../components/kanban/CreateProjectModal';
 
 export default function KanbanProjectsPage() {
   const [projects, setProjects] = useState<DeskProjectDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState('');
-  const [projectKey, setProjectKey] = useState('');
-  const [visibility, setVisibility] = useState<DeskProjectVisibility>('private');
-  const [notes, setNotes] = useState('');
-  const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
 
   const loadProjects = () => {
     setLoading(true);
@@ -31,29 +25,6 @@ export default function KanbanProjectsPage() {
   useEffect(() => {
     loadProjects();
   }, []);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setCreating(true);
-    try {
-      await deskApi.createProject({
-        name: name.trim(),
-        projectKey: projectKey.trim() || undefined,
-        visibility,
-        notes: notes.trim() || undefined,
-      });
-      setShowCreate(false);
-      setName('');
-      setProjectKey('');
-      setNotes('');
-      loadProjects();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '프로젝트 생성에 실패했습니다.');
-    } finally {
-      setCreating(false);
-    }
-  };
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-white">
@@ -117,106 +88,15 @@ export default function KanbanProjectsPage() {
       </div>
 
       {/* 새 프로젝트 생성 모달 */}
-      {showCreate && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs px-4"
-          onClick={() => setShowCreate(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#1d1d1f]">새 프로젝트 만들기</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="rounded-lg p-1 text-[#86868b] hover:bg-black/[0.05]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {error && (
-              <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleCreate} className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">프로젝트 이름</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="예: 사내 포털 개편"
-                  className="w-full rounded-lg border border-black/[0.12] px-3 py-2 text-sm focus:border-[#0071e3] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">
-                    프로젝트 키 (선택)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={5}
-                    value={projectKey}
-                    onChange={(e) => setProjectKey(e.target.value.toUpperCase())}
-                    placeholder="예: WEB"
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-2 font-mono text-sm uppercase focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">공개 범위</label>
-                  <SelectDropdown
-                    size="sm"
-                    fullWidth
-                    value={visibility}
-                    onChange={(v) => setVisibility(v as DeskProjectVisibility)}
-                    options={[
-                      { value: 'private', label: '개인 비공개' },
-                      { value: 'department', label: '부서 공유' },
-                      { value: 'tenant', label: '전사 공개' },
-                    ]}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">설명 (선택)</label>
-                <textarea
-                  rows={3}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="프로젝트 목표나 안내 사항을 입력하세요."
-                  className="w-full rounded-lg border border-black/[0.12] p-2.5 text-xs focus:border-[#0071e3] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="rounded-lg border border-black/[0.1] px-3.5 py-2 text-xs font-medium text-[#424245] hover:bg-black/[0.04]"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="rounded-lg bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0062c4] disabled:opacity-50"
-                >
-                  {creating ? '생성 중...' : '프로젝트 생성'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CreateProjectModal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        onCreated={() => {
+          setShowCreate(false);
+          window.dispatchEvent(new Event('desk:refresh-projects'));
+          loadProjects();
+        }}
+      />
     </div>
   );
 }

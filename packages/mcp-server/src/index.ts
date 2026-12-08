@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { loadConfig } from './config.js';
 import { LemailApiClient, McpScope } from './api-client.js';
+import { loadBundledDeskSkill, runInstallSkillCli } from './skill-installer.js';
 
 const MAX_MAIL_BODY_CHARS = 10000;
 
@@ -68,6 +69,25 @@ async function main() {
     version: config.serverVersion,
   });
 
+  // 도구·리소스·프롬프트 1회 호출당 단일 X-MCP-Invocation-Id를 자동 전파하여
+  // 내부 다중 REST API 호출이 1건의 MCP 호출로 정확히 집계되도록 래핑합니다.
+  const wrapRegistration = <K extends 'registerTool' | 'registerResource' | 'registerPrompt'>(
+    method: K,
+  ) => {
+    const original = (server[method] as (...args: any[]) => any).bind(server);
+    (server as any)[method] = (...args: any[]) => {
+      if (args.length > 0 && typeof args[args.length - 1] === 'function') {
+        const handler = args[args.length - 1];
+        args[args.length - 1] = (...handlerArgs: any[]) =>
+          api.runWithInvocation(() => handler(...handlerArgs));
+      }
+      return original(...args);
+    };
+  };
+  wrapRegistration('registerTool');
+  wrapRegistration('registerResource');
+  wrapRegistration('registerPrompt');
+
   // ==========================================
   // 1. Resources
   // ==========================================
@@ -115,6 +135,21 @@ async function main() {
       const mails = await api.request('GET', '/mails?page=1&limit=15');
       return {
         contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(mails, null, 2) }],
+      };
+    },
+  );
+
+  server.registerResource(
+    'desk_workflow_skill',
+    'lemail://desk/workflow-skill',
+    {
+      title: 'LEMail Desk 제품 개발 자동화 워크플로우 스킬',
+      description: '제품 기획·일괄등록 및 구현대기 레인 순차구현 표준 절차(SKILL.md)',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => {
+      return {
+        contents: [{ uri: uri.href, mimeType: 'text/markdown', text: loadBundledDeskSkill() }],
       };
     },
   );
@@ -559,6 +594,421 @@ async function main() {
   );
 
   // ==========================================
+  // 3.5. Desk (Kanban / Product Dev Automation) Tools
+  // ==========================================
+  server.registerTool(
+    'desk_list_projects',
+    {
+      description: '업무 데스크(Desk) 칸반 프로젝트 목록을 조회합니다.',
+      inputSchema: {},
+    },
+    async () => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.request('GET', '/desk/projects'));
+    },
+  );
+
+  server.registerTool(
+    'desk_get_project_context',
+    {
+      description: '지정한 Desk 프로젝트의 기본 정보와 레인·업무유형·사이클·모듈·라벨 메타데이터를 한 번에 조회합니다.',
+      inputSchema: {
+        projectId: z.string().min(1).describe('Desk 프로젝트 ID'),
+      },
+    },
+    async ({ projectId }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const pid = encodeURIComponent(projectId);
+      const [project, lanes, taskKinds, cycles, modules, labels] = await Promise.all([
+        api.request('GET', `/desk/projects/${pid}`),
+        api.request('GET', `/desk/projects/${pid}/lanes`),
+        api.request('GET', `/desk/projects/${pid}/kinds`),
+        api.request('GET', `/desk/projects/${pid}/cycles`),
+        api.request('GET', `/desk/projects/${pid}/modules`),
+        api.request('GET', `/desk/projects/${pid}/labels`),
+      ]);
+      return jsonResult({ project, lanes, taskKinds, cycles, modules, labels });
+    },
+  );
+
+  server.registerTool(
+    'desk_bootstrap_project',
+    {
+      description: '제품 개발을 위한 Desk 프로젝트·6단계 레인·업무유형·사이클·모듈·라벨·업무를 단일 요청으로 일괄 생성합니다.',
+      inputSchema: {
+        name: z.string().min(1).describe('프로젝트 이름'),
+        projectKey: z.string().optional().describe('영문 대문자 1~5자 프로젝트 키'),
+        notes: z.string().optional().describe('프로젝트 개요 및 아키텍처 요약'),
+        visibility: z.enum(['private', 'department', 'tenant']).optional(),
+        icon: z.string().optional(),
+        color: z.string().optional(),
+        lanes: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              status: z.enum(['backlog', 'todo', 'doing', 'done']),
+              sortOrder: z.number().int().optional(),
+            }),
+          )
+          .optional()
+          .describe('생략 시 AI 제품개발 표준 6단계 레인 자동 생성'),
+        taskKinds: z
+          .array(
+            z.object({
+              code: z.string().optional(),
+              name: z.string().min(1),
+              color: z.string().optional(),
+              isDefault: z.boolean().optional(),
+              sortOrder: z.number().int().optional(),
+            }),
+          )
+          .optional(),
+        cycles: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              startDate: z.string().min(1).describe('YYYY-MM-DD'),
+              endDate: z.string().min(1).describe('YYYY-MM-DD'),
+            }),
+          )
+          .optional(),
+        modules: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              description: z.string().optional(),
+            }),
+          )
+          .optional(),
+        labels: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              color: z.string().optional(),
+            }),
+          )
+          .optional(),
+        tasks: z
+          .array(
+            z.object({
+              title: z.string().min(1),
+              notes: z.string().optional(),
+              laneName: z.string().optional(),
+              priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+              kind: z.string().optional(),
+              dueDate: z.string().optional(),
+              moduleName: z.string().optional(),
+              cycleName: z.string().optional(),
+              labelNames: z.array(z.string()).optional(),
+              sortOrder: z.number().int().optional(),
+            }),
+          )
+          .optional(),
+      },
+    },
+    async (dto) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.request('POST', '/desk/projects/bootstrap', dto));
+    },
+  );
+
+  server.registerTool(
+    'desk_list_tasks',
+    {
+      description: 'Desk 프로젝트 내 업무 목록을 조회합니다. laneId/cycleId/moduleId/status 필터를 지원합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        laneId: z.string().optional(),
+        cycleId: z.string().optional(),
+        moduleId: z.string().optional(),
+        status: z.string().optional(),
+        archived: z.boolean().optional(),
+      },
+    },
+    async ({ projectId, laneId, cycleId, moduleId, status, archived }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const params = new URLSearchParams();
+      if (laneId) params.set('laneId', laneId);
+      if (archived !== undefined) params.set('archived', String(archived));
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      let tasks = (await api.request(
+        'GET',
+        `/desk/projects/${encodeURIComponent(projectId)}/tasks${qs}`,
+      )) as Array<Record<string, unknown>>;
+      if (cycleId) tasks = tasks.filter((t) => t.cycleId === cycleId);
+      if (moduleId) tasks = tasks.filter((t) => t.moduleId === moduleId);
+      if (status) tasks = tasks.filter((t) => t.status === status);
+      return jsonResult(tasks);
+    },
+  );
+
+  server.registerTool(
+    'desk_get_task_detail',
+    {
+      description: 'Desk 업무의 본문·댓글·변경이력·첨부파일을 함께 조회합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        taskId: z.string().min(1),
+      },
+    },
+    async ({ projectId, taskId }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const tid = encodeURIComponent(taskId);
+      const [tasks, comments, history, attachments] = await Promise.all([
+        api.request('GET', `/desk/projects/${encodeURIComponent(projectId)}/tasks?archived=false`) as Promise<
+          Array<Record<string, unknown>>
+        >,
+        api.request('GET', `/desk/tasks/${tid}/comments`),
+        api.request('GET', `/desk/tasks/${tid}/history`),
+        api.request('GET', `/desk/tasks/${tid}/attachments`),
+      ]);
+      const task = tasks.find((t) => t.id === taskId) || null;
+      return jsonResult({ task, comments, history, attachments });
+    },
+  );
+
+  server.registerTool(
+    'desk_create_task',
+    {
+      description: 'Desk 프로젝트에 새 업무를 생성합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        title: z.string().min(1),
+        laneId: z.string().optional(),
+        notes: z.string().optional(),
+        priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+        kind: z.string().optional(),
+        dueDate: z.string().optional(),
+        moduleId: z.string().optional(),
+        cycleId: z.string().optional(),
+        labelIds: z.array(z.string()).optional(),
+        assigneeIds: z.array(z.string()).optional(),
+      },
+    },
+    async ({ projectId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/tasks`, dto),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_update_task',
+    {
+      description: 'Desk 업무를 수정합니다 (레인 이동, 본문, 우선순위, 유형, 사이클/모듈/라벨, 정렬순서 등).',
+      inputSchema: {
+        taskId: z.string().min(1),
+        title: z.string().optional(),
+        notes: z.string().optional(),
+        laneId: z.string().optional(),
+        priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+        kind: z.string().optional(),
+        dueDate: z.string().optional(),
+        moduleId: z.string().optional(),
+        cycleId: z.string().optional(),
+        sortOrder: z.number().int().optional(),
+        labelIds: z.array(z.string()).optional(),
+        assigneeIds: z.array(z.string()).optional(),
+      },
+    },
+    async ({ taskId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('PATCH', `/desk/tasks/${encodeURIComponent(taskId)}`, dto),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_move_task_lane',
+    {
+      description: 'Desk 업무를 지정한 레인으로 이동합니다.',
+      inputSchema: {
+        taskId: z.string().min(1),
+        laneId: z.string().min(1),
+      },
+    },
+    async ({ taskId, laneId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('PATCH', `/desk/tasks/${encodeURIComponent(taskId)}`, { laneId }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_archive_task',
+    {
+      description: 'Desk 업무를 보관 처리합니다.',
+      inputSchema: {
+        taskId: z.string().min(1),
+      },
+    },
+    async ({ taskId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      await api.request('POST', `/desk/tasks/${encodeURIComponent(taskId)}/archive`);
+      return jsonResult({ success: true, taskId });
+    },
+  );
+
+  server.registerTool(
+    'desk_add_task_comment',
+    {
+      description: 'Desk 업무에 진행 시작·구현 결과·검증 로그·실패 사유 등의 댓글을 등록합니다.',
+      inputSchema: {
+        taskId: z.string().min(1),
+        content: z.string().min(1),
+        mentions: z.array(z.string()).optional(),
+      },
+    },
+    async ({ taskId, content, mentions }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/tasks/${encodeURIComponent(taskId)}/comments`, {
+          content,
+          mentions,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_update_task_comment',
+    {
+      description: 'Desk 업무에 등록된 댓글 내용을 수정합니다.',
+      inputSchema: {
+        taskId: z.string().min(1),
+        commentId: z.string().min(1),
+        content: z.string().min(1),
+        mentions: z.array(z.string()).optional(),
+      },
+    },
+    async ({ taskId, commentId, content, mentions }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request(
+          'PUT',
+          `/desk/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+          { content, mentions },
+        ),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_delete_task_comment',
+    {
+      description: 'Desk 업무에 등록된 댓글을 삭제합니다.',
+      inputSchema: {
+        taskId: z.string().min(1),
+        commentId: z.string().min(1),
+      },
+    },
+    async ({ taskId, commentId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      await api.request(
+        'DELETE',
+        `/desk/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`,
+      );
+      return jsonResult({ success: true, taskId, commentId });
+    },
+  );
+
+  server.registerTool(
+    'desk_create_lane',
+    {
+      description: 'Desk 프로젝트에 새 레인을 추가합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        name: z.string().min(1),
+        status: z.enum(['backlog', 'todo', 'doing', 'done']),
+        sortOrder: z.number().int().optional(),
+      },
+    },
+    async ({ projectId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/lanes`, dto),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_create_task_kind',
+    {
+      description: 'Desk 프로젝트에 새 업무유형을 추가합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        name: z.string().min(1),
+        color: z.string().optional(),
+        sortOrder: z.number().int().optional(),
+      },
+    },
+    async ({ projectId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/kinds`, dto),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_create_cycle',
+    {
+      description: 'Desk 프로젝트에 새 사이클을 추가합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        name: z.string().min(1),
+        startDate: z.string().min(1),
+        endDate: z.string().min(1),
+      },
+    },
+    async ({ projectId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/cycles`, dto),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_create_module',
+    {
+      description: 'Desk 프로젝트에 새 모듈을 추가합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        name: z.string().min(1),
+        description: z.string().optional(),
+      },
+    },
+    async ({ projectId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/modules`, dto),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_create_label',
+    {
+      description: 'Desk 프로젝트에 새 라벨을 추가합니다.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        name: z.string().min(1),
+        color: z.string().optional(),
+      },
+    },
+    async ({ projectId, ...dto }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/labels`, dto),
+      );
+    },
+  );
+
+  // ==========================================
   // 4. Prompts
   // ==========================================
   server.registerPrompt(
@@ -627,6 +1077,26 @@ async function main() {
     },
   );
 
+  server.registerPrompt(
+    'desk_product_dev_workflow',
+    {
+      description: 'LEMail Desk 제품 기획·일괄등록 및 구현대기 순차구현 표준 워크플로우 지침을 불러옵니다.',
+    },
+    async () => {
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: loadBundledDeskSkill(),
+            },
+          },
+        ],
+      };
+    },
+  );
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(
@@ -634,7 +1104,17 @@ async function main() {
   );
 }
 
-main().catch((error) => {
-  console.error('[LEMail MCP Server] 실행 오류:', error);
-  process.exit(1);
-});
+if (process.argv[2] === 'install-skill') {
+  try {
+    runInstallSkillCli(process.argv.slice(3));
+    process.exit(0);
+  } catch (error) {
+    console.error('[LEMail MCP Server] 스킬 설치 오류:', error);
+    process.exit(1);
+  }
+} else {
+  main().catch((error) => {
+    console.error('[LEMail MCP Server] 실행 오류:', error);
+    process.exit(1);
+  });
+}

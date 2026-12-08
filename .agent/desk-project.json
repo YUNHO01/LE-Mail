@@ -1,0 +1,19 @@
+{
+  "projectId": "9e4d9e6a-eb31-4d77-84b9-e97111b8b3f9",
+  "projectKey": "BRD",
+  "projectName": "사내 게시판 (LEMail Board)",
+  "lanes": {
+    "backlog": "fbe0423f-492c-49c6-a0b8-5e95adee8e8e",
+    "ready": "1b69e4b9-b0ae-4538-b39e-4da739c170e9",
+    "inProgress": "0e9b60ac-7fe9-4da0-8129-fe34ee5fa031",
+    "review": "be73ccf2-ffe3-4b4d-a7fd-c6b568697189",
+    "done": "a8192a8b-d1d9-4154-87c0-a9207832ca84",
+    "blocked": "12fa9cf0-d486-4b5a-9719-a6c780567530"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

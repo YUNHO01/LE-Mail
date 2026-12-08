@@ -11,6 +11,7 @@ import {
   CalendarDays,
   Award,
   Sparkles,
+  ClipboardList,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -55,6 +56,17 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/positions',
         label: '직급/직책 관리',
         icon: Award,
+      },
+    ],
+  },
+  {
+    id: 'collaboration',
+    label: '협업',
+    items: [
+      {
+        href: '/boards',
+        label: '게시판 관리',
+        icon: ClipboardList,
       },
     ],
   },

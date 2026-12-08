@@ -8,6 +8,8 @@ interface ModalProps {
   onClose: () => void;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  icon?: React.ReactNode;
+  footer?: React.ReactNode;
   maxWidthClass?: string;
   closeDisabled?: boolean;
   children: React.ReactNode;
@@ -18,6 +20,8 @@ export function Modal({
   onClose,
   title,
   subtitle,
+  icon,
+  footer,
   maxWidthClass = 'max-w-lg',
   closeDisabled = false,
   children,
@@ -37,7 +41,7 @@ export function Modal({
 
   return (
     <div
-      className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+      className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
       onClick={() => {
         if (!closeDisabled) onClose();
       }}
@@ -45,26 +49,39 @@ export function Modal({
       aria-modal="true"
     >
       <div
-        className={`flex w-full ${maxWidthClass} max-h-[90vh] flex-col rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden`}
+        className={`flex w-full ${maxWidthClass} max-h-[90vh] flex-col rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex shrink-0 items-center justify-between px-6 py-4 border-b border-black/[0.06]">
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-[#1d1d1f] truncate">{title}</h2>
-            {subtitle && <div className="text-xs text-[#86868b] mt-0.5">{subtitle}</div>}
+        <div className="flex shrink-0 items-center justify-between px-5 py-3.5 border-b border-black/[0.08] bg-[#f5f5f7]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {icon && (
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3] shrink-0">
+                {icon}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-semibold text-[#1d1d1f] truncate">{title}</h2>
+              {subtitle && <div className="text-[11px] text-[#86868b] mt-0.5 truncate">{subtitle}</div>}
+            </div>
           </div>
           <button
             type="button"
             disabled={closeDisabled}
             onClick={onClose}
             aria-label="닫기"
-            className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] disabled:opacity-50"
+            className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto">{children}</div>
+
+        {footer && (
+          <div className="flex shrink-0 items-center justify-end gap-2 px-6 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

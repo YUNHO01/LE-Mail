@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { fetchApi } from '@/lib/api';
 import { MailboxDto, DomainDto } from '@lemail/shared-types';
 import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown } from '@/components/common';
+import { ConsoleModal } from '@/components/common/ConsoleModal';
 import { exportTableToExcel } from '@/lib/excel';
 import {
   Mail,
@@ -546,91 +547,115 @@ export default function MailboxesPage() {
       </div>
 
       {/* Modal: 신규 사서함 등록 */}
-      {isModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="text-lg font-bold text-slate-900 mb-2 flex items-center gap-2">
-              <Mail className="h-5 w-5 text-sky-600" />
-              <span>신규 사서함 등록</span>
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              등록된 사서함은 즉시 인메모리/Redis 캐시에 동기화되어 메일 수신이 허용됩니다.
-            </p>
-
-            {availableDomains.length === 0 ? (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800 space-y-2">
-                <div className="flex items-center gap-2 font-bold text-amber-900">
-                  <AlertCircle className="h-4 w-4 text-amber-600" />
-                  <span>등록된 활성 도메인이 없습니다</span>
-                </div>
-                <p>
-                  사서함을 생성하려면 먼저 메일 서비스 도메인이 등록되어 있어야 합니다.
-                </p>
-                <div className="pt-2">
-                  <Link
-                    href="/domains"
-                    onClick={() => setIsModalOpen(false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 transition"
-                  >
-                    <Globe className="h-3.5 w-3.5" />
-                    <span>도메인 관리로 이동하여 등록하기</span>
-                  </Link>
-                </div>
+      <ConsoleModal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        closeDisabled={creating}
+        maxWidthClass="max-w-lg"
+        icon={<Mail className="h-4 w-4" />}
+        title="신규 사서함 등록"
+        subtitle="등록된 사서함은 즉시 인메모리/Redis 캐시에 동기화되어 메일 수신이 허용됩니다."
+        footer={
+          availableDomains.length > 0 ? (
+            <>
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => setIsModalOpen(false)}
+                className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                form="console-mailbox-create-form"
+                disabled={creating}
+                className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
+              >
+                {creating ? '등록 중...' : '등록하기'}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+            >
+              닫기
+            </button>
+          )
+        }
+      >
+        <div className="p-6">
+          {availableDomains.length === 0 ? (
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-800 space-y-2">
+              <div className="flex items-center gap-2 font-bold text-amber-900">
+                <AlertCircle className="h-4 w-4 text-amber-600" />
+                <span>등록된 활성 도메인이 없습니다</span>
               </div>
-            ) : (
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    사서함 이메일 주소
-                  </label>
-                  <div className="flex items-center gap-2">
+              <p>
+                사서함을 생성하려면 먼저 메일 서비스 도메인이 등록되어 있어야 합니다.
+              </p>
+              <div className="pt-2">
+                <Link
+                  href="/domains"
+                  onClick={() => setIsModalOpen(false)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 transition"
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  <span>도메인 관리로 이동하여 등록하기</span>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <form id="console-mailbox-create-form" onSubmit={handleCreate}>
+              <div className="rounded-2xl bg-white border border-black/[0.08]">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] rounded-t-2xl text-[11px] font-semibold text-[#6e6e73]">
+                  사서함 정보
+                </div>
+                <div className="divide-y divide-black/[0.05] text-[13px]">
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-20 shrink-0">
+                      아이디 <span className="text-[#ff3b30]">*</span>
+                    </label>
                     <input
                       type="text"
                       required
                       placeholder="계정 아이디 (예: john)"
                       value={newLocalPart}
                       onChange={(e) => setNewLocalPart(e.target.value)}
-                      className="h-10 flex-1 rounded-xl border border-slate-300 px-3 text-xs outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 font-mono"
-                    />
-                    <span className="text-slate-400 font-bold text-sm select-none">@</span>
-                    <SelectDropdown
-                      options={availableDomains.map((dom) => ({
-                        value: dom.name,
-                        label: `${dom.name}${dom.isDefault ? ' (기본)' : ''}`,
-                      }))}
-                      value={selectedDomain}
-                      onChange={setSelectedDomain}
-                      size="md"
-                      className="min-w-[150px]"
+                      className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 font-mono text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                     />
                   </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-20 shrink-0">도메인</label>
+                    <div className="flex-1 min-w-0">
+                      <SelectDropdown
+                        options={availableDomains.map((dom) => ({
+                          value: dom.name,
+                          label: `${dom.name}${dom.isDefault ? ' (기본)' : ''}`,
+                        }))}
+                        value={selectedDomain}
+                        onChange={setSelectedDomain}
+                        size="sm"
+                        fullWidth
+                      />
+                    </div>
+                  </div>
                   {newLocalPart && selectedDomain && (
-                    <div className="mt-2 text-[11px] text-slate-500 font-mono">
-                      완성 주소: <strong className="text-sky-700">{newLocalPart.trim().toLowerCase()}@{selectedDomain}</strong>
+                    <div className="px-4 py-2.5 flex items-center gap-3 bg-[#f5f5f7]/50 rounded-b-2xl">
+                      <span className="text-[#86868b] text-xs w-20 shrink-0">완성 주소</span>
+                      <span className="font-mono text-xs font-semibold text-[#0071e3]">
+                        {newLocalPart.trim().toLowerCase()}@{selectedDomain}
+                      </span>
                     </div>
                   )}
                 </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsModalOpen(false)}
-                    className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
-                  >
-                    취소
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={creating}
-                    className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 transition disabled:opacity-50"
-                  >
-                    {creating ? '등록 중...' : '등록하기'}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
+              </div>
+            </form>
+          )}
         </div>
-      )}
+      </ConsoleModal>
     </div>
   );
 }

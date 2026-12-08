@@ -16,6 +16,7 @@ import {
   Shield,
   Terminal,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -513,81 +514,100 @@ export function McpApiKeySettingsTab() {
               setCreateError(null);
             }
           }}
-          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
         >
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-lg max-h-[90vh] flex-col rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
           >
-            <div className="flex items-center justify-between">
-              <h4 className="text-base font-bold text-[#1d1d1f]">새 MCP API Key 발급</h4>
+            <div className="flex shrink-0 items-center justify-between border-b border-black/[0.08] px-5 py-3.5 bg-[#f5f5f7]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
+                  <Layers className="h-4 w-4" />
+                </div>
+                <div>
+                  <h4 className="text-[14px] font-semibold text-[#1d1d1f]">새 MCP API Key 발급</h4>
+                  <p className="text-[11px] text-[#86868b]">외부 AI 도구 연동에 사용할 키를 생성합니다.</p>
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setIsCreateOpen(false);
                   setCreateError(null);
                 }}
-                className="text-xs text-[#6e6e73] hover:text-[#1d1d1f]"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+                aria-label="닫기"
               >
-                닫기
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            {createError && (
-              <div className="flex items-center gap-2 rounded-xl border border-[#ff3b30]/25 bg-[#ff3b30]/[0.06] px-3 py-2 text-xs font-medium text-[#d70015]">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{createError}</span>
-              </div>
-            )}
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {createError && (
+                <div className="flex items-center gap-2 rounded-xl border border-[#ff3b30]/20 bg-[#ff3b30]/10 px-3.5 py-2.5 text-xs font-medium text-[#ff3b30]">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{createError}</span>
+                </div>
+              )}
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">
-                  명칭 <span className="text-[#ff3b30]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="예: 업무용 Claude Desktop"
-                  className="h-[38px] w-full rounded-lg border border-black/[0.1] px-3 text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none"
-                  required
-                />
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                  기본 정보
+                </div>
+                <div className="divide-y divide-black/[0.05] text-[13px]">
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-20 shrink-0">
+                      명칭 <span className="text-[#ff3b30]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="예: 업무용 Claude Desktop"
+                      className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                      required
+                    />
+                  </div>
+
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-20 shrink-0">설명</label>
+                    <input
+                      type="text"
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      placeholder="용도 또는 사용 기기 메모 (선택)"
+                      className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                    />
+                  </div>
+
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-20 shrink-0">만료일</label>
+                    <div className="flex-1 min-w-0">
+                      <DatePicker
+                        value={expiresAt}
+                        onChange={setExpiresAt}
+                        minDate={new Date()}
+                        allowClear
+                        placeholder="연도-월-일 (미지정 시 무기한)"
+                        className="w-full"
+                        inputClassName="h-[34px] text-[13px]"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">설명 (선택)</label>
-                <input
-                  type="text"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="용도 또는 사용 기기 메모"
-                  className="h-[38px] w-full rounded-lg border border-black/[0.1] px-3 text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">만료일 (선택, 미지정 시 무기한)</label>
-                <DatePicker
-                  value={expiresAt}
-                  onChange={setExpiresAt}
-                  minDate={new Date()}
-                  allowClear
-                  placeholder="연도-월-일 (미지정 시 무기한)"
-                  className="w-full"
-                  inputClassName="h-[38px] text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#1d1d1f] mb-1.5">
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
                   허용 권한 스코프 <span className="text-[#ff3b30]">*</span>
-                </label>
-                <div className="space-y-2">
+                </div>
+                <div className="divide-y divide-black/[0.05]">
                   {SCOPE_OPTIONS.map((opt) => (
                     <label
                       key={opt.value}
-                      className="flex items-start gap-2.5 rounded-lg border border-black/[0.08] p-2.5 cursor-pointer hover:bg-black/[0.02]"
+                      className="flex items-start gap-2.5 px-4 py-2.5 cursor-pointer hover:bg-black/[0.02] transition"
                     >
                       <input
                         type="checkbox"
@@ -597,7 +617,7 @@ export function McpApiKeySettingsTab() {
                       />
                       <div className="text-xs">
                         <div className="font-semibold text-[#1d1d1f]">{opt.label}</div>
-                        <div className="text-[#6e6e73]">{opt.desc}</div>
+                        <div className="text-[#86868b]">{opt.desc}</div>
                       </div>
                     </label>
                   ))}
@@ -605,18 +625,18 @@ export function McpApiKeySettingsTab() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex shrink-0 items-center justify-end gap-2 px-6 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
               <button
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
-                className="h-9 rounded-lg border border-black/[0.1] px-4 text-xs font-semibold text-[#6e6e73] hover:bg-black/[0.03]"
+                className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
               >
                 취소
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="h-9 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white hover:bg-[#0062c4] disabled:opacity-50"
+                className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
               >
                 {submitting ? '발급 중...' : '발급하기'}
               </button>
@@ -636,37 +656,46 @@ export function McpApiKeySettingsTab() {
               setCreatedSecret(null);
             }
           }}
-          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-2 text-[#248a3d]">
-              <Layers className="h-5 w-5" />
-              <h4 className="text-base font-bold">API Key가 발급되었습니다</h4>
+          <div className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-2.5 border-b border-black/[0.08] px-5 py-3.5 bg-[#f5f5f7]">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#34c759]/12 text-[#248a3d]">
+                <Layers className="h-4 w-4" />
+              </div>
+              <div>
+                <h4 className="text-[14px] font-semibold text-[#1d1d1f]">API Key가 발급되었습니다</h4>
+                <p className="text-[11px] text-[#86868b]">발급된 키는 1회만 표시됩니다.</p>
+              </div>
             </div>
-            <p className="text-xs text-[#d70015] font-medium bg-[#ff3b30]/[0.06] border border-[#ff3b30]/20 rounded-lg p-3">
-              보안을 위해 전체 API Key는 이 창을 닫으면 다시 확인할 수 없습니다. 반드시 안전한 곳에 복사해 보관하세요.
-            </p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={createdSecret.rawKey}
-                className="h-[38px] flex-1 rounded-lg border border-black/[0.1] bg-[#f5f5f7] px-3 text-xs font-mono text-[#1d1d1f]"
-              />
-              <button
-                type="button"
-                onClick={() => copyText(createdSecret.rawKey, 'secret')}
-                className="inline-flex h-[38px] items-center gap-1 rounded-lg bg-[#1d1d1f] px-3.5 text-xs font-semibold text-white hover:bg-black"
-              >
-                {copiedSecret ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{copiedSecret ? '복사 완료' : '복사'}</span>
-              </button>
+
+            <div className="p-6 space-y-4">
+              <p className="text-xs text-[#d70015] font-medium bg-[#ff3b30]/[0.06] border border-[#ff3b30]/20 rounded-xl p-3">
+                보안을 위해 전체 API Key는 이 창을 닫으면 다시 확인할 수 없습니다. 반드시 안전한 곳에 복사해 보관하세요.
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={createdSecret.rawKey}
+                  className="h-[38px] flex-1 rounded-lg border border-black/[0.12] bg-[#f5f5f7] px-3 text-xs font-mono text-[#1d1d1f]"
+                />
+                <button
+                  type="button"
+                  onClick={() => copyText(createdSecret.rawKey, 'secret')}
+                  className="inline-flex h-[38px] items-center gap-1 rounded-lg bg-[#1d1d1f] px-3.5 text-xs font-semibold text-white hover:bg-black transition"
+                >
+                  {copiedSecret ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedSecret ? '복사 완료' : '복사'}</span>
+                </button>
+              </div>
             </div>
-            <div className="flex justify-end pt-2">
+
+            <div className="flex items-center justify-end px-6 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
               <button
                 type="button"
                 onClick={() => setCreatedSecret(null)}
-                className="h-9 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white hover:bg-[#0062c4]"
+                className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98]"
               >
                 확인 완료
               </button>

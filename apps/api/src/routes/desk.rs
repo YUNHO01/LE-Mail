@@ -237,6 +237,13 @@ pub struct CreateDeskCommentDto {
     pub mentions: Option<Vec<String>>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeskCommentDto {
+    pub content: String,
+    pub mentions: Option<Vec<String>>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DeskTaskChangeDto {
@@ -962,19 +969,80 @@ pub async fn update_project(
     path = "/api/desk/projects/{id}",
     tag = "Desk",
     security(("bearerAuth" = [])),
-    responses((status = 204, description = "프로젝트 삭제"))
+    responses((status = 204, description = "프로젝트 영구 삭제 (원 소유자 전용)"))
 )]
 pub async fn delete_project(
     user: AuthUser,
     Path(project_id): Path<String>,
     State(state): State<AppState>,
 ) -> Result<StatusCode, AppError> {
-    let role = resolve_project_role(&state, &project_id, &user).await?;
-    require_owner_role(&role)?;
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let proj_row = sqlx::query("SELECT `tenant_id`, `owner_id` FROM `desk_projects` WHERE `id` = ?")
+        .bind(&project_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("프로젝트를 찾을 수 없습니다.".to_string()))?;
+
+    let tenant_id: String = proj_row.get("tenant_id");
+    let owner_id: String = proj_row.get("owner_id");
+    if owner_id != user.id {
+        return Err(AppError::Forbidden(
+            "프로젝트 원 소유자만 삭제할 수 있습니다.".to_string(),
+        ));
+    }
+
+    // 삭제 전 프로젝트 소속 모든 첨부파일 조회 (물리 파일 정리 및 스토리지 용량 차감용)
+    let attachment_rows = sqlx::query(
+        "SELECT a.storage_path, a.file_size
+         FROM `desk_task_attachments` a
+         INNER JOIN `desk_tasks` t ON t.id = a.task_id
+         WHERE t.project_id = ?",
+    )
+    .bind(&project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut storage_paths: Vec<String> = Vec::with_capacity(attachment_rows.len());
+    let mut total_bytes: i64 = 0;
+    for r in &attachment_rows {
+        let path: String = r.get("storage_path");
+        let size: u64 = r.get("file_size");
+        storage_paths.push(path);
+        total_bytes = total_bytes.saturating_add(i64::try_from(size).unwrap_or(0));
+    }
+    let total_files = i64::try_from(storage_paths.len()).unwrap_or(0);
+
+    // desk_tasks.lane_id -> desk_lanes(id) ON DELETE RESTRICT 제약 충돌 방지를 위해 업무 선삭제
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM `desk_tasks` WHERE `project_id` = ?")
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM `desk_projects` WHERE `id` = ?")
         .bind(&project_id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
+
+    if !storage_paths.is_empty() {
+        let storage = state.storage_service().await;
+        for path in storage_paths {
+            let _ = storage.delete_object(&path).await;
+        }
+    }
+    if total_bytes > 0 || total_files > 0 {
+        let _ = crate::services::entitlement::adjust_service_storage_usage(
+            &state,
+            &tenant_id,
+            "desk",
+            -total_bytes,
+            -total_files,
+        )
+        .await;
+    }
+
+    publish_desk_event(&project_id, "project.deleted", &user.id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1756,6 +1824,132 @@ pub async fn create_comment(
             updated_at: now,
         }),
     ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/desk/tasks/{task_id}/comments/{comment_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpdateDeskCommentDto,
+    responses((status = 200, description = "업무 댓글 수정", body = DeskTaskCommentDto))
+)]
+pub async fn update_comment(
+    user: AuthUser,
+    Path((task_id, comment_id)): Path<(String, String)>,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDeskCommentDto>,
+) -> Result<Json<DeskTaskCommentDto>, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+
+    let existing = sqlx::query(
+        "SELECT c.`user_id`, c.`mentions`, c.`created_at`, u.`name` AS `user_name`
+         FROM `desk_task_comments` c
+         LEFT JOIN `user` u ON u.`id` = c.`user_id`
+         WHERE c.`id` = ? AND c.`task_id` = ?",
+    )
+    .bind(&comment_id)
+    .bind(&task_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("댓글을 찾을 수 없습니다.".to_string()))?;
+
+    let author_id: String = existing.get("user_id");
+    let is_admin = matches!(user.role.as_str(), "SYSTEM_ADMIN" | "TENANT_ADMIN" | "PLATFORM_ADMIN");
+    if author_id != user.id && role != "owner" && !is_admin {
+        return Err(AppError::Forbidden("본인이 작성한 댓글만 수정할 수 있습니다.".to_string()));
+    }
+
+    let content = body.content.trim().to_string();
+    if content.is_empty() {
+        return Err(AppError::BadRequest("댓글 내용을 입력해 주세요.".to_string()));
+    }
+
+    let mentions = match body.mentions {
+        Some(m) => m,
+        None => existing
+            .try_get::<Option<String>, _>("mentions")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+            .unwrap_or_default(),
+    };
+    let mentions_json = serde_json::to_string(&mentions).unwrap_or_else(|_| "[]".to_string());
+
+    sqlx::query(
+        "UPDATE `desk_task_comments` SET `content` = ?, `mentions` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ? AND `task_id` = ?",
+    )
+    .bind(&content)
+    .bind(&mentions_json)
+    .bind(&comment_id)
+    .bind(&task_id)
+    .execute(&state.db)
+    .await?;
+
+    let created_at = existing
+        .try_get::<chrono::DateTime<Utc>, _>("created_at")
+        .map(|d| d.to_rfc3339())
+        .unwrap_or_else(|_| Utc::now().to_rfc3339());
+    let updated_at = Utc::now().to_rfc3339();
+    let user_name: Option<String> = existing.try_get("user_name").ok().flatten();
+
+    Ok(Json(DeskTaskCommentDto {
+        id: comment_id,
+        task_id,
+        user_id: author_id,
+        user_name,
+        content,
+        mentions,
+        created_at,
+        updated_at,
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/desk/tasks/{task_id}/comments/{comment_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 204, description = "업무 댓글 삭제"))
+)]
+pub async fn delete_comment(
+    user: AuthUser,
+    Path((task_id, comment_id)): Path<(String, String)>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+
+    let author_id: String = sqlx::query_scalar(
+        "SELECT `user_id` FROM `desk_task_comments` WHERE `id` = ? AND `task_id` = ?",
+    )
+    .bind(&comment_id)
+    .bind(&task_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("댓글을 찾을 수 없습니다.".to_string()))?;
+
+    let is_admin = matches!(user.role.as_str(), "SYSTEM_ADMIN" | "TENANT_ADMIN" | "PLATFORM_ADMIN");
+    if author_id != user.id && role != "owner" && !is_admin {
+        return Err(AppError::Forbidden("본인이 작성한 댓글만 삭제할 수 있습니다.".to_string()));
+    }
+
+    sqlx::query("DELETE FROM `desk_task_comments` WHERE `id` = ? AND `task_id` = ?")
+        .bind(&comment_id)
+        .bind(&task_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -3164,4 +3358,345 @@ pub async fn delete_task_kind(
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ============================================================================
+// Project Bootstrap (일괄 프로젝트·메타·업무 생성)
+// ============================================================================
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapDeskTaskKindDto {
+    pub code: Option<String>,
+    pub name: String,
+    pub color: Option<String>,
+    pub is_default: Option<bool>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapDeskTaskItemDto {
+    pub title: String,
+    pub notes: Option<String>,
+    pub lane_name: Option<String>,
+    pub priority: Option<String>,
+    pub kind: Option<String>,
+    pub due_date: Option<String>,
+    pub module_name: Option<String>,
+    pub cycle_name: Option<String>,
+    pub label_names: Option<Vec<String>>,
+    pub sort_order: Option<i32>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapDeskProjectDto {
+    pub name: String,
+    pub project_key: Option<String>,
+    pub notes: Option<String>,
+    pub visibility: Option<String>,
+    pub department_id: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub lanes: Option<Vec<CreateDeskLaneDto>>,
+    pub task_kinds: Option<Vec<BootstrapDeskTaskKindDto>>,
+    pub cycles: Option<Vec<CreateDeskCycleDto>>,
+    pub modules: Option<Vec<CreateDeskModuleDto>>,
+    pub labels: Option<Vec<CreateDeskLabelDto>>,
+    pub tasks: Option<Vec<BootstrapDeskTaskItemDto>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapDeskProjectResponse {
+    pub project: DeskProjectDto,
+    pub lanes: Vec<DeskLaneDto>,
+    pub task_kinds: Vec<DeskTaskKindDto>,
+    pub cycles: Vec<DeskCycleDto>,
+    pub modules: Vec<DeskModuleDto>,
+    pub labels: Vec<DeskLabelDto>,
+    pub tasks: Vec<DeskTaskDto>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/projects/bootstrap",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = BootstrapDeskProjectDto,
+    responses((status = 201, description = "프로젝트·레인·업무유형·사이클·모듈·라벨·업무 일괄 생성", body = BootstrapDeskProjectResponse))
+)]
+pub async fn bootstrap_project(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<BootstrapDeskProjectDto>,
+) -> Result<(StatusCode, Json<BootstrapDeskProjectResponse>), AppError> {
+    let (_, Json(project)) = create_project(
+        user.clone(),
+        State(state.clone()),
+        Json(CreateDeskProjectDto {
+            name: body.name,
+            project_key: body.project_key,
+            notes: body.notes,
+            visibility: body.visibility,
+            department_id: body.department_id,
+            icon: body.icon,
+            color: body.color,
+        }),
+    )
+    .await?;
+
+    let project_id = project.id.clone();
+
+    // 1) 레인 구성: 지정된 레인이 있으면 교체, 없으면 AI 제품개발 표준 6단계 레인으로 교체
+    let lane_defs: Vec<(String, String, i32)> = match body.lanes {
+        Some(list) if !list.is_empty() => list
+            .into_iter()
+            .enumerate()
+            .map(|(idx, l)| {
+                let status = if matches!(l.status.as_str(), "backlog" | "todo" | "doing" | "done") {
+                    l.status
+                } else {
+                    "backlog".to_string()
+                };
+                (l.name.trim().to_string(), status, l.sort_order.unwrap_or(idx as i32))
+            })
+            .filter(|(name, _, _)| !name.is_empty())
+            .collect(),
+        _ => vec![
+            ("백로그(검토대기)".to_string(), "backlog".to_string(), 0),
+            ("구현대기".to_string(), "todo".to_string(), 1),
+            ("구현중".to_string(), "doing".to_string(), 2),
+            ("리뷰/QA".to_string(), "doing".to_string(), 3),
+            ("완료".to_string(), "done".to_string(), 4),
+            ("보류(이슈)".to_string(), "backlog".to_string(), 5),
+        ],
+    };
+
+    sqlx::query("DELETE FROM `desk_lanes` WHERE `project_id` = ?")
+        .bind(&project_id)
+        .execute(&state.db)
+        .await?;
+
+    let mut lanes: Vec<DeskLaneDto> = Vec::with_capacity(lane_defs.len());
+    let mut lane_map = std::collections::HashMap::<String, String>::new();
+    for (lane_name, status, sort_order) in lane_defs {
+        let lane_id = uuid::Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO `desk_lanes` (`id`, `project_id`, `name`, `status`, `sort_order`) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&lane_id)
+        .bind(&project_id)
+        .bind(&lane_name)
+        .bind(&status)
+        .bind(sort_order)
+        .execute(&state.db)
+        .await?;
+        lane_map.insert(lane_name.to_lowercase(), lane_id.clone());
+        lanes.push(DeskLaneDto {
+            id: lane_id,
+            project_id: project_id.clone(),
+            name: lane_name,
+            status,
+            sort_order,
+        });
+    }
+
+    // 2) 업무 유형 구성: 지정된 목록이 있으면 교체 (기본 'task' 폴백 보장)
+    if let Some(kinds) = body.task_kinds {
+        if !kinds.is_empty() {
+            sqlx::query("DELETE FROM `desk_task_kinds` WHERE `project_id` = ?")
+                .bind(&project_id)
+                .execute(&state.db)
+                .await?;
+            let mut has_default = false;
+            for (idx, k) in kinds.into_iter().enumerate() {
+                let kname = k.name.trim().to_string();
+                if kname.is_empty() {
+                    continue;
+                }
+                let raw_code = k
+                    .code
+                    .as_deref()
+                    .map(|c| c.trim().to_ascii_lowercase())
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or_else(|| format!("kind_{}", idx + 1));
+                let color = k.color.unwrap_or_else(|| "#64748b".to_string());
+                let is_def = k.is_default.unwrap_or(false) && !has_default;
+                if is_def {
+                    has_default = true;
+                }
+                let sort_order = k.sort_order.unwrap_or(idx as i32);
+                let kid = uuid::Uuid::new_v4().to_string();
+                sqlx::query(
+                    "INSERT IGNORE INTO `desk_task_kinds` (`id`, `project_id`, `code`, `name`, `color`, `is_default`, `sort_order`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(&kid)
+                .bind(&project_id)
+                .bind(&raw_code)
+                .bind(&kname)
+                .bind(&color)
+                .bind(is_def)
+                .bind(sort_order)
+                .execute(&state.db)
+                .await?;
+            }
+        }
+    }
+    let Json(task_kinds) = list_task_kinds(
+        user.clone(),
+        Path(project_id.clone()),
+        State(state.clone()),
+    )
+    .await?;
+    let mut kind_code_map = std::collections::HashMap::<String, String>::new();
+    for tk in &task_kinds {
+        kind_code_map.insert(tk.code.to_lowercase(), tk.code.clone());
+        kind_code_map.insert(tk.name.to_lowercase(), tk.code.clone());
+    }
+
+    // 3) 사이클 생성
+    let mut cycles: Vec<DeskCycleDto> = Vec::new();
+    let mut cycle_map = std::collections::HashMap::<String, String>::new();
+    if let Some(cycle_list) = body.cycles {
+        for c in cycle_list {
+            if c.name.trim().is_empty() {
+                continue;
+            }
+            let (_, Json(created)) = create_cycle(
+                user.clone(),
+                Path(project_id.clone()),
+                State(state.clone()),
+                Json(c),
+            )
+            .await?;
+            cycle_map.insert(created.name.to_lowercase(), created.id.clone());
+            cycles.push(created);
+        }
+    }
+
+    // 4) 모듈 생성
+    let mut modules: Vec<DeskModuleDto> = Vec::new();
+    let mut module_map = std::collections::HashMap::<String, String>::new();
+    if let Some(module_list) = body.modules {
+        for m in module_list {
+            if m.name.trim().is_empty() {
+                continue;
+            }
+            let (_, Json(created)) = create_module(
+                user.clone(),
+                Path(project_id.clone()),
+                State(state.clone()),
+                Json(m),
+            )
+            .await?;
+            module_map.insert(created.name.to_lowercase(), created.id.clone());
+            modules.push(created);
+        }
+    }
+
+    // 5) 라벨 생성
+    let mut labels: Vec<DeskLabelDto> = Vec::new();
+    let mut label_map = std::collections::HashMap::<String, String>::new();
+    if let Some(label_list) = body.labels {
+        for l in label_list {
+            if l.name.trim().is_empty() {
+                continue;
+            }
+            let (_, Json(created)) = create_label(
+                user.clone(),
+                Path(project_id.clone()),
+                State(state.clone()),
+                Json(l),
+            )
+            .await?;
+            label_map.insert(created.name.to_lowercase(), created.id.clone());
+            labels.push(created);
+        }
+    }
+
+    // 6) 업무 일괄 생성
+    let default_lane_id = lanes.first().map(|l| l.id.clone());
+    let mut tasks: Vec<DeskTaskDto> = Vec::new();
+    if let Some(task_list) = body.tasks {
+        for (idx, t) in task_list.into_iter().enumerate() {
+            if t.title.trim().is_empty() {
+                continue;
+            }
+            let lane_id = t
+                .lane_name
+                .as_deref()
+                .and_then(|n| lane_map.get(&n.trim().to_lowercase()).cloned())
+                .or_else(|| default_lane_id.clone());
+            let module_id = t
+                .module_name
+                .as_deref()
+                .and_then(|n| module_map.get(&n.trim().to_lowercase()).cloned());
+            let cycle_id = t
+                .cycle_name
+                .as_deref()
+                .and_then(|n| cycle_map.get(&n.trim().to_lowercase()).cloned());
+            let kind = t
+                .kind
+                .as_deref()
+                .map(|k| {
+                    kind_code_map
+                        .get(&k.trim().to_lowercase())
+                        .cloned()
+                        .unwrap_or_else(|| k.trim().to_string())
+                });
+            let label_ids = t.label_names.map(|names| {
+                names
+                    .into_iter()
+                    .filter_map(|n| label_map.get(&n.trim().to_lowercase()).cloned())
+                    .collect::<Vec<_>>()
+            });
+
+            let (_, Json(mut created)) = create_task(
+                user.clone(),
+                Path(project_id.clone()),
+                State(state.clone()),
+                Json(CreateDeskTaskDto {
+                    title: t.title,
+                    lane_id,
+                    notes: t.notes,
+                    priority: t.priority,
+                    kind,
+                    due_date: t.due_date,
+                    module_id,
+                    cycle_id,
+                    source_mail_id: None,
+                    label_ids,
+                    assignee_ids: None,
+                }),
+            )
+            .await?;
+
+            let desired_sort = t.sort_order.unwrap_or(idx as i32);
+            sqlx::query("UPDATE `desk_tasks` SET `sort_order` = ? WHERE `id` = ?")
+                .bind(desired_sort)
+                .bind(&created.id)
+                .execute(&state.db)
+                .await?;
+            created.sort_order = desired_sort;
+            tasks.push(created);
+        }
+    }
+
+    publish_desk_event(&project_id, "project_bootstrapped", &user.id);
+
+    Ok((
+        StatusCode::CREATED,
+        Json(BootstrapDeskProjectResponse {
+            project,
+            lanes,
+            task_kinds,
+            cycles,
+            modules,
+            labels,
+            tasks,
+        }),
+    ))
 }

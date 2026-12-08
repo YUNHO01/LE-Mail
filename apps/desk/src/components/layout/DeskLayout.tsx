@@ -31,7 +31,8 @@ export const DeskLayout: React.FC<{ children: React.ReactNode }> = ({ children }
     );
   }
 
-  const isFullBleed = pathname?.startsWith('/kanban');
+  const isFullBleed =
+    pathname?.startsWith('/kanban') || pathname?.startsWith('/board');
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#f5f5f7] text-[#1d1d1f]">

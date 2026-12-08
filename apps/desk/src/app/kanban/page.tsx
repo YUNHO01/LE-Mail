@@ -30,6 +30,7 @@ import {
   getOverdueInfo,
 } from '../../lib/labels';
 import { TaskDetailDrawer } from '../../components/kanban/TaskDetailDrawer';
+import { CreateProjectModal } from '../../components/kanban/CreateProjectModal';
 import { SelectDropdown } from '../../components/common/SelectDropdown';
 
 type GroupKey = 'overdue' | 'dueThisWeek' | 'myAssigned' | 'inProgress';
@@ -62,36 +63,6 @@ export default function KanbanHomePage() {
   const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
 
   const [showCreateProject, setShowCreateProject] = useState(false);
-  const [newProjName, setNewProjName] = useState('');
-  const [newProjKey, setNewProjKey] = useState('');
-  const [newProjVis, setNewProjVis] = useState<DeskProjectVisibility>('private');
-  const [newProjNotes, setNewProjNotes] = useState('');
-  const [projError, setProjError] = useState('');
-  const [creatingProj, setCreatingProj] = useState(false);
-
-  const handleCreateProject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProjError('');
-    setCreatingProj(true);
-    try {
-      const created = await deskApi.createProject({
-        name: newProjName.trim(),
-        projectKey: newProjKey.trim() || undefined,
-        visibility: newProjVis,
-        notes: newProjNotes.trim() || undefined,
-      });
-      setShowCreateProject(false);
-      setNewProjName('');
-      setNewProjKey('');
-      setNewProjNotes('');
-      window.dispatchEvent(new Event('desk:refresh-projects'));
-      router.push(`/kanban/projects/${created.projectKey}`);
-    } catch (err) {
-      setProjError(err instanceof Error ? err.message : '프로젝트 생성에 실패했습니다.');
-    } finally {
-      setCreatingProj(false);
-    }
-  };
 
   const loadHome = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -227,10 +198,7 @@ export default function KanbanHomePage() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                setProjError('');
-                setShowCreateProject(true);
-              }}
+              onClick={() => setShowCreateProject(true)}
               title="새 프로젝트 만들기"
               className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition"
             >
@@ -517,112 +485,15 @@ export default function KanbanHomePage() {
       )}
 
       {/* 새 프로젝트 생성 팝업 */}
-      {showCreateProject && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs px-4"
-          onClick={() => setShowCreateProject(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#1d1d1f]">새 프로젝트 만들기</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreateProject(false)}
-                className="rounded-lg p-1 text-[#86868b] hover:bg-black/[0.05]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {projError && (
-              <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
-                {projError}
-              </div>
-            )}
-
-            <form onSubmit={handleCreateProject} className="space-y-3.5">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">
-                  프로젝트 이름
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newProjName}
-                  onChange={(e) => setNewProjName(e.target.value)}
-                  placeholder="예: 사내 포털 개편"
-                  className="w-full rounded-lg border border-black/[0.12] px-3 py-2 text-sm focus:border-[#0071e3] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">
-                    프로젝트 키 (선택)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={5}
-                    value={newProjKey}
-                    onChange={(e) => setNewProjKey(e.target.value.toUpperCase())}
-                    placeholder="예: WEB"
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-2 font-mono text-sm uppercase focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">
-                    공개 범위
-                  </label>
-                  <SelectDropdown
-                    size="sm"
-                    fullWidth
-                    value={newProjVis}
-                    onChange={(v) => setNewProjVis(v as DeskProjectVisibility)}
-                    options={[
-                      { value: 'private', label: '개인 비공개' },
-                      { value: 'department', label: '부서 공유' },
-                      { value: 'tenant', label: '전사 공개' },
-                    ]}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#1d1d1f]">
-                  설명 (선택)
-                </label>
-                <textarea
-                  rows={3}
-                  value={newProjNotes}
-                  onChange={(e) => setNewProjNotes(e.target.value)}
-                  placeholder="프로젝트 목표나 안내 사항을 입력하세요."
-                  className="w-full rounded-lg border border-black/[0.12] p-2.5 text-xs focus:border-[#0071e3] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateProject(false)}
-                  className="rounded-lg border border-black/[0.1] px-3.5 py-2 text-xs font-medium text-[#424245] hover:bg-black/[0.04]"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingProj}
-                  className="rounded-lg bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0062c4] disabled:opacity-50"
-                >
-                  {creatingProj ? '생성 중...' : '프로젝트 생성'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CreateProjectModal
+        open={showCreateProject}
+        onClose={() => setShowCreateProject(false)}
+        onCreated={(created) => {
+          setShowCreateProject(false);
+          window.dispatchEvent(new Event('desk:refresh-projects'));
+          router.push(`/kanban/projects/${created.projectKey}`);
+        }}
+      />
     </div>
   );
 }

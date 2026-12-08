@@ -697,65 +697,85 @@ export default function AdminLogsPage() {
 
       {/* 발송/처리 실패 상세 원인 확인 모달 */}
       {failureModalMail && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4 backdrop-blur-[2px]"
+          onClick={() => setFailureModalMail(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-black/[0.08] overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* 모달 헤더 */}
-            <div className="flex items-center justify-between border-b border-slate-100 bg-rose-50/50 px-6 py-4">
-              <div className="flex items-center gap-2 text-rose-700">
-                <AlertCircle className="h-5 w-5 text-rose-600" />
-                <h3 className="font-bold text-sm">메일 발송 실패 상세 내역</h3>
+            <div className="flex items-center justify-between border-b border-black/[0.08] bg-[#f5f5f7] px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#ff3b30]/12 text-[#ff3b30]">
+                  <AlertCircle className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[#1d1d1f]">메일 발송 실패 상세 내역</h3>
+                  <p className="text-[11px] text-[#86868b]">메시지 메타정보와 MTA 오류 로그를 확인합니다.</p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setFailureModalMail(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* 모달 본문 */}
-            <div className="p-6 space-y-4 text-xs text-slate-700">
-              <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <div className="text-slate-400">메시지 ID</div>
-                <div className="col-span-2 font-mono font-medium text-slate-800 break-all">
-                  {failureModalMail.id}
+            <div className="p-6 space-y-4 text-xs text-[#1d1d1f]">
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                  메시지 정보
                 </div>
-
-                <div className="text-slate-400">발신자</div>
-                <div className="col-span-2 font-medium text-slate-800">
-                  {failureModalMail.sender}
-                </div>
-
-                <div className="text-slate-400">수신자</div>
-                <div className="col-span-2 font-medium text-slate-800 break-all">
-                  {(failureModalMail.recipients || []).map((r) => r.address).join(', ') || '(없음)'}
-                </div>
-
-                <div className="text-slate-400">제목</div>
-                <div className="col-span-2 font-semibold text-slate-900">
-                  {failureModalMail.subject || '(제목 없음)'}
-                </div>
-
-                <div className="text-slate-400">발생 시각</div>
-                <div className="col-span-2 text-slate-600">
-                  {new Date(failureModalMail.createdAt).toLocaleString()}
+                <div className="divide-y divide-black/[0.05]">
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-20 shrink-0">메시지 ID</span>
+                    <span className="font-mono font-medium text-[#1d1d1f] break-all">{failureModalMail.id}</span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-20 shrink-0">발신자</span>
+                    <span className="font-medium text-[#1d1d1f]">{failureModalMail.sender}</span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-start gap-3">
+                    <span className="text-[#86868b] text-xs w-20 shrink-0">수신자</span>
+                    <span className="font-medium text-[#1d1d1f] break-all">
+                      {(failureModalMail.recipients || []).map((r) => r.address).join(', ') || '(없음)'}
+                    </span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-20 shrink-0">제목</span>
+                    <span className="font-semibold text-[#1d1d1f]">
+                      {failureModalMail.subject || '(제목 없음)'}
+                    </span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-20 shrink-0">발생 시각</span>
+                    <span className="text-[#6e6e73]">
+                      {new Date(failureModalMail.createdAt).toLocaleString()}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-bold text-slate-800 flex items-center gap-1">
-                    <Info className="h-3.5 w-3.5 text-rose-600" />
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-[#6e6e73] flex items-center gap-1.5">
+                    <Info className="h-3.5 w-3.5 text-[#ff3b30]" />
                     <span>실패 원인 및 MTA 에러 로그</span>
                   </span>
                   {failureModalMail.failureReason && (
                     <button
+                      type="button"
                       onClick={async () => {
                         await navigator.clipboard.writeText(failureModalMail.failureReason || '');
                         setCopiedReason(true);
                         setTimeout(() => setCopiedReason(false), 2000);
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] text-sky-600 hover:underline"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0071e3] hover:underline"
                     >
                       {copiedReason ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                       <span>{copiedReason ? '복사됨' : '로그 복사'}</span>
@@ -763,22 +783,24 @@ export default function AdminLogsPage() {
                   )}
                 </div>
 
-                <div className="p-3.5 rounded-xl bg-slate-900 text-rose-300 font-mono text-[11px] leading-relaxed break-all max-h-48 overflow-y-auto border border-slate-800">
-                  {failureModalMail.failureReason || '상세 에러 로그가 기록되지 않았습니다.'}
+                <div className="p-3.5">
+                  <div className="p-3 rounded-lg bg-slate-900 text-rose-300 font-mono text-[11px] leading-relaxed break-all max-h-48 overflow-y-auto">
+                    {failureModalMail.failureReason || '상세 에러 로그가 기록되지 않았습니다.'}
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* 모달 푸터 */}
-            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-6 py-3.5">
+            <div className="flex items-center justify-between border-t border-black/[0.08] bg-[#f5f5f7]/70 px-6 py-3.5">
               <a
                 href={`/api/mails/${failureModalMail.id}/raw`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6e6e73] hover:text-[#1d1d1f] transition"
                 title="오류 원인 분석용 원본 EML 다운로드"
               >
-                <FileDown className="h-3.5 w-3.5 text-rose-600" />
+                <FileDown className="h-3.5 w-3.5 text-[#ff3b30]" />
                 <span>오류 분석용 EML 다운로드</span>
               </a>
 
@@ -786,7 +808,7 @@ export default function AdminLogsPage() {
                 <button
                   type="button"
                   onClick={() => setFailureModalMail(null)}
-                  className="btn btn-sm btn-secondary text-xs"
+                  className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
                 >
                   닫기
                 </button>
@@ -796,7 +818,7 @@ export default function AdminLogsPage() {
                     type="button"
                     onClick={() => handleRetry(failureModalMail)}
                     disabled={retryingId === failureModalMail.id}
-                    className="btn btn-sm btn-primary inline-flex items-center gap-1.5 text-xs bg-rose-600 hover:bg-rose-700 text-white border-rose-600 font-bold"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#ff3b30] px-4 py-2 text-xs font-medium text-white hover:bg-[#e0352b] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
                   >
                     <RotateCw className={`h-3.5 w-3.5 ${retryingId === failureModalMail.id ? 'animate-spin' : ''}`} />
                     <span>지금 재발송 시도</span>

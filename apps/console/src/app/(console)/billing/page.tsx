@@ -39,7 +39,22 @@ interface StorageBreakdown {
   effectiveAllocatedBytes: number;
   remainingBytes: number | null;
   isOverAllocated: boolean;
+  services?: Array<{
+    serviceCode: string;
+    usedBytes: number;
+    fileCount: number;
+  }>;
 }
+
+const SERVICE_STORAGE_LABELS: Record<string, string> = {
+  mail: '웹메일',
+  desk: '업무 데스크',
+  board: '사내 게시판',
+  drive: '드라이브',
+  calendar: '캘린더',
+  approval: '전자결재',
+  docs: '문서',
+};
 
 export default function ConsoleBillingPage() {
   const [sub, setSub] = useState<BillingResponse | null>(null);
@@ -150,6 +165,28 @@ export default function ConsoleBillingPage() {
               </div>
             </div>
           </div>
+
+          {storage.services && storage.services.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <div className="mb-2 text-xs font-semibold text-slate-600">
+                서비스별 스토리지 사용 현황
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {storage.services.map((svc) => (
+                  <div
+                    key={svc.serviceCode}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+                  >
+                    <span className="font-semibold text-slate-800">
+                      {SERVICE_STORAGE_LABELS[svc.serviceCode] || svc.serviceCode}
+                    </span>
+                    <span className="ml-2 text-slate-600">{formatGb(svc.usedBytes)}</span>
+                    <span className="ml-1.5 text-slate-400">({svc.fileCount.toLocaleString()}건)</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

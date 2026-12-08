@@ -22,6 +22,7 @@ import {
 import { adminHolidaysApi } from '../../../lib/api';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { ToggleSwitch } from '../../../components/common';
+import { ConsoleModal } from '../../../components/common/ConsoleModal';
 
 const SOURCE_LABELS: Record<HolidaySource, { label: string; cls: string }> = {
   KASI_API: {
@@ -520,37 +521,56 @@ export default function AdminHolidaysPage() {
       </div>
 
       {/* 공휴일 수동 등록 모달 */}
-      {addModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
-              <h3 className="text-base font-bold text-slate-900">
-                공휴일 / 임시공휴일 등록
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      <ConsoleModal
+        open={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
+        closeDisabled={submitting}
+        maxWidthClass="max-w-md"
+        icon={<CalendarDays className="h-4 w-4" />}
+        title="공휴일 / 임시공휴일 등록"
+        subtitle="회사 캘린더에 표시할 공휴일을 수동으로 추가합니다."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setAddModalOpen(false)}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              form="console-holiday-create-form"
+              disabled={submitting}
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {submitting ? '등록 중...' : '등록'}
+            </button>
+          </>
+        }
+      >
+        <form id="console-holiday-create-form" onSubmit={handleCreateHoliday} className="p-6">
+          <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+            <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+              공휴일 정보
             </div>
-            <form onSubmit={handleCreateHoliday} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  날짜 *
+            <div className="divide-y divide-black/[0.05] text-[13px]">
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  날짜 <span className="text-[#ff3b30]">*</span>
                 </label>
                 <input
                   type="date"
                   value={newDate}
                   onChange={(e) => setNewDate(e.target.value)}
                   required
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  공휴일 명칭 *
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  명칭 <span className="text-[#ff3b30]">*</span>
                 </label>
                 <input
                   type="text"
@@ -558,35 +578,22 @@ export default function AdminHolidaysPage() {
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="예: 임시공휴일, 창립기념일"
                   required
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                 />
               </div>
-              <ToggleSwitch
-                checked={newIsSubstitute}
-                onChange={setNewIsSubstitute}
-                label="대체공휴일 여부"
-                color="sky"
-              />
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setAddModalOpen(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="rounded-xl bg-sky-600 px-5 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
-                >
-                  {submitting ? '등록 중...' : '등록'}
-                </button>
+              <div className="px-4 py-3 flex items-center gap-3">
+                <span className="text-[#86868b] text-xs w-20 shrink-0">대체공휴일</span>
+                <ToggleSwitch
+                  checked={newIsSubstitute}
+                  onChange={setNewIsSubstitute}
+                  label="대체공휴일 여부"
+                  color="sky"
+                />
               </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ConsoleModal>
     </div>
   );
 }

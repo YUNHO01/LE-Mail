@@ -197,6 +197,9 @@ async function runPackaging() {
   console.log('  -> 공유 타입 패키지 빌드 (yarn --cwd packages/shared-types build)...');
   execSync('yarn --cwd packages/shared-types build', { stdio: 'inherit', cwd: rootDir });
 
+  console.log('  -> Antigravity Desk 스킬 동기화 (node scripts/sync-desk-skill.js)...');
+  execSync('node scripts/sync-desk-skill.js', { stdio: 'inherit', cwd: rootDir });
+
   console.log('  -> apps/api Rust 릴리즈 빌드 (Windows + Linux)...');
   buildRustBinaries('apps/api');
 
@@ -455,6 +458,30 @@ async function runPackaging() {
   if (fs.existsSync(docsSrc)) {
     console.log('  -> docs 가이드 복사...');
     copyDirSync(docsSrc, path.join(stagingDir, 'docs'));
+  }
+
+  // (9) Antigravity Desk 제품 개발 스킬 배포본 포함 (.agent/rules 등 내부 규칙 제외)
+  const deskSkillSrc = path.join(rootDir, '.agent', 'skills', 'desk-product-dev');
+  if (fs.existsSync(deskSkillSrc)) {
+    console.log('  -> integrations/antigravity/skills/desk-product-dev 복사...');
+    const agyDest = path.join(stagingDir, 'integrations', 'antigravity');
+    copyDirSync(deskSkillSrc, path.join(agyDest, 'skills', 'desk-product-dev'));
+    const agyReadme = [
+      '# Antigravity / Antigravity CLI 연동 스킬 (LEMail Desk)',
+      '',
+      '이 폴더의 `skills/desk-product-dev/SKILL.md`를 설치하면 Antigravity IDE 및 Antigravity CLI에서',
+      'LEMail Desk 기반 제품 기획·자동 등록 및 `구현대기` 레인 순차 자동 구현 워크플로우를 사용할 수 있습니다.',
+      '',
+      '## 설치 방법',
+      '- **글로벌 설치 (권장, 모든 프로젝트 자동 인식)**:',
+      '  `skills/desk-product-dev/SKILL.md`를 `~/.gemini/config/skills/desk-product-dev/SKILL.md`로 복사',
+      '  또는 `npx @lineedge/lemail-mcp-server install-skill` 실행',
+      '- **특정 제품 워크스페이스 설치 (Git 팀 공유)**:',
+      '  대상 프로젝트의 `.agent/skills/desk-product-dev/SKILL.md`로 복사',
+      '  또는 `npx @lineedge/lemail-mcp-server install-skill --workspace` 실행',
+      '',
+    ].join('\n');
+    fs.writeFileSync(path.join(agyDest, 'README.md'), agyReadme, 'utf8');
   }
 
   // 6. ZIP 압축 생성

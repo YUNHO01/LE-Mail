@@ -21,6 +21,7 @@ import {
 import { DepartmentDto } from '@lemail/shared-types';
 import { DepartmentTreeNodeDto, orgApi } from '@/lib/api';
 import { SelectDropdown, ToggleSwitch } from '@/components/common';
+import { ConsoleModal } from '@/components/common/ConsoleModal';
 
 export interface DepartmentTreePanelHandle {
   openCreateModal: (parentId?: string) => void;
@@ -521,103 +522,116 @@ export const DepartmentTreePanel = forwardRef<DepartmentTreePanelHandle, Departm
       </div>
 
       {/* 부서 등록/수정 모달 */}
-      {modalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
-                {editingDept ? '부서 수정' : '새 부서 등록'}
-              </h3>
-              <button type="button" onClick={() => setModalOpen(false)}>
-                <X className="h-4 w-4 text-slate-400" />
-              </button>
+      <ConsoleModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        closeDisabled={saving}
+        maxWidthClass="max-w-lg"
+        icon={<Building2 className="h-4 w-4" />}
+        title={editingDept ? '부서 수정' : '새 부서 등록'}
+        subtitle={editingDept ? '기존 부서 정보와 소속 위치를 변경합니다.' : '조직도에 새 부서를 추가합니다.'}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setModalOpen(false)}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              form="console-dept-save-form"
+              disabled={saving}
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {saving ? '저장 중...' : '저장'}
+            </button>
+          </>
+        }
+      >
+        <form id="console-dept-save-form" onSubmit={handleSaveDept} className="p-6 space-y-4">
+          <div className="rounded-2xl bg-white border border-black/[0.08]">
+            <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] rounded-t-2xl text-[11px] font-semibold text-[#6e6e73]">
+              부서 정보
             </div>
-            <form onSubmit={handleSaveDept} className="p-5 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">부서명 *</label>
+            <div className="divide-y divide-black/[0.05] text-[13px]">
+              <div className="px-4 py-2.5 flex items-start gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0 pt-1.5">
+                  부서명 <span className="text-[#ff3b30]">*</span>
+                </label>
+                <div className="flex-1 min-w-0">
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(editingDept?.isRoot)}
+                    value={deptForm.name}
+                    onChange={(e) => setDeptForm((p) => ({ ...p, name: e.target.value }))}
+                    className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none disabled:bg-[#f5f5f7] disabled:text-[#86868b] transition"
+                    placeholder="예: 플랫폼개발팀"
+                  />
+                  {editingDept?.isRoot && (
+                    <p className="mt-1 text-[11px] text-amber-600">
+                      최상위 부서명은 라이선스 회사명과 연동되며 직접 변경할 수 없습니다.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">부서 코드</label>
                 <input
                   type="text"
-                  required
-                  disabled={Boolean(editingDept?.isRoot)}
-                  value={deptForm.name}
-                  onChange={(e) => setDeptForm((p) => ({ ...p, name: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
-                  placeholder="예: 플랫폼개발팀"
+                  value={deptForm.code}
+                  onChange={(e) => setDeptForm((p) => ({ ...p, code: e.target.value }))}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  placeholder="예: DEV_01"
                 />
-                {editingDept?.isRoot && (
-                  <p className="mt-1 text-[11px] text-amber-600">
-                    최상위 부서명은 라이선스 회사명과 연동되며 직접 변경할 수 없습니다.
-                  </p>
-                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">부서 코드</label>
-                  <input
-                    type="text"
-                    value={deptForm.code}
-                    onChange={(e) => setDeptForm((p) => ({ ...p, code: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="예: DEV_01"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">부서장 사번</label>
-                  <input
-                    type="text"
-                    value={deptForm.managerEmployeeId}
-                    onChange={(e) => setDeptForm((p) => ({ ...p, managerEmployeeId: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="예: EMP1001"
-                  />
-                </div>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">부서장 사번</label>
+                <input
+                  type="text"
+                  value={deptForm.managerEmployeeId}
+                  onChange={(e) => setDeptForm((p) => ({ ...p, managerEmployeeId: e.target.value }))}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  placeholder="예: EMP1001"
+                />
               </div>
 
               {!editingDept?.isRoot && (
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">상위 부서 (부서 이동)</label>
-                  <SelectDropdown
-                    options={selectableParentOptions}
-                    value={deptForm.parentId}
-                    onChange={(val) => setDeptForm((p) => ({ ...p, parentId: val }))}
-                    headerLabel="상위 부서 선택"
-                    size="md"
-                    fullWidth
-                  />
-                </div>
+                <>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-20 shrink-0">상위 부서</label>
+                    <div className="flex-1 min-w-0">
+                      <SelectDropdown
+                        options={selectableParentOptions}
+                        value={deptForm.parentId}
+                        onChange={(val) => setDeptForm((p) => ({ ...p, parentId: val }))}
+                        headerLabel="상위 부서 선택"
+                        size="sm"
+                        fullWidth
+                      />
+                    </div>
+                  </div>
+                  <div className="px-4 py-3 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-20 shrink-0">상태</span>
+                    <ToggleSwitch
+                      checked={deptForm.isActive}
+                      onChange={(val) => setDeptForm((p) => ({ ...p, isActive: val }))}
+                      label="활성 부서로 사용"
+                      showStatusText={false}
+                      color="indigo"
+                    />
+                  </div>
+                </>
               )}
-
-              {!editingDept?.isRoot && (
-                <ToggleSwitch
-                  checked={deptForm.isActive}
-                  onChange={(val) => setDeptForm((p) => ({ ...p, isActive: val }))}
-                  label="활성 부서로 사용"
-                  showStatusText={false}
-                  color="indigo"
-                />
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
-                >
-                  {saving ? '저장 중...' : '저장'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ConsoleModal>
     </div>
   );
 });

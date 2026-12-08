@@ -16,9 +16,14 @@ import {
   Pin,
   ExternalLink,
 } from 'lucide-react';
-import type { DeskPinDto, DeskProjectDto } from '@lemail/shared-types';
+import type {
+  BoardWithMyPermissionDto,
+  DeskPinDto,
+  DeskProjectDto,
+} from '@lemail/shared-types';
 import { useAuth } from '../../contexts/AuthContext';
 import { deskApi } from '../../lib/deskApi';
+import { boardApi } from '../../lib/boardApi';
 
 interface DeskSidebarProps {
   sidebarOpen: boolean;
@@ -48,11 +53,21 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const [visitorExpanded, setVisitorExpanded] = useState<boolean>(Boolean(isVisitor));
   const [projects, setProjects] = useState<DeskProjectDto[]>([]);
   const [pins, setPins] = useState<DeskPinDto[]>([]);
+  const [boards, setBoards] = useState<BoardWithMyPermissionDto[]>([]);
 
   useEffect(() => {
+    if (!user?.id) {
+      setProjects([]);
+      setPins([]);
+      setBoards([]);
+      return;
+    }
     const load = () => {
       deskApi.listProjects().then(setProjects).catch(() => {});
       deskApi.listPins().then(setPins).catch(() => {});
+    };
+    const loadBoards = () => {
+      boardApi.listBoards().then(setBoards).catch(() => {});
     };
     const handleRefreshPins = (event: Event) => {
       const customEvent = event as CustomEvent<DeskPinDto[] | undefined>;
@@ -63,13 +78,16 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
       }
     };
     load();
+    loadBoards();
     window.addEventListener('desk:refresh-projects', load);
     window.addEventListener('desk:refresh-pins', handleRefreshPins);
+    window.addEventListener('board:refresh', loadBoards);
     return () => {
       window.removeEventListener('desk:refresh-projects', load);
       window.removeEventListener('desk:refresh-pins', handleRefreshPins);
+      window.removeEventListener('board:refresh', loadBoards);
     };
-  }, [pathname]);
+  }, [pathname, user?.id]);
 
   useEffect(() => {
     if (isBoard) {
@@ -264,18 +282,55 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
                     href="/board"
                     onClick={() => setSidebarOpen(false)}
                     className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
-                      isBoard
+                      pathname === '/board'
                         ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
                         : 'text-[#1d1d1f] hover:bg-black/[0.04]'
                     }`}
                   >
                     <ClipboardList
                       className={`h-3.5 w-3.5 ${
-                        isBoard ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                        pathname === '/board' ? 'text-[#0071e3]' : 'text-[#6e6e73]'
                       }`}
                     />
-                    <span>사내 공지·게시판</span>
+                    <span>전체 최신글</span>
                   </Link>
+
+                  {boards.length === 0 ? (
+                    <div className="px-3 py-1.5 text-[11px] text-[#86868b]">
+                      접근 가능한 게시판 없음
+                    </div>
+                  ) : (
+                    <div className="mt-1 space-y-0.5">
+                      {boards.map((b) => {
+                        const active = pathname?.startsWith(`/board/${b.id}`);
+                        return (
+                          <Link
+                            key={b.id}
+                            href={`/board/${b.id}`}
+                            onClick={() => setSidebarOpen(false)}
+                            className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-[11px] transition ${
+                              active
+                                ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                                : 'text-[#424245] hover:bg-black/[0.04]'
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className="h-2 w-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: b.color || '#0071e3' }}
+                              />
+                              <span className="truncate">{b.name}</span>
+                            </div>
+                            {Boolean(b.unreadMustReadCount && b.unreadMustReadCount > 0) && (
+                              <span className="shrink-0 rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                {b.unreadMustReadCount}
+                              </span>
+                            )}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

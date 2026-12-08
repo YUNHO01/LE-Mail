@@ -1464,3 +1464,276 @@ export interface DeskSseEvent {
   actorUserId: string;
   timestamp: string;
 }
+
+// ==========================================
+// Internal Bulletin Board (LEMail Board) Types
+// ==========================================
+export type BoardType = 'notice' | 'general' | 'qna' | 'anonymous';
+export type BoardPermissionSubjectType = 'tenant' | 'department' | 'user';
+export type BoardPermissionLevel = 'read' | 'write' | 'manage';
+export type BoardReportStatus = 'pending' | 'blinded' | 'dismissed' | 'restored';
+
+export interface BoardPermissionDto {
+  id: string;
+  tenantId: string;
+  boardId: string;
+  subjectType: BoardPermissionSubjectType;
+  subjectId: string | null;
+  subjectName?: string | null;
+  includeSubDepartments: boolean;
+  permissionLevel: BoardPermissionLevel;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardPermissionRuleInput {
+  subjectType: BoardPermissionSubjectType;
+  subjectId?: string | null;
+  includeSubDepartments?: boolean;
+  permissionLevel: BoardPermissionLevel;
+}
+
+export interface BoardDto {
+  id: string;
+  tenantId: string;
+  name: string;
+  slug?: string | null;
+  description?: string | null;
+  boardType: BoardType;
+  icon: string;
+  color: string;
+  allowComments: boolean;
+  allowReactions: boolean;
+  allowAttachments: boolean;
+  maxAttachmentSizeMb: number;
+  allowAnonymous: boolean;
+  requireReadReceipt: boolean;
+  allowPin: boolean;
+  prefixes: string[];
+  sortOrder: number;
+  isArchived: boolean;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardWithMyPermissionDto extends BoardDto {
+  myPermission: BoardPermissionLevel;
+  postCount?: number;
+  unreadMustReadCount?: number;
+}
+
+export interface AdminBoardDto extends BoardDto {
+  postCount: number;
+  permissionCount: number;
+  permissions?: BoardPermissionDto[];
+}
+
+export interface CreateBoardDto {
+  name: string;
+  slug?: string | null;
+  description?: string | null;
+  boardType?: BoardType;
+  icon?: string;
+  color?: string;
+  allowComments?: boolean;
+  allowReactions?: boolean;
+  allowAttachments?: boolean;
+  maxAttachmentSizeMb?: number;
+  allowAnonymous?: boolean;
+  requireReadReceipt?: boolean;
+  allowPin?: boolean;
+  prefixes?: string[];
+  sortOrder?: number;
+  permissions?: BoardPermissionRuleInput[];
+}
+
+export interface UpdateBoardDto {
+  name?: string;
+  slug?: string | null;
+  description?: string | null;
+  boardType?: BoardType;
+  icon?: string;
+  color?: string;
+  allowComments?: boolean;
+  allowReactions?: boolean;
+  allowAttachments?: boolean;
+  maxAttachmentSizeMb?: number;
+  allowAnonymous?: boolean;
+  requireReadReceipt?: boolean;
+  allowPin?: boolean;
+  prefixes?: string[];
+  sortOrder?: number;
+  isArchived?: boolean;
+}
+
+export interface ReorderBoardsDto {
+  boardIds: string[];
+}
+
+export interface SetBoardPermissionsDto {
+  permissions: BoardPermissionRuleInput[];
+}
+
+export interface BoardAttachmentDto {
+  id: string;
+  tenantId: string;
+  boardId: string;
+  postId?: string | null;
+  uploaderId?: string | null;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  isInline: boolean;
+  createdAt: string;
+}
+
+export interface BoardReactionSummaryDto {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+}
+
+export interface BoardPostDto {
+  id: string;
+  tenantId: string;
+  boardId: string;
+  boardName?: string;
+  authorId: string | null;
+  authorName: string;
+  authorDepartment?: string | null;
+  isMine: boolean;
+  isAnonymous: boolean;
+  prefix?: string | null;
+  title: string;
+  isPinned: boolean;
+  isMustRead: boolean;
+  isDraft: boolean;
+  isBlinded: boolean;
+  viewCount: number;
+  commentCount: number;
+  reactionCount: number;
+  attachmentCount?: number;
+  isReadByMe?: boolean;
+  isAcknowledgedByMe?: boolean;
+  isBookmarkedByMe?: boolean;
+  publishedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BoardPostDetailDto extends BoardPostDto {
+  contentHtml: string;
+  blindReason?: string | null;
+  attachments: BoardAttachmentDto[];
+  reactions: BoardReactionSummaryDto[];
+}
+
+export interface BoardPostListResponse {
+  items: BoardPostDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface BoardFeedResponse {
+  mustReadUnread: BoardPostDto[];
+  recentPosts: BoardPostDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface CreateBoardPostDto {
+  title: string;
+  contentHtml: string;
+  prefix?: string | null;
+  isAnonymous?: boolean;
+  isPinned?: boolean;
+  isMustRead?: boolean;
+  isDraft?: boolean;
+  attachmentIds?: string[];
+}
+
+export interface UpdateBoardPostDto {
+  title?: string;
+  contentHtml?: string;
+  prefix?: string | null;
+  isAnonymous?: boolean;
+  isPinned?: boolean;
+  isMustRead?: boolean;
+  isDraft?: boolean;
+  attachmentIds?: string[];
+}
+
+export interface BoardCommentDto {
+  id: string;
+  tenantId: string;
+  postId: string;
+  parentId?: string | null;
+  authorId: string | null;
+  authorName: string;
+  authorDepartment?: string | null;
+  isMine: boolean;
+  isAnonymous: boolean;
+  content: string;
+  isBlinded: boolean;
+  isDeleted: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardCommentDto {
+  content: string;
+  parentId?: string | null;
+  isAnonymous?: boolean;
+}
+
+export interface UpdateBoardCommentDto {
+  content: string;
+}
+
+export interface BoardReadReceiptUserDto {
+  userId: string;
+  userName: string;
+  departmentName?: string | null;
+  readAt: string;
+  acknowledgedAt?: string | null;
+}
+
+export interface BoardReadStatusResponse {
+  postId: string;
+  totalReadCount: number;
+  acknowledgedCount: number;
+  readers: BoardReadReceiptUserDto[];
+}
+
+export interface BoardReportDto {
+  id: string;
+  tenantId: string;
+  boardId: string;
+  boardName?: string;
+  postId: string;
+  postTitle?: string;
+  commentId?: string | null;
+  reporterId: string;
+  reporterName?: string;
+  reason: string;
+  detail?: string | null;
+  status: BoardReportStatus;
+  resolvedBy?: string | null;
+  resolvedNote?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+}
+
+export interface CreateBoardReportDto {
+  reason: string;
+  detail?: string | null;
+  commentId?: string | null;
+}
+
+export interface ResolveBoardReportDto {
+  action: 'blind' | 'dismiss' | 'restore';
+  note?: string | null;
+}

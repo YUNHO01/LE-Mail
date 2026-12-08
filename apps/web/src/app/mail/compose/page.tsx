@@ -1099,93 +1099,113 @@ function ComposeMailContent() {
             {/* Main Content: 2-column iCloud layout (Compose Canvas + Address Book Pane) */}
             <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
                 {/* Main Mail Form Canvas */}
-                <div className="flex-1 min-w-0 w-full h-full overflow-y-auto bg-white px-5 sm:px-8 py-5 space-y-4">
-                {/* Recipients Area */}
-                <div className="space-y-1">
-                    {/* TO */}
-                    <RecipientInput
-                        label="받는사람"
-                        fieldType="to"
-                        recipients={to}
-                        onChange={handleToChange}
-                        onDropRecipient={moveRecipient}
-                        placeholder="수신자 이메일 주소 입력 후 Enter"
-                        rightAction={toRightAction}
-                    />
-
-                    {/* CC */}
-                    {showCc && (
+                <div className="flex-1 min-w-0 w-full h-full overflow-y-auto bg-white p-5 sm:p-6 space-y-5">
+                {/* Card 1: 수신자 및 제목 */}
+                <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                    <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                        수신자 및 제목
+                    </div>
+                    <div className="divide-y divide-black/[0.05] text-[13px]">
+                        {/* TO */}
                         <RecipientInput
-                            label="참조 (Cc)"
-                            fieldType="cc"
-                            recipients={cc}
-                            onChange={handleCcChange}
+                            label="받는사람"
+                            fieldType="to"
+                            recipients={to}
+                            onChange={handleToChange}
                             onDropRecipient={moveRecipient}
-                            placeholder="참조 이메일 주소 입력 후 Enter"
-                            rightAction={ccRightAction}
+                            placeholder="수신자 이메일 주소 입력 후 Enter"
+                            rightAction={toRightAction}
                         />
-                    )}
 
-                    {/* BCC */}
-                    {showBcc && (
-                        <RecipientInput
-                            label="숨은참조"
-                            fieldType="bcc"
-                            recipients={bcc}
-                            onChange={handleBccChange}
-                            onDropRecipient={moveRecipient}
-                            placeholder="숨은참조 이메일 주소 입력 후 Enter"
-                            rightAction={bccRightAction}
-                        />
-                    )}
-
-                    {/* SUBJECT */}
-                    <div className="flex items-center gap-3 border-b border-black/[0.06] py-2.5 px-3 focus-within:border-[#0071e3] transition-all">
-                        <label className="w-20 text-xs font-medium text-[#86868b] shrink-0">
-                            제목
-                        </label>
-                        <input
-                            type="text"
-                            value={subject}
-                            onChange={(e) => {
-                                setSubject(e.target.value);
-                                setHasUserEdited(true);
-                            }}
-                            placeholder="메일 제목을 입력하세요"
-                            data-testid="compose-subject-input"
-                            className="flex-1 border-none bg-transparent py-1 text-sm font-medium text-[#1d1d1f] placeholder:text-[#86868b] focus:outline-none"
-                        />
-                        <button
-                            type="button"
-                            onClick={() => setIsImportant(!isImportant)}
-                            aria-pressed={isImportant}
-                            aria-label="중요 메일로 발송"
-                            title="중요 메일로 발송"
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition shrink-0 ${
-                                isImportant
-                                    ? 'bg-[#ff9500]/12 border-[#ff9500]/30 text-[#b25000]'
-                                    : 'bg-[#f5f5f7] border-black/[0.06] text-[#6e6e73] hover:bg-black/[0.05]'
-                            }`}
-                        >
-                            <Star
-                                className={`h-3.5 w-3.5 ${
-                                    isImportant ? 'fill-[#ff9500] text-[#ff9500]' : 'text-[#86868b]'
-                                }`}
+                        {/* CC */}
+                        {showCc && (
+                            <RecipientInput
+                                label="참조 (Cc)"
+                                fieldType="cc"
+                                recipients={cc}
+                                onChange={handleCcChange}
+                                onDropRecipient={moveRecipient}
+                                placeholder="참조 이메일 주소 입력 후 Enter"
+                                rightAction={ccRightAction}
                             />
-                            <span>중요</span>
-                        </button>
+                        )}
+
+                        {/* BCC */}
+                        {showBcc && (
+                            <RecipientInput
+                                label="숨은참조"
+                                fieldType="bcc"
+                                recipients={bcc}
+                                onChange={handleBccChange}
+                                onDropRecipient={moveRecipient}
+                                placeholder="숨은참조 이메일 주소 입력 후 Enter"
+                                rightAction={bccRightAction}
+                            />
+                        )}
+
+                        {/* SUBJECT */}
+                        <div className="px-4 py-2.5 flex items-center gap-3">
+                            <label className="w-20 text-xs text-[#86868b] shrink-0">
+                                제목
+                            </label>
+                            <input
+                                type="text"
+                                value={subject}
+                                onChange={(e) => {
+                                    setSubject(e.target.value);
+                                    setHasUserEdited(true);
+                                }}
+                                placeholder="메일 제목을 입력하세요"
+                                data-testid="compose-subject-input"
+                                className="flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setIsImportant(!isImportant)}
+                                aria-pressed={isImportant}
+                                aria-label="중요 메일로 발송"
+                                title="중요 메일로 발송"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition shrink-0 ${
+                                    isImportant
+                                        ? 'bg-[#ff9500]/12 border-[#ff9500]/30 text-[#b25000]'
+                                        : 'bg-[#f5f5f7] border-black/[0.06] text-[#6e6e73] hover:bg-black/[0.05]'
+                                }`}
+                            >
+                                <Star
+                                    className={`h-3.5 w-3.5 ${
+                                        isImportant ? 'fill-[#ff9500] text-[#ff9500]' : 'text-[#86868b]'
+                                    }`}
+                                />
+                                <span>중요</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
-                {/* 보안 메일 설정 섹션 */}
+                {/* Card 2: 보안 메일 설정 섹션 */}
                 <div
-                    className={`rounded-xl border transition-all ${
+                    className={`rounded-2xl border overflow-hidden transition-all ${
                         isSecure
-                            ? 'border-[#0071e3]/30 bg-[#007aff]/[0.05] p-4'
-                            : 'border-black/[0.06] bg-[#f5f5f7]/80 p-3 hover:border-black/[0.12]'
+                            ? 'border-[#0071e3]/30 bg-[#007aff]/[0.03]'
+                            : 'border-black/[0.08] bg-white'
                     }`}
                 >
-                    <div className="flex items-center justify-between gap-2">
+                    <div
+                        className={`px-4 py-2.5 border-b flex items-center justify-between gap-2 ${
+                            isSecure
+                                ? 'bg-[#007aff]/[0.06] border-[#0071e3]/15'
+                                : 'bg-black/[0.02] border-black/[0.06]'
+                        }`}
+                    >
+                        <span className="text-[11px] font-semibold text-[#6e6e73]">보안 메일 설정</span>
+                        {isSecure && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0071e3]/12 px-2 py-0.5 text-[11px] font-semibold text-[#0071e3]">
+                                <Lock className="h-3 w-3" />
+                                <span>암호화 보호 활성</span>
+                            </span>
+                        )}
+                    </div>
+                    <div className="px-4 py-3">
                         <ToggleSwitch
                             checked={isSecure}
                             onChange={(checked) => {
@@ -1199,23 +1219,17 @@ function ComposeMailContent() {
                             color="sky"
                             label={
                                 <span className="inline-flex items-center gap-1.5">
-                                    <ShieldCheck className={`h-4 w-4 ${isSecure ? 'text-sky-600' : 'text-slate-400'}`} />
-                                    <span className={`text-xs font-bold ${isSecure ? 'text-sky-950' : 'text-slate-700'}`}>
+                                    <ShieldCheck className={`h-4 w-4 ${isSecure ? 'text-[#0071e3]' : 'text-[#86868b]'}`} />
+                                    <span className={`text-xs font-semibold ${isSecure ? 'text-[#1d1d1f]' : 'text-[#6e6e73]'}`}>
                                         보안 메일로 발송 (본문 PDF 암호화 및 첨부파일 암호화 압축)
                                     </span>
                                 </span>
                             }
                         />
-                        {isSecure && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
-                                <Lock className="h-3 w-3" />
-                                <span>암호화 보호 활성</span>
-                            </span>
-                        )}
                     </div>
 
                     {isSecure && (
-                        <div className="mt-3.5 pt-3.5 border-t border-sky-200/60 space-y-3">
+                        <div className="px-4 pb-4 pt-3 border-t border-[#0071e3]/15 space-y-3">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
@@ -1290,44 +1304,54 @@ function ComposeMailContent() {
                     }}
                 />
 
-                {/* Rich Text Editor */}
-                <div
-                    className="relative"
-                    onKeyDownCapture={() => {
-                        bodyUserInteractedRef.current = true;
-                    }}
-                    onPasteCapture={() => {
-                        bodyUserInteractedRef.current = true;
-                    }}
-                    onPointerDownCapture={() => {
-                        bodyUserInteractedRef.current = true;
-                    }}
-                >
-                    {aiGenerating && (
-                        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 rounded-xl bg-white/75 backdrop-blur-[2px]">
-                            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0071e3]/20 border-t-[#0071e3]" />
-                            <p className="text-xs font-semibold text-[#0071e3]">
-                                AI가 메일 본문을 작성하고 있습니다...
-                            </p>
-                        </div>
-                    )}
-                    <MailEditor
-                        value={bodyHtml}
-                        onChange={handleBodyChange}
-                        placeholder="메일 본문을 자유롭게 작성하세요..."
-                        minHeight="500px"
-                    />
+                {/* Card 3: 메일 본문 */}
+                <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden transition-all focus-within:border-[#0071e3] focus-within:ring-2 focus-within:ring-[#0071e3]/15">
+                    <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                        본문
+                    </div>
+                    <div
+                        className="relative"
+                        onKeyDownCapture={() => {
+                            bodyUserInteractedRef.current = true;
+                        }}
+                        onPasteCapture={() => {
+                            bodyUserInteractedRef.current = true;
+                        }}
+                        onPointerDownCapture={() => {
+                            bodyUserInteractedRef.current = true;
+                        }}
+                    >
+                        {aiGenerating && (
+                            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-white/75 backdrop-blur-[2px]">
+                                <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0071e3]/20 border-t-[#0071e3]" />
+                                <p className="text-xs font-semibold text-[#0071e3]">
+                                    AI가 메일 본문을 작성하고 있습니다...
+                                </p>
+                            </div>
+                        )}
+                        <MailEditor
+                            value={bodyHtml}
+                            onChange={handleBodyChange}
+                            placeholder="메일 본문을 자유롭게 작성하세요..."
+                            minHeight="480px"
+                        />
+                    </div>
                 </div>
 
-                {/* Attachments Section */}
-                <div className="pt-2">
-                    <AttachmentUploader
-                        attachments={attachments}
-                        onChange={(next) => {
-                            setAttachments(next);
-                            setHasUserEdited(true);
-                        }}
-                    />
+                {/* Card 4: 첨부파일 */}
+                <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                    <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                        첨부파일
+                    </div>
+                    <div className="p-3">
+                        <AttachmentUploader
+                            attachments={attachments}
+                            onChange={(next) => {
+                                setAttachments(next);
+                                setHasUserEdited(true);
+                            }}
+                        />
+                    </div>
                 </div>
 
                 {/* Footer Actions */}

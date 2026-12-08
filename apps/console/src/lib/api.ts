@@ -43,6 +43,10 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
     throw new Error(errorBody.message || `API request failed with status ${response.status}`);
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return response.json();
 }
 
@@ -53,6 +57,64 @@ export const licenseApi = {
       method: 'POST',
       body: JSON.stringify({ licenseContent }),
     }),
+};
+
+export const adminBoardsApi = {
+  list: () => fetchApi<import('@lemail/shared-types').AdminBoardDto[]>('/admin/boards'),
+  create: (dto: import('@lemail/shared-types').CreateBoardDto) =>
+    fetchApi<import('@lemail/shared-types').AdminBoardDto>('/admin/boards', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+  update: (id: string, dto: import('@lemail/shared-types').UpdateBoardDto) =>
+    fetchApi<import('@lemail/shared-types').AdminBoardDto>(`/admin/boards/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(dto),
+    }),
+  reorder: (boardIds: string[]) =>
+    fetchApi<{ success: boolean }>('/admin/boards/reorder', {
+      method: 'PUT',
+      body: JSON.stringify({ boardIds }),
+    }),
+  delete: (id: string) =>
+    fetchApi<void>(`/admin/boards/${id}`, {
+      method: 'DELETE',
+    }),
+  getPermissions: (id: string) =>
+    fetchApi<import('@lemail/shared-types').BoardPermissionDto[]>(
+      `/admin/boards/${id}/permissions`,
+    ),
+  setPermissions: (
+    id: string,
+    permissions: import('@lemail/shared-types').BoardPermissionRuleInput[],
+  ) =>
+    fetchApi<import('@lemail/shared-types').BoardPermissionDto[]>(
+      `/admin/boards/${id}/permissions`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ permissions }),
+      },
+    ),
+  listReports: (params?: { status?: string; boardId?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.status) sp.set('status', params.status);
+    if (params?.boardId) sp.set('boardId', params.boardId);
+    const qs = sp.toString();
+    return fetchApi<import('@lemail/shared-types').BoardReportDto[]>(
+      `/admin/boards/reports${qs ? `?${qs}` : ''}`,
+    );
+  },
+  resolveReport: (
+    reportId: string,
+    dto: import('@lemail/shared-types').ResolveBoardReportDto,
+  ) =>
+    fetchApi<import('@lemail/shared-types').BoardReportDto>(
+      `/admin/boards/reports/${reportId}/resolve`,
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      },
+    ),
 };
 
 export const adminHolidaysApi = {

@@ -221,6 +221,15 @@ impl StorageService {
         format!("tenants/{tenant_id}/desk/{task_id}/{attachment_id}_{safe_filename}")
     }
 
+    pub fn tenant_board_attachment_key(
+        tenant_id: &str,
+        board_id: &str,
+        attachment_id: &str,
+        safe_filename: &str,
+    ) -> String {
+        format!("tenants/{tenant_id}/board/{board_id}/{attachment_id}_{safe_filename}")
+    }
+
     #[allow(dead_code)]
     pub fn tenant_drive_key(tenant_id: &str, file_id: &str, safe_filename: &str) -> String {
         format!("tenants/{tenant_id}/drive/{file_id}_{safe_filename}")

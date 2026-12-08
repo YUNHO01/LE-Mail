@@ -1,6 +1,6 @@
 {
     "name": "@lineedge/lemail-mcp-server",
-    "version": "1.0.1",
+    "version": "1.0.3",
     "description": "Model Context Protocol (MCP) Stdio server for LEMail",
     "type": "module",
     "main": "dist/index.js",
@@ -10,13 +10,14 @@
     },
     "files": [
         "dist",
+        "skills",
         "README.md"
     ],
     "publishConfig": {
         "access": "public"
     },
     "scripts": {
-        "build": "tsc",
+        "build": "node ../../scripts/sync-desk-skill.js && tsc",
         "dev": "tsc -w --preserveWatchOutput",
         "start": "node dist/index.js",
         "check-types": "tsc --noEmit",

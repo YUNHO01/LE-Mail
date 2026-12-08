@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { fetchApi } from '@/lib/api';
 import { DomainDto } from '@lemail/shared-types';
 import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown, ToggleSwitch } from '@/components/common';
+import { ConsoleModal } from '@/components/common/ConsoleModal';
 import { exportTableToExcel } from '@/lib/excel';
 import {
   Globe,
@@ -706,20 +707,44 @@ export default function DomainsPage() {
       </div>
 
       {/* Modal: 신규 도메인 등록 */}
-      {isModalOpen && (
-        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="text-lg font-bold text-slate-900 mb-2 flex items-center gap-2">
-              <Globe className="h-5 w-5 text-sky-600" />
-              <span>신규 도메인 등록</span>
-            </h3>
-            <p className="text-xs text-slate-500 mb-4">
-              등록된 도메인은 사서함 등록 및 메일 인바운드 수신 허용 도메인으로 사용됩니다.
-            </p>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  도메인명 (FQDN)
+      <ConsoleModal
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        closeDisabled={creating}
+        maxWidthClass="max-w-lg"
+        icon={<Globe className="h-4 w-4" />}
+        title="신규 도메인 등록"
+        subtitle="등록된 도메인은 사서함 등록 및 메일 인바운드 수신 허용 도메인으로 사용됩니다."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              form="console-domain-create-form"
+              disabled={creating}
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {creating ? '등록 중...' : '등록하기'}
+            </button>
+          </>
+        }
+      >
+        <form id="console-domain-create-form" onSubmit={handleCreate} className="p-6">
+          <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+            <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+              도메인 정보
+            </div>
+            <div className="divide-y divide-black/[0.05] text-[13px]">
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  도메인명 <span className="text-[#ff3b30]">*</span>
                 </label>
                 <input
                   type="text"
@@ -727,24 +752,21 @@ export default function DomainsPage() {
                   placeholder="예: lineedge.com 또는 mail.company.com"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 font-mono"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 font-mono text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  도메인 설명 (선택)
-                </label>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">설명</label>
                 <input
                   type="text"
-                  placeholder="예: 본사 공식 메일 도메인"
+                  placeholder="예: 본사 공식 메일 도메인 (선택)"
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-300 px-3 text-xs outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                 />
               </div>
-
-              <div className="pt-1">
+              <div className="px-4 py-3 flex items-center gap-3">
+                <span className="text-[#86868b] text-xs w-20 shrink-0">기본 지정</span>
                 <ToggleSwitch
                   id="defaultDomainCheckbox"
                   checked={isDefault}
@@ -753,32 +775,15 @@ export default function DomainsPage() {
                   color="indigo"
                 />
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 transition disabled:opacity-50"
-                >
-                  {creating ? '등록 중...' : '등록하기'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ConsoleModal>
 
       {/* Modal: DNS 설정 가이드 */}
       {selectedDomainForDns && (
-        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl border border-black/[0.08] animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between mb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -942,8 +947,8 @@ export default function DomainsPage() {
 
       {/* Modal: 도메인 DNS 보안 및 평판 실시간 진단 (Health Check) */}
       {selectedDomainForHealth && (
-        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 !mt-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl border border-black/[0.08] animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between mb-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">

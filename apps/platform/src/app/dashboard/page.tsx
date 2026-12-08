@@ -685,84 +685,117 @@ export default function SystemMonitoringPage() {
       {/* 오류 상세 보기 모달 */}
       {selectedError && (
         <div
-          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-[2px] p-4"
+          className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
+          onClick={() => setSelectedError(null)}
         >
           <div
-            className="w-full max-w-2xl rounded-2xl border border-black/[0.1] bg-white shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-black/[0.06] bg-[#fbfbfd]">
+            <div className="flex shrink-0 items-center justify-between px-5 py-3.5 border-b border-black/[0.08] bg-[#f5f5f7]">
               <div className="flex items-center gap-2.5">
                 <span
-                  className={`rounded border px-2 py-0.5 text-xs font-bold font-mono ${statusBadgeClass(selectedError.statusCode)}`}
+                  className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold font-mono ${statusBadgeClass(selectedError.statusCode)}`}
                 >
                   HTTP {selectedError.statusCode}
                 </span>
-                <h3 className="text-sm font-bold text-[#1d1d1f]">API 오류 상세 정보</h3>
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[#1d1d1f]">API 오류 상세 정보</h3>
+                  <p className="text-[11px] text-[#86868b]">요청 추적 및 오류 내역을 확인합니다.</p>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedError(null)}
-                className="rounded-lg p-1 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f]"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
                 aria-label="닫기"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4 text-xs">
+            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
               {detailLoading && (
                 <div className="text-[11px] text-[#86868b]">상세 정보를 불러오는 중...</div>
               )}
 
-              <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3.5 border border-slate-200/70">
-                <div>
-                  <div className="text-[11px] text-[#86868b]">Request ID</div>
-                  <div className="mt-0.5 font-mono text-[#1d1d1f] break-all">{selectedError.requestId}</div>
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                  요청 기본 정보
                 </div>
-                <div>
-                  <div className="text-[11px] text-[#86868b]">발생 시각</div>
-                  <div className="mt-0.5 font-mono text-[#1d1d1f]">{formatDateTime(selectedError.createdAt)}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#86868b]">오류 유형</div>
-                  <div className="mt-0.5 font-semibold text-rose-600">{selectedError.errorType}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#86868b]">응답 지연시간</div>
-                  <div className="mt-0.5 font-mono text-[#1d1d1f]">{selectedError.latencyMs} ms</div>
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[11px] font-semibold text-[#86868b] mb-1">요청 경로 (민감 파라미터 마스킹됨)</div>
-                <div className="rounded-lg bg-slate-900 text-slate-100 p-3 font-mono break-all">
-                  <span className="text-sky-400 mr-2">{selectedError.method}</span>
-                  <span>{selectedError.requestPath}</span>
-                </div>
-                <div className="mt-1 text-[11px] text-[#86868b] font-mono">
-                  라우트 패턴: {selectedError.routePattern}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[11px] font-semibold text-[#86868b] mb-1">오류 메시지</div>
-                <pre className="rounded-lg bg-rose-50 border border-rose-200 text-rose-900 p-3 font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
-                  {selectedError.errorMessage}
-                </pre>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-black/[0.06]">
-                <div>
-                  <div className="text-[11px] text-[#86868b]">클라이언트 IP</div>
-                  <div className="mt-0.5 font-mono text-[#1d1d1f]">{selectedError.clientIp ?? '-'}</div>
-                </div>
-                <div>
-                  <div className="text-[11px] text-[#86868b]">User-Agent</div>
-                  <div className="mt-0.5 font-mono text-[#1d1d1f] truncate" title={selectedError.userAgent ?? ''}>
-                    {selectedError.userAgent ?? '-'}
+                <div className="divide-y divide-black/[0.05]">
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-24 shrink-0">Request ID</span>
+                    <span className="font-mono text-[#1d1d1f] break-all">{selectedError.requestId}</span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-24 shrink-0">발생 시각</span>
+                    <span className="font-mono text-[#1d1d1f]">{formatDateTime(selectedError.createdAt)}</span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-24 shrink-0">오류 유형</span>
+                    <span className="font-semibold text-rose-600">{selectedError.errorType}</span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-24 shrink-0">응답 지연시간</span>
+                    <span className="font-mono text-[#1d1d1f]">{selectedError.latencyMs} ms</span>
                   </div>
                 </div>
               </div>
+
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                  요청 경로 (민감 파라미터 마스킹됨)
+                </div>
+                <div className="p-3.5 space-y-1.5">
+                  <div className="rounded-lg bg-slate-900 text-slate-100 p-3 font-mono break-all">
+                    <span className="text-sky-400 mr-2">{selectedError.method}</span>
+                    <span>{selectedError.requestPath}</span>
+                  </div>
+                  <div className="text-[11px] text-[#86868b] font-mono">
+                    라우트 패턴: {selectedError.routePattern}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                  오류 메시지
+                </div>
+                <div className="p-3.5">
+                  <pre className="rounded-lg bg-rose-50 border border-rose-200 text-rose-900 p-3 font-mono whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+                    {selectedError.errorMessage}
+                  </pre>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                  클라이언트 환경
+                </div>
+                <div className="divide-y divide-black/[0.05]">
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-24 shrink-0">클라이언트 IP</span>
+                    <span className="font-mono text-[#1d1d1f]">{selectedError.clientIp ?? '-'}</span>
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <span className="text-[#86868b] text-xs w-24 shrink-0">User-Agent</span>
+                    <span className="font-mono text-[#1d1d1f] truncate" title={selectedError.userAgent ?? ''}>
+                      {selectedError.userAgent ?? '-'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center justify-end px-6 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
+              <button
+                type="button"
+                onClick={() => setSelectedError(null)}
+                className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98]"
+              >
+                닫기
+              </button>
             </div>
           </div>
         </div>

@@ -239,6 +239,7 @@ async fn authenticate_and_issue(
         email: email.clone(),
         role: role.clone(),
         exp: (now.timestamp() as usize) + ttl_secs,
+        is_mcp: false,
     };
 
     let access_token = encode(
@@ -597,6 +598,7 @@ pub async fn exchange_api_key(
         email: email.clone(),
         role: role.clone(),
         exp: (Utc::now().timestamp() + expires_in) as usize,
+        is_mcp: true,
     };
     let access_token = encode(
         &Header::default(),
@@ -1038,6 +1040,7 @@ pub async fn webauthn_login_options(
         email: "webauthn-challenge".to_string(),
         role: "CHALLENGE".to_string(),
         exp: (Utc::now().timestamp() as usize) + 300,
+        is_mcp: false,
     };
     let challenge_token = encode(
         &Header::default(),
@@ -1169,6 +1172,7 @@ pub async fn webauthn_login_verify(
         email: email.clone(),
         role: role.clone(),
         exp: (Utc::now().timestamp() as usize) + ttl_secs,
+        is_mcp: false,
     };
     let access_token = encode(
         &Header::default(),

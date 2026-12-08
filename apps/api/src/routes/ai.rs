@@ -61,7 +61,7 @@ fn strip_html_tags(html: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-async fn call_ai_provider(
+pub(crate) async fn call_ai_provider(
     provider: &str,
     model: &str,
     api_key: &str,
@@ -318,7 +318,7 @@ async fn call_ai_provider_with_image(
     }
 }
 
-async fn fetch_ai_policy_for_tenant(
+pub(crate) async fn fetch_ai_policy_for_tenant(
     db: &sqlx::MySqlPool,
     tenant_id: &str,
 ) -> (bool, bool, Vec<String>, i64) {
@@ -974,13 +974,19 @@ fn normalize_plain_text(raw: &str) -> String {
     }
 }
 
-#[utoipa::path(post, path = "/api/ai/mail/draft", tag = "AI", security(("bearerAuth" = [])), responses((status = 200, description = "AI 메일 초안 생성")))]
-pub async fn draft_mail_ai(
-    user: AuthUser,
-    State(state): State<AppState>,
-    Json(body): Json<serde_json::Value>,
+#[derive(Clone, Copy)]
+enum DraftAiTarget {
+    Mail,
+    Board,
+}
+
+async fn run_draft_ai_inner(
+    state: &AppState,
+    user: &AuthUser,
+    body: &serde_json::Value,
+    target: DraftAiTarget,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let (_, _, _, _, default_tone, _) = load_user_ai_config(&state, &user, false).await?;
+    let (_, _, _, _, default_tone, _) = load_user_ai_config(state, user, false).await?;
     let mode = body.get("mode").and_then(|v| v.as_str()).unwrap_or("compose");
     let prompt_txt = body
         .get("prompt")
@@ -988,6 +994,7 @@ pub async fn draft_mail_ai(
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let subject = body.get("subject").and_then(|v| v.as_str()).unwrap_or("");
+    let board_name = body.get("boardName").and_then(|v| v.as_str()).unwrap_or("");
     let original_raw = body
         .get("originalBody")
         .or_else(|| body.get("originalContent"))
@@ -1005,30 +1012,50 @@ pub async fn draft_mail_ai(
         .and_then(|v| v.as_str())
         .unwrap_or("ko");
 
-    let mode_instruction = match mode.to_lowercase().as_str() {
-        "reply" => format!(
-            "원본 메일에 대한 정중하고 명확한 답장 초안을 {lang} 언어로 작성하세요. (어조: {tone})"
-        ),
-        "translate" => format!(
-            "원본 메일의 제목과 본문을 자연스러운 {lang} 언어로 번역하세요. 원문의 의미와 서식을 유지하세요."
-        ),
-        "polish" => format!(
-            "작성 중인 메일 내용을 자연스럽고 매끄러운 문체({tone}, 언어: {lang})로 다듬어 주세요."
-        ),
-        _ => format!(
-            "요청사항을 바탕으로 이메일 제목과 본문 초안을 {lang} 언어로 작성하세요. (어조: {tone})"
-        ),
+    let mode_instruction = match target {
+        DraftAiTarget::Mail => match mode.to_lowercase().as_str() {
+            "reply" => format!(
+                "원본 메일에 대한 정중하고 명확한 답장 초안을 {lang} 언어로 작성하세요. (어조: {tone})"
+            ),
+            "translate" => format!(
+                "원본 메일의 제목과 본문을 자연스러운 {lang} 언어로 번역하세요. 원문의 의미와 서식을 유지하세요."
+            ),
+            "polish" => format!(
+                "작성 중인 메일 내용을 자연스럽고 매끄러운 문체({tone}, 언어: {lang})로 다듬어 주세요."
+            ),
+            _ => format!(
+                "요청사항을 바탕으로 이메일 제목과 본문 초안을 {lang} 언어로 작성하세요. (어조: {tone})"
+            ),
+        },
+        DraftAiTarget::Board => match mode.to_lowercase().as_str() {
+            "translate" => format!(
+                "원본 사내 게시판 게시글의 제목과 본문을 자연스러운 {lang} 언어로 번역하세요. 원문의 의미와 서식을 유지하세요."
+            ),
+            "polish" => format!(
+                "작성 중인 사내 게시판 게시글 내용을 자연스럽고 명확한 문체({tone}, 언어: {lang})로 다듬어 주세요."
+            ),
+            _ => format!(
+                "요청사항을 바탕으로 사내 게시판 게시글 제목과 본문 초안을 {lang} 언어로 작성하세요. (어조: {tone})"
+            ),
+        },
+    };
+
+    let board_context = if matches!(target, DraftAiTarget::Board) && !board_name.trim().is_empty() {
+        format!("게시판 이름: {board_name}\n")
+    } else {
+        String::new()
     };
 
     let full_prompt = format!(
         "{mode_instruction}\n\
          반드시 아래 JSON 형식으로만 응답하세요 (마크다운 코드블록 없이 순수 JSON 권장):\n\
          {{\"subject\":\"제목\",\"body\":\"본문 내용\"}}\n\n\
+         {board_context}\
          요청사항: {prompt_txt}\n\
          원본 제목: {subject}\n\
          원본 본문:\n{original}"
     );
-    let raw = run_user_ai_prompt(&state, &user, &full_prompt, false).await?;
+    let raw = run_user_ai_prompt(state, user, &full_prompt, false).await?;
     let cleaned = strip_json_fence(&raw);
     if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(cleaned) {
         let out_subject = parsed
@@ -1051,6 +1078,24 @@ pub async fn draft_mail_ai(
         "body": raw,
         "content": raw,
     })))
+}
+
+#[utoipa::path(post, path = "/api/ai/mail/draft", tag = "AI", security(("bearerAuth" = [])), responses((status = 200, description = "AI 메일 초안 생성")))]
+pub async fn draft_mail_ai(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    run_draft_ai_inner(&state, &user, &body, DraftAiTarget::Mail).await
+}
+
+#[utoipa::path(post, path = "/api/ai/board/draft", tag = "AI", security(("bearerAuth" = [])), responses((status = 200, description = "AI 게시판 게시글 초안 생성")))]
+pub async fn draft_board_ai(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    run_draft_ai_inner(&state, &user, &body, DraftAiTarget::Board).await
 }
 
 fn parse_data_url_image(data_url: &str) -> Option<(String, String)> {

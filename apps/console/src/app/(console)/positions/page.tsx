@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Award, Plus, RefreshCw, X, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { OrgRankDto, OrgTitleDto, RankPresetType } from '@lemail/shared-types';
 import { PageHeader, SelectDropdown } from '@/components/common';
+import { ConsoleModal } from '@/components/common/ConsoleModal';
 import { orgApi } from '@/lib/api';
 
 interface RankFormState {
@@ -584,57 +585,72 @@ export default function PositionsPage() {
       </div>
 
       {/* 직급 등록/수정 모달 */}
-      {rankModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <h3 className="text-base font-bold text-slate-900">
-                {editingRank ? '직급 수정' : '직급 추가'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setRankModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      <ConsoleModal
+        open={rankModalOpen}
+        onClose={() => setRankModalOpen(false)}
+        closeDisabled={rankSaving}
+        maxWidthClass="max-w-lg"
+        icon={<Award className="h-4 w-4" />}
+        title={editingRank ? '직급 수정' : '직급 추가'}
+        subtitle="조직 내 직급(직위) 서열과 코드를 관리합니다."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={rankSaving}
+              onClick={() => setRankModalOpen(false)}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              form="console-rank-save-form"
+              disabled={rankSaving}
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {rankSaving ? '저장 중...' : '저장'}
+            </button>
+          </>
+        }
+      >
+        <form id="console-rank-save-form" onSubmit={handleSaveRank} className="p-6">
+          <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+            <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+              직급 정보
             </div>
-
-            <form onSubmit={handleSaveRank} className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    레벨 (서열) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={rankForm.level}
-                    onChange={(e) => setRankForm({ ...rankForm, level: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
-                    placeholder="예: 10"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    직위코드 <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={50}
-                    value={rankForm.code}
-                    onChange={(e) => setRankForm({ ...rankForm, code: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
-                    placeholder="예: GEN_10"
-                  />
-                </div>
+            <div className="divide-y divide-black/[0.05] text-[13px]">
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  레벨(서열) <span className="text-[#ff3b30]">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={rankForm.level}
+                  onChange={(e) => setRankForm({ ...rankForm, level: e.target.value })}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  placeholder="예: 10"
+                />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  직위명 <span className="text-rose-500">*</span>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  직위코드 <span className="text-[#ff3b30]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={50}
+                  value={rankForm.code}
+                  onChange={(e) => setRankForm({ ...rankForm, code: e.target.value })}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  placeholder="예: GEN_10"
+                />
+              </div>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  직위명 <span className="text-[#ff3b30]">*</span>
                 </label>
                 <input
                   type="text"
@@ -642,125 +658,105 @@ export default function PositionsPage() {
                   maxLength={100}
                   value={rankForm.name}
                   onChange={(e) => setRankForm({ ...rankForm, name: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                   placeholder="예: 과장"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">설명</label>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">설명</label>
                 <input
                   type="text"
                   maxLength={255}
                   value={rankForm.description}
                   onChange={(e) => setRankForm({ ...rankForm, description: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                   placeholder="직급에 대한 설명을 입력하세요."
                 />
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setRankModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={rankSaving}
-                  className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
-                >
-                  {rankSaving ? '저장 중...' : '저장'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ConsoleModal>
 
       {/* 직책 등록/수정 모달 */}
-      {titleModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <h3 className="text-base font-bold text-slate-900">
-                {editingTitle ? '직책 수정' : '직책 추가'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setTitleModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
+      <ConsoleModal
+        open={titleModalOpen}
+        onClose={() => setTitleModalOpen(false)}
+        closeDisabled={titleSaving}
+        maxWidthClass="max-w-lg"
+        icon={<Award className="h-4 w-4" />}
+        title={editingTitle ? '직책 수정' : '직책 추가'}
+        subtitle="조직 내 직책(역할) 정보와 순서를 관리합니다."
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={titleSaving}
+              onClick={() => setTitleModalOpen(false)}
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              form="console-title-save-form"
+              disabled={titleSaving}
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
+            >
+              {titleSaving ? '저장 중...' : '저장'}
+            </button>
+          </>
+        }
+      >
+        <form id="console-title-save-form" onSubmit={handleSaveTitle} className="p-6">
+          <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+            <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+              직책 정보
             </div>
-
-            <form onSubmit={handleSaveTitle} className="p-5 space-y-4">
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    순서 (서열) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={titleForm.sortOrder}
-                    onChange={(e) => setTitleForm({ ...titleForm, sortOrder: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
-                    placeholder="예: 10"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    직책명 <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={titleForm.name}
-                    onChange={(e) => setTitleForm({ ...titleForm, name: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
-                    placeholder="예: 팀장"
-                  />
-                </div>
+            <div className="divide-y divide-black/[0.05] text-[13px]">
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  순서(서열) <span className="text-[#ff3b30]">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={titleForm.sortOrder}
+                  onChange={(e) => setTitleForm({ ...titleForm, sortOrder: e.target.value })}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  placeholder="예: 10"
+                />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">설명</label>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">
+                  직책명 <span className="text-[#ff3b30]">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={titleForm.name}
+                  onChange={(e) => setTitleForm({ ...titleForm, name: e.target.value })}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  placeholder="예: 팀장"
+                />
+              </div>
+              <div className="px-4 py-2.5 flex items-center gap-3">
+                <label className="text-[#86868b] text-xs w-20 shrink-0">설명</label>
                 <input
                   type="text"
                   maxLength={255}
                   value={titleForm.description}
                   onChange={(e) => setTitleForm({ ...titleForm, description: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                   placeholder="직책에 대한 설명을 입력하세요."
                 />
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setTitleModalOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={titleSaving}
-                  className="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
-                >
-                  {titleSaving ? '저장 중...' : '저장'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+        </form>
+      </ConsoleModal>
     </div>
   );
 }

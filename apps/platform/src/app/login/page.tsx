@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Mail, Lock, ArrowRight, AlertCircle, ShieldCheck, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 export default function PlatformLoginPage() {
   const router = useRouter();
@@ -54,7 +54,7 @@ export default function PlatformLoginPage() {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-12 sm:px-6">
-      {/* 배경 오피스 이미지 및 딤드 오버레이 (Console과 동일) */}
+      {/* SaaS 플랫폼 운영 콘솔 배경 이미지 및 딤드 오버레이 */}
       <div className="absolute inset-0 -z-10">
         <Image
           src="/images/login-bg.jpg"
@@ -64,22 +64,27 @@ export default function PlatformLoginPage() {
           className="object-cover object-center"
           sizes="100vw"
         />
-        <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]" />
+        <div className="absolute inset-0 bg-slate-950/35 backdrop-blur-[2px]" />
       </div>
 
       {/* Top Brand Header */}
       <div className="mb-8 flex flex-col items-center text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-500/30 ring-4 ring-white/20">
-          <ShieldCheck className="h-8 w-8" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-blue-800 text-white shadow-xl shadow-blue-600/30 ring-4 ring-white/20">
+          <svg viewBox="0 0 40 40" className="h-9 w-9" fill="none" aria-hidden="true">
+            <path
+              d="M14.5 29H27.5C30.8 29 33.5 26.4 33.5 23.2C33.5 20.3 31.3 17.9 28.4 17.5C27.5 13.4 23.9 10.5 19.6 10.5C14.7 10.5 10.8 14.3 10.6 19.1C8.3 19.8 6.5 21.9 6.5 24.4C6.5 27 8.6 29 11.3 29H14.5Z"
+              fill="white"
+            />
+            <circle cx="16.5" cy="22" r="2" fill="#1D4ED8" />
+            <circle cx="23.5" cy="22" r="2" fill="#1D4ED8" />
+            <circle cx="20" cy="17" r="2" fill="#1D4ED8" />
+            <path d="M16.5 22L20 17L23.5 22H16.5Z" stroke="#1D4ED8" strokeWidth="1.5" strokeLinejoin="round" />
+            <circle cx="31.5" cy="11.5" r="4" fill="#60A5FA" />
+          </svg>
         </div>
-        <div className="mt-4 flex items-center gap-2">
-          <h1 className="text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
-            LEMail
-          </h1>
-          <span className="rounded-md bg-blue-500/30 border border-blue-300/50 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-blue-100">
-            Platform
-          </span>
-        </div>
+        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
+          LE Mail 플랫폼 콘솔
+        </h1>
         <p className="mt-1.5 text-xs font-medium text-slate-200 drop-shadow-sm sm:text-sm">
           SaaS 전체 테넌트 · 요금제 운영 콘솔
         </p>
@@ -87,27 +92,25 @@ export default function PlatformLoginPage() {
 
       {/* Main Login Card */}
       <div className="w-full max-w-[420px] rounded-3xl border border-white/40 bg-white/95 p-8 shadow-2xl backdrop-blur-md sm:p-10">
-        <div className="mb-6">
-          <h2 className="text-xl font-bold text-[#1d1d1f]">플랫폼 운영자 로그인</h2>
-          <p className="mt-1 text-xs text-[#86868b]">
-            PLATFORM_ADMIN 권한 계정으로 로그인하세요.
-          </p>
+        <div className="flex items-center gap-2 text-xl font-bold text-slate-900">
+          <Lock className="h-5 w-5 text-blue-600" />
+          <span>플랫폼 운영자 로그인</span>
         </div>
 
         {error && (
-          <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-            <AlertCircle className="h-4 w-4 shrink-0 text-red-500 mt-0.5" />
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+            <AlertCircle className="h-4 w-4 flex-shrink-0 text-rose-500" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#1d1d1f] mb-1.5">
+            <label className="block text-xs font-semibold text-slate-700">
               운영자 이메일
             </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#86868b]" />
+            <div className="relative mt-1.5">
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="email"
                 required
@@ -115,31 +118,31 @@ export default function PlatformLoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="platform@lemail.cloud"
-                className="form-input w-full pl-10 py-2.5 rounded-xl"
+                className="w-full rounded-xl border border-blue-100 bg-blue-50/60 py-3 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#1d1d1f] mb-1.5">
+            <label className="block text-xs font-semibold text-slate-700">
               비밀번호
             </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#86868b]" />
+            <div className="relative mt-1.5">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="비밀번호를 입력하세요"
-                className="form-input w-full pl-10 pr-10 py-2.5 rounded-xl"
+                placeholder="••••••••••••"
+                className="w-full rounded-xl border border-blue-100 bg-blue-50/60 py-3 pl-10 pr-10 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#86868b] hover:text-[#1d1d1f]"
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-700"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -149,7 +152,7 @@ export default function PlatformLoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="btn-primary w-full py-3 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-500/20 disabled:opacity-60 mt-2"
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-semibold text-white shadow-md shadow-blue-600/30 transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/40 disabled:opacity-50"
           >
             <span>{loading ? '인증 확인 중...' : '플랫폼 콘솔 로그인'}</span>
             {!loading && <ArrowRight className="h-4 w-4" />}

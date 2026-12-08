@@ -520,11 +520,20 @@ LE-Mail/
 │   └── sync-workspace-deps.js    # 릴리즈 시 워크스페이스 내부 의존성 동기화
 ├── tools/
 │   └── license-issuer/           # 엔터프라이즈 라이선스 키 생성 및 발급 CLI
-├── docs/                         # 시스템 용량 산정, HA 구성, OS별 설치 가이드
+├── docs/                         # 시스템 용량 산정, HA 구성, OS별 설치 가이드, 사내 게시판 기획/UX 명세(`board-spec.md`, `board-ux-design.md`)
 ├── ecosystem.config.js           # PM2 6개 서비스 통합 운영 설정 (USE_IMAP_V2 지원)
 ├── CHANGELOG.md                  # standard-version 자동 생성 변경 이력
 └── package.json                  # 모노레포 루트 패키지 설정
 ```
+
+---
+
+## 📋 사내 게시판 (LEMail Board)
+
+- **사용자 화면 (`apps/desk`)**: `/board` (필독 공지·전체 최신글·북마크), `/board/[boardId]` (목록·말머리·검색·임시저장함), `/board/[boardId]/new`·`edit` (`QuillEditor` 리치 에디터·인라인 이미지·드래그앤드롭 멀티 첨부), `/board/[boardId]/[postId]` (1인 1회 조회수·필독 읽음 확인·열람 현황·2단계 댓글/대댓글·반응·신고·AI 3줄 요약)
+- **관리자 화면 (`apps/console`)**: `/boards`에서 게시판 생성·수정·정렬·보관 및 **전사(`tenant`)·부서(`department`, 하위 부서 포함 옵션)·개별 사용자(`user`)** 단위 `read`/`write`/`manage` 권한 관리, 신고/블라인드 처리, `/billing`에서 `board` 서비스 스토리지 사용량 확인
+- **백엔드 API (`apps/api`)**: `/api/boards/*`, `/api/admin/boards/*` (OpenAPI `/api/docs` 등록, 테넌트 통합 스토리지 `service_code="board"` 쿼터 403 차단 및 사용량 증감, 비동기 웹 푸시 알림 연동)
+- **상세 문서**: [사내 게시판 정책 명세서](docs/board-spec.md) · [사내 게시판 UX/UI 설계서](docs/board-ux-design.md)
 
 ---
 

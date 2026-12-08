@@ -1310,17 +1310,17 @@ export default function UsersManagementPage() {
 
       {/* Modal: 신규 사용자 등록 (주소록 스타일 그룹핑) */}
       {isCreateModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-black/[0.08] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* 고정 헤더 */}
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-50/80 border-b border-slate-200/80">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                  <UserPlus className="h-4.5 w-4.5" />
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#f5f5f7] border-b border-black/[0.08]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
+                  <UserPlus className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">신규 사용자 등록</h3>
-                  <p className="text-[11px] text-slate-500">
+                  <h3 className="text-[14px] font-semibold text-[#1d1d1f]">신규 사용자 등록</h3>
+                  <p className="text-[11px] text-[#86868b]">
                     등록된 활성 도메인을 기반으로 사용자 계정 및 사서함을 생성합니다.
                   </p>
                 </div>
@@ -1328,7 +1328,7 @@ export default function UsersManagementPage() {
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1647,17 +1647,17 @@ export default function UsersManagementPage() {
 
       {/* Modal: 사용자 정보 수정 (주소록 스타일 그룹핑) */}
       {isEditModalOpen && targetUser && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-black/[0.08] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* 고정 헤더 */}
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-50/80 border-b border-slate-200/80">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#f5f5f7] border-b border-black/[0.08]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
                   <Pencil className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">사용자 정보 수정</h3>
-                  <p className="text-[11px] text-slate-500">
+                  <h3 className="text-[14px] font-semibold text-[#1d1d1f]">사용자 정보 수정</h3>
+                  <p className="text-[11px] text-[#86868b]">
                     사용자 프로필, 소속 및 사서함 환경 설정 정보를 수정합니다.
                   </p>
                 </div>
@@ -1665,7 +1665,7 @@ export default function UsersManagementPage() {
               <button
                 type="button"
                 onClick={() => setIsEditModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1982,14 +1982,16 @@ export default function UsersManagementPage() {
 
       {/* 메일함 용량 일괄 변경 모달 */}
       {isBulkQuotaOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/80">
-              <div className="flex items-center gap-2">
-                <HardDrive className="h-4 w-4 text-sky-600" />
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#f5f5f7] border-b border-black/[0.08]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
+                  <HardDrive className="h-4 w-4" />
+                </div>
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">메일함 용량 일괄 변경</h2>
-                  <p className="text-[11px] text-slate-500">
+                  <h2 className="text-[14px] font-semibold text-[#1d1d1f]">메일함 용량 일괄 변경</h2>
+                  <p className="text-[11px] text-[#86868b]">
                     방안 B 엄격 배정 기준에 따라 테넌트 통합 가용 용량 내에서 일괄 변경합니다.
                   </p>
                 </div>
@@ -1997,7 +1999,7 @@ export default function UsersManagementPage() {
               <button
                 type="button"
                 onClick={() => !bulkQuotaSaving && setIsBulkQuotaOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
               >
                 <X className="h-4 w-4" />
               </button>

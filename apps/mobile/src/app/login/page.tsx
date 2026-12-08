@@ -4,15 +4,13 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatBrandName } from '@lemail/shared-types';
 import { Mail, Lock, ArrowRight, AlertCircle, Info, Fingerprint } from 'lucide-react';
 import { BIOMETRIC_HINT_EMAIL_KEY, isBiometricSupported } from '../../lib/webauthn';
 
 function MobileLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login, loginWithBiometric, isAuthenticated, isLoading, licenseStatus } = useAuth();
-  const brandName = formatBrandName(licenseStatus);
+  const { login, loginWithBiometric, isAuthenticated, isLoading } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -121,75 +119,91 @@ function MobileLoginForm() {
         <div className="absolute inset-0 bg-slate-900/55 backdrop-blur-[2px]" />
       </div>
 
-      <div className="mb-6 flex flex-col items-center text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-600 text-white shadow-xl shadow-sky-500/30 ring-4 ring-white/20">
-          <Mail className="h-7 w-7" />
+      <div className="mb-8 flex flex-col items-center text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-xl shadow-sky-500/30 ring-4 ring-white/20">
+          <svg viewBox="0 0 40 40" className="h-9 w-9" fill="none" aria-hidden="true">
+            <rect x="6" y="10" width="28" height="20" rx="4" fill="white" />
+            <path
+              d="M8.5 12.5L20 21.5L31.5 12.5"
+              stroke="#0284C7"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="32.5" cy="11.5" r="4" fill="#38BDF8" />
+          </svg>
         </div>
-        <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-white drop-shadow-md">
-          {brandName}
+        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
+          LE Mail 모바일
         </h1>
-        <p className="mt-1 text-xs font-medium text-slate-200 drop-shadow-sm">
+        <p className="mt-1.5 text-xs font-medium text-slate-200 drop-shadow-sm sm:text-sm">
           언제 어디서나 안전하게 접속하는 기업용 웹메일
         </p>
       </div>
 
-      <div className="w-full max-w-sm rounded-3xl border border-white/40 bg-white/95 p-6 shadow-2xl backdrop-blur-md">
-        <div className="flex items-center gap-2 text-lg font-bold text-slate-900">
-          <Lock className="h-5 w-5 text-sky-600" />
+      <div className="w-full max-w-[420px] rounded-3xl border border-white/40 bg-white/95 p-8 shadow-2xl backdrop-blur-md sm:p-10">
+        <div className="flex items-center gap-2 text-xl font-bold text-slate-900">
+          <Lock className="h-5 w-5 text-blue-600" />
           <span>로그인</span>
         </div>
 
         {infoMessage && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-            <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+            <Info className="h-4 w-4 flex-shrink-0 text-amber-600" />
             <span>{infoMessage}</span>
           </div>
         )}
 
         {error && (
-          <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
-            <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-red-600" />
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+            <AlertCircle className="h-4 w-4 flex-shrink-0 text-rose-500" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label htmlFor="email" className="block text-xs font-semibold text-slate-700">
-              이메일 주소
+              이메일 또는 계정
             </label>
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-            />
+            <div className="relative mt-1.5">
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                id="email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@lineedge.com"
+                className="w-full rounded-xl border border-blue-100 bg-blue-50/60 py-3 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+              />
+            </div>
           </div>
 
           <div>
             <label htmlFor="password" className="block text-xs font-semibold text-slate-700">
               비밀번호
             </label>
-            <input
-              id="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="비밀번호를 입력하세요"
-              className="mt-1.5 block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-            />
+            <div className="relative mt-1.5">
+              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                id="password"
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••••••"
+                className="w-full rounded-xl border border-blue-100 bg-blue-50/60 py-3 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+              />
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={isBusy}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-3 text-sm font-semibold text-white shadow-md shadow-sky-600/25 transition hover:bg-sky-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3.5 text-sm font-semibold text-white shadow-md shadow-blue-600/30 transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500/40 disabled:opacity-50"
           >
             <span>
               {loginPhase === 'redirecting'

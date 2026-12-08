@@ -271,7 +271,7 @@ pub async fn list_tenants(
                 ts.`storage_override_bytes`,
                 COALESCE(tuc.`storage_used_bytes`, 0) AS `storage_used_bytes`,
                 COALESCE(tss_mail.`used_bytes`, 0) AS `mail_used_bytes`,
-                COALESCE(tuc.`mcp_call_count`, 0) AS `mcp_call_count`,
+                CASE WHEN tuc.`mcp_month_key` = DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m') THEN COALESCE(tuc.`mcp_call_count`, 0) ELSE 0 END AS `mcp_call_count`,
                 (SELECT COUNT(*) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `active_users`,
                 (SELECT CAST(COALESCE(SUM(u.`mailbox_quota_mb`), 0) AS SIGNED) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `mailbox_quota_total_mb`
          FROM `tenants` t
@@ -974,15 +974,24 @@ pub async fn get_my_subscription(
     .fetch_optional(&state.db)
     .await?;
 
+    let current_month_key = Utc::now().format("%Y-%m").to_string();
     let (storage_used_bytes, mcp_month_key, mcp_call_count) = if let Some(r) = usage_row {
+        let stored_month = r
+            .try_get::<String, _>("mcp_month_key")
+            .unwrap_or_else(|_| current_month_key.clone());
+        let stored_count = r.try_get::<i32, _>("mcp_call_count").unwrap_or(0);
+        let effective_count = if stored_month == current_month_key {
+            stored_count
+        } else {
+            0
+        };
         (
             r.try_get::<i64, _>("storage_used_bytes").unwrap_or(0),
-            r.try_get::<String, _>("mcp_month_key")
-                .unwrap_or_else(|_| Utc::now().format("%Y-%m").to_string()),
-            r.try_get::<i32, _>("mcp_call_count").unwrap_or(0),
+            current_month_key,
+            effective_count,
         )
     } else {
-        (0, Utc::now().format("%Y-%m").to_string(), 0)
+        (0, current_month_key, 0)
     };
 
     Ok(Json(serde_json::json!({

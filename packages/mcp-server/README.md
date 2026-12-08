@@ -1,12 +1,12 @@
 # @lineedge/lemail-mcp-server
 
-LEMail(메일·주소록·캘린더)을 Claude Desktop, Cursor 등 로컬 AI 클라이언트와 연동하기 위한 Model Context Protocol (MCP) Stdio 서버입니다.
+LEMail(메일·주소록·캘린더·업무 데스크 Desk)을 Antigravity IDE, Antigravity CLI, Claude Desktop, Cursor 등 AI 클라이언트와 연동하기 위한 Model Context Protocol (MCP) Stdio 서버입니다.
 
 ## 환경 변수
 - `LEMAIL_API_URL`: LEMail API 주소 (기본값: `http://localhost:9200/api`)
 - `LEMAIL_API_KEY`: 웹메일 **환경설정 > MCP 연동**에서 발급받은 개인 API Key (`lem_...`)
 
-## Claude Desktop 설정 예시 (`claude_desktop_config.json`)
+## MCP 클라이언트 설정 예시 (`mcp_config.json` / `claude_desktop_config.json`)
 ```json
 {
   "mcpServers": {
@@ -24,3 +24,24 @@ LEMail(메일·주소록·캘린더)을 Claude Desktop, Cursor 등 로컬 AI 클
   }
 }
 ```
+
+## Antigravity / Antigravity CLI 제품 개발 스킬 설치 (`desk-product-dev`)
+
+이 패키지에는 LEMail Desk를 이용한 **제품 기획·자동 등록(Mode 1)** 및 **`구현대기` 레인 순차 자동 구현(Mode 2)** 표준 절차(`SKILL.md`)가 내장되어 있습니다.
+
+```bash
+# 1) 글로벌 설치 (권장: ~/.gemini/config/skills/desk-product-dev/SKILL.md — 모든 프로젝트에서 자동 인식)
+npx @lineedge/lemail-mcp-server install-skill
+
+# 2) 현재 제품 워크스페이스에 설치 (.agent/skills/desk-product-dev/SKILL.md — Git 팀 공유용)
+npx @lineedge/lemail-mcp-server install-skill --workspace
+
+# 3) 스킬 원문 출력
+npx @lineedge/lemail-mcp-server install-skill --print
+```
+
+> 스킬 파일을 별도 설치하지 않은 환경에서도 MCP 리소스 `lemail://desk/workflow-skill` 또는 프롬프트 `desk_product_dev_workflow`를 통해 동일한 워크플로우 지침을 불러올 수 있습니다.
+
+## 주요 Desk MCP 도구
+- **조회 (`mcp:read`)**: `desk_list_projects`, `desk_get_project_context`, `desk_list_tasks`, `desk_get_task_detail`
+- **생성/수정 (`mcp:write`)**: `desk_bootstrap_project`(프로젝트·6단계 레인·업무유형·사이클·모듈·라벨·업무 일괄 생성), `desk_create_task`, `desk_update_task`, `desk_move_task_lane`, `desk_archive_task`, `desk_add_task_comment`, `desk_create_lane`, `desk_create_task_kind`, `desk_create_cycle`, `desk_create_module`, `desk_create_label`

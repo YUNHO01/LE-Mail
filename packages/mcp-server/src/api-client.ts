@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { LemailMcpConfig } from './config.js';
 
 export type McpScope = 'mcp:read' | 'mcp:write';
@@ -5,11 +7,20 @@ export type McpScope = 'mcp:read' | 'mcp:write';
 export class LemailApiClient {
   private token: string | null = null;
   private scopes: McpScope[] = ['mcp:read', 'mcp:write'];
+  private readonly invocationStorage = new AsyncLocalStorage<string>();
 
   constructor(private readonly config: LemailMcpConfig) {
     if (config.apiToken) {
       this.token = config.apiToken;
     }
+  }
+
+  runWithInvocation<T>(fn: () => T): T {
+    const existing = this.invocationStorage.getStore();
+    if (existing) {
+      return fn();
+    }
+    return this.invocationStorage.run(randomUUID(), fn);
   }
 
   private async ensureAuth(): Promise<void> {
@@ -72,12 +83,16 @@ export class LemailApiClient {
     await this.ensureAuth();
     const url = `${this.config.apiUrl}${path.startsWith('/') ? path : `/${path}`}`;
 
+    const invocationId = this.invocationStorage.getStore() || randomUUID();
+
     const doFetch = async () =>
       fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${this.token}`,
+          'X-MCP-Client': 'lemail-mcp-server',
+          'X-MCP-Invocation-Id': invocationId,
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });

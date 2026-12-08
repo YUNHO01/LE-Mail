@@ -6,7 +6,12 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use utoipa::ToSchema;
+
+static MCP_INVOCATION_DEDUP: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+const MCP_INVOCATION_DEDUP_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +71,7 @@ fn default_enterprise_features() -> HashMap<String, bool> {
         ("contacts".to_string(), true),
         ("drive".to_string(), true),
         ("kanban".to_string(), true),
+        ("board".to_string(), true),
         ("meeting_notes".to_string(), true),
         ("leave".to_string(), true),
         ("approval".to_string(), true),
@@ -473,6 +479,69 @@ pub async fn check_mailbox_quota_allocation(
     Ok(())
 }
 
+pub async fn consume_mcp_quota_with_dedup(
+    state: &AppState,
+    tenant_id: &str,
+    invocation_id: Option<&str>,
+) -> Result<(), AppError> {
+    let valid_inv_id = invocation_id
+        .map(str::trim)
+        .filter(|id| id.len() >= 8 && id.len() <= 128);
+
+    let Some(inv_id) = valid_inv_id else {
+        return consume_mcp_quota(state, tenant_id).await;
+    };
+
+    let dedup_key = format!("mcp_inv:{tenant_id}:{inv_id}");
+    if let Some(ref redis_client) = state.redis {
+        let mut conn = redis_client.clone();
+        let acquired: Option<String> = redis::cmd("SET")
+            .arg(&dedup_key)
+            .arg("1")
+            .arg("NX")
+            .arg("EX")
+            .arg(MCP_INVOCATION_DEDUP_TTL.as_secs())
+            .query_async(&mut conn)
+            .await
+            .unwrap_or_else(|_| Some("OK".to_string()));
+
+        if acquired.is_none() {
+            return Ok(());
+        }
+
+        if let Err(err) = consume_mcp_quota(state, tenant_id).await {
+            let _: Result<(), _> = redis::cmd("DEL")
+                .arg(&dedup_key)
+                .query_async(&mut conn)
+                .await;
+            return Err(err);
+        }
+        return Ok(());
+    }
+
+    let cache = MCP_INVOCATION_DEDUP.get_or_init(|| Mutex::new(HashMap::new()));
+    let now = Instant::now();
+    {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() > 2048 {
+            guard.retain(|_, exp| *exp > now);
+        }
+        if let Some(exp) = guard.get(&dedup_key) {
+            if *exp > now {
+                return Ok(());
+            }
+        }
+        guard.insert(dedup_key.clone(), now + MCP_INVOCATION_DEDUP_TTL);
+    }
+
+    if let Err(err) = consume_mcp_quota(state, tenant_id).await {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        guard.remove(&dedup_key);
+        return Err(err);
+    }
+    Ok(())
+}
+
 pub async fn consume_mcp_quota(state: &AppState, tenant_id: &str) -> Result<(), AppError> {
     let ent = get_entitlement(state, tenant_id).await?;
     if ent.is_suspended || ent.is_expired {
@@ -483,7 +552,7 @@ pub async fn consume_mcp_quota(state: &AppState, tenant_id: &str) -> Result<(), 
     let count: i64 = if let Some(ref redis_client) = state.redis {
         let mut conn = redis_client.clone();
         let rkey = format!("mcp_quota:{tenant_id}:{month_key}");
-        let val: i64 = redis::cmd("INCR")
+        let mut val: i64 = redis::cmd("INCR")
             .arg(&rkey)
             .query_async(&mut conn)
             .await
@@ -494,10 +563,29 @@ pub async fn consume_mcp_quota(state: &AppState, tenant_id: &str) -> Result<(), 
                 .arg(35 * 86400)
                 .query_async(&mut conn)
                 .await;
+
+            // Redis 재시작/만료 시 같은 월의 MySQL 기존 카운트를 복구하여 덮어쓰기 방지
+            if let Ok(Some(existing_count)) = sqlx::query_scalar::<_, i32>(
+                "SELECT `mcp_call_count` FROM `tenant_usage_counters` WHERE `tenant_id` = ? AND `mcp_month_key` = ? LIMIT 1",
+            )
+            .bind(tenant_id)
+            .bind(&month_key)
+            .fetch_optional(&state.db)
+            .await
+            {
+                if existing_count > 0 {
+                    val = redis::cmd("INCRBY")
+                        .arg(&rkey)
+                        .arg(existing_count)
+                        .query_async(&mut conn)
+                        .await
+                        .unwrap_or(existing_count as i64 + 1);
+                }
+            }
         }
         val
     } else {
-        let _ = sqlx::query(
+        sqlx::query(
             "INSERT INTO `tenant_usage_counters` (`tenant_id`, `mcp_month_key`, `mcp_call_count`)
              VALUES (?, ?, 1)
              ON DUPLICATE KEY UPDATE
@@ -507,7 +595,7 @@ pub async fn consume_mcp_quota(state: &AppState, tenant_id: &str) -> Result<(), 
         .bind(tenant_id)
         .bind(&month_key)
         .execute(&state.db)
-        .await;
+        .await?;
 
         sqlx::query_scalar::<_, i32>(
             "SELECT `mcp_call_count` FROM `tenant_usage_counters` WHERE `tenant_id` = ? LIMIT 1",
@@ -525,23 +613,23 @@ pub async fn consume_mcp_quota(state: &AppState, tenant_id: &str) -> Result<(), 
         )));
     }
 
-    // Periodically mirror Redis counter to MySQL
+    // Mirror Redis counter to MySQL synchronously so dashboard reflects updates immediately
     if state.redis.is_some() {
-        let db = state.db.clone();
-        let tid = tenant_id.to_string();
-        let mk = month_key;
-        tokio::spawn(async move {
-            let _ = sqlx::query(
-                "INSERT INTO `tenant_usage_counters` (`tenant_id`, `mcp_month_key`, `mcp_call_count`)
-                 VALUES (?, ?, ?)
-                 ON DUPLICATE KEY UPDATE `mcp_month_key` = VALUES(`mcp_month_key`), `mcp_call_count` = VALUES(`mcp_call_count`)",
-            )
-            .bind(tid)
-            .bind(mk)
-            .bind(count as i32)
-            .execute(&db)
-            .await;
-        });
+        if let Err(err) = sqlx::query(
+            "INSERT INTO `tenant_usage_counters` (`tenant_id`, `mcp_month_key`, `mcp_call_count`)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               `mcp_call_count` = IF(`mcp_month_key` = VALUES(`mcp_month_key`), GREATEST(`mcp_call_count`, VALUES(`mcp_call_count`)), VALUES(`mcp_call_count`)),
+               `mcp_month_key` = VALUES(`mcp_month_key`)",
+        )
+        .bind(tenant_id)
+        .bind(&month_key)
+        .bind(count as i32)
+        .execute(&state.db)
+        .await
+        {
+            tracing::warn!(tenant_id = %tenant_id, error = %err, "Failed to mirror MCP call count to MySQL");
+        }
     }
 
     Ok(())

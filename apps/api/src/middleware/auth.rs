@@ -31,6 +31,8 @@ pub struct JwtClaims {
     pub email: String,
     pub role: String,
     pub exp: usize,
+    #[serde(default)]
+    pub is_mcp: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,19 +54,6 @@ pub struct AdminUser(pub AuthUser);
 pub struct PlatformAdminUser(pub AuthUser);
 
 fn extract_token_from_parts(parts: &Parts) -> Option<String> {
-    if let Some(cookie_hdr) = parts.headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
-        for pair in cookie_hdr.split(';') {
-            if let Some((k, v)) = pair.split_once('=') {
-                if k.trim() == AUTH_COOKIE_NAME {
-                    let val = v.trim();
-                    if !val.is_empty() {
-                        return Some(val.to_string());
-                    }
-                }
-            }
-        }
-    }
-
     if let Some(auth_hdr) = parts
         .headers
         .get(header::AUTHORIZATION)
@@ -74,6 +63,19 @@ fn extract_token_from_parts(parts: &Parts) -> Option<String> {
             let t = token.trim();
             if !t.is_empty() {
                 return Some(t.to_string());
+            }
+        }
+    }
+
+    if let Some(cookie_hdr) = parts.headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for pair in cookie_hdr.split(';') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k.trim() == AUTH_COOKIE_NAME {
+                    let val = v.trim();
+                    if !val.is_empty() {
+                        return Some(val.to_string());
+                    }
+                }
             }
         }
     }
@@ -120,11 +122,37 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(AppError::Forbidden("소속 조직(테넌트)이 정지되었거나 비활성화되었습니다.".to_string()));
         }
 
+        let tenant_id = row
+            .try_get::<String, _>("tenant_id")
+            .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string());
+
+        let path = parts.uri.path();
+        let is_mcp_endpoint = path.starts_with("/mcp/") || path.starts_with("/api/mcp/");
+        let has_mcp_client_header = parts
+            .headers
+            .get("x-mcp-client")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+
+        if !is_mcp_endpoint && (decoded.claims.is_mcp || has_mcp_client_header) {
+            let invocation_id = parts
+                .headers
+                .get("x-mcp-invocation-id")
+                .and_then(|v| v.to_str().ok())
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty());
+            crate::services::entitlement::consume_mcp_quota_with_dedup(
+                state,
+                &tenant_id,
+                invocation_id,
+            )
+            .await?;
+        }
+
         Ok(AuthUser {
             id: row.try_get("id").unwrap_or_default(),
-            tenant_id: row
-                .try_get::<String, _>("tenant_id")
-                .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string()),
+            tenant_id,
             email: row.try_get("email").unwrap_or_default(),
             name: row.try_get("name").unwrap_or_default(),
             role,

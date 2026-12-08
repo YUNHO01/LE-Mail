@@ -4,14 +4,12 @@ import React, { useState, useEffect, Suspense } from 'react';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
-import { formatBrandName } from '@lemail/shared-types';
-import { Mail, Lock, ArrowRight, AlertCircle, Info, ShieldCheck } from 'lucide-react';
+import { Mail, Lock, ArrowRight, AlertCircle, Info } from 'lucide-react';
 
 function ConsoleLoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { login, licenseStatus, isAuthenticated, isAdmin, isLoading } = useAuth();
-  const brandName = formatBrandName(licenseStatus);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,7 +83,7 @@ function ConsoleLoginForm() {
 
   return (
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-12 sm:px-6">
-      {/* 배경 오피스 이미지 및 딤드 오버레이 (웹메일과 동일) */}
+      {/* 엔터프라이즈 시스템 관리 콘솔 배경 이미지 및 딤드 오버레이 */}
       <div className="absolute inset-0 -z-10">
         <Image
           src="/images/login-bg.jpg"
@@ -95,22 +93,26 @@ function ConsoleLoginForm() {
           className="object-cover object-center"
           sizes="100vw"
         />
-        <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[2px]" />
+        <div className="absolute inset-0 bg-slate-950/35 backdrop-blur-[2px]" />
       </div>
 
       {/* Top Brand Header */}
       <div className="mb-8 flex flex-col items-center text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-500/30 ring-4 ring-white/20">
-          <ShieldCheck className="h-8 w-8" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-slate-800 text-white shadow-xl shadow-blue-600/30 ring-4 ring-white/20">
+          <svg viewBox="0 0 40 40" className="h-9 w-9" fill="none" aria-hidden="true">
+            <path
+              d="M20 6L32 10.5V19.2C32 26.5 26.9 32.8 20 34.8C13.1 32.8 8 26.5 8 19.2V10.5L20 6Z"
+              fill="white"
+            />
+            <rect x="14.5" y="15.5" width="11" height="2.4" rx="1.2" fill="#1D4ED8" />
+            <rect x="14.5" y="19.8" width="7.5" height="2.4" rx="1.2" fill="#1D4ED8" />
+            <rect x="14.5" y="24.1" width="11" height="2.4" rx="1.2" fill="#1D4ED8" />
+            <circle cx="31.5" cy="10.5" r="4" fill="#34D399" />
+          </svg>
         </div>
-        <div className="mt-4 flex items-center gap-2">
-          <h1 className="text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
-            {brandName}
-          </h1>
-          <span className="rounded-md bg-blue-500/30 border border-blue-300/50 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-blue-100">
-            Admin
-          </span>
-        </div>
+        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
+          LE Mail 관리 콘솔
+        </h1>
         <p className="mt-1.5 text-xs font-medium text-slate-200 drop-shadow-sm sm:text-sm">
           시스템 관리자 전용 운영 콘솔
         </p>
@@ -118,18 +120,10 @@ function ConsoleLoginForm() {
 
       {/* Main Login Card */}
       <div className="w-full max-w-[420px] rounded-3xl border border-white/40 bg-white/95 p-8 shadow-2xl backdrop-blur-md sm:p-10">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xl font-bold text-slate-900">
-            <Lock className="h-5 w-5 text-blue-600" />
-            <span>관리자 로그인</span>
-          </div>
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-200">
-            SYSTEM_ADMIN
-          </span>
+        <div className="flex items-center gap-2 text-xl font-bold text-slate-900">
+          <Lock className="h-5 w-5 text-blue-600" />
+          <span>관리자 로그인</span>
         </div>
-        <p className="mt-1.5 text-xs text-slate-500">
-          시스템 관리자 권한이 부여된 계정으로만 로그인할 수 있습니다.
-        </p>
 
         {infoMessage && (
           <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">

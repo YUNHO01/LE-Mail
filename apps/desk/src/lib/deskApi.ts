@@ -72,6 +72,9 @@ export const deskApi = {
   getProject: (idOrKey: string) =>
     request<DeskProjectDto>(`/desk/projects/${encodeURIComponent(idOrKey)}`),
 
+  deleteProject: (projectId: string) =>
+    request<void>(`/desk/projects/${projectId}`, { method: 'DELETE' }),
+
   listMembers: (projectId: string) =>
     request<DeskProjectMemberDto[]>(`/desk/projects/${projectId}/members`),
 
@@ -140,6 +143,17 @@ export const deskApi = {
     request<DeskTaskCommentDto>(`/desk/tasks/${taskId}/comments`, {
       method: 'POST',
       body: JSON.stringify({ content }),
+    }),
+
+  updateComment: (taskId: string, commentId: string, content: string) =>
+    request<DeskTaskCommentDto>(`/desk/tasks/${taskId}/comments/${commentId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ content }),
+    }),
+
+  deleteComment: (taskId: string, commentId: string) =>
+    request<void>(`/desk/tasks/${taskId}/comments/${commentId}`, {
+      method: 'DELETE',
     }),
 
   listHistory: (taskId: string) =>

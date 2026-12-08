@@ -20,6 +20,7 @@ import {
   ChevronDown,
   Plus,
   Trash,
+  X,
 } from 'lucide-react';
 
 interface MailFolderTreeProps {
@@ -617,41 +618,62 @@ export const MailFolderTree: React.FC<MailFolderTreeProps> = ({ onSelectFolder }
 
       {/* 새 편지함 생성 모달 */}
       {createModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-black/[0.08] p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-[#1d1d1f] mb-1">새 편지함 만들기</h3>
-            <p className="text-xs text-[#6e6e73] mb-4">
-              상위 편지함: <span className="text-[#0071e3] font-semibold">{targetParentFolder?.name}</span>
-            </p>
+        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-black/[0.08] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-black/[0.08] px-5 py-3.5 bg-[#f5f5f7]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3] shrink-0">
+                  <Folder className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-[14px] font-semibold text-[#1d1d1f] truncate">새 편지함 만들기</h3>
+                  <p className="text-[11px] text-[#86868b] truncate">
+                    상위: <span className="text-[#0071e3] font-medium">{targetParentFolder?.name}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
             <form onSubmit={handleCreateFolder}>
-              <div className="mb-5">
-                <label className="block text-xs font-semibold text-[#1d1d1f] mb-1.5">
-                  편지함 이름
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="예: 프로젝트 A, 영수증"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  className="w-full rounded-lg bg-[#f5f5f7] border border-black/[0.08] px-3.5 py-2 text-sm text-[#1d1d1f] placeholder-[#86868b] outline-none transition focus:border-[#0071e3] focus:bg-white focus:ring-2 focus:ring-[#0071e3]/15"
-                />
+              <div className="p-5">
+                <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                  <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                    편지함 정보
+                  </div>
+                  <div className="px-4 py-2.5 flex items-center gap-3">
+                    <label className="text-[#86868b] text-xs w-16 shrink-0">이름</label>
+                    <input
+                      type="text"
+                      required
+                      autoFocus
+                      placeholder="예: 프로젝트 A, 영수증"
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end gap-2 px-5 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="rounded-lg px-3.5 py-2 text-xs font-semibold text-[#6e6e73] hover:bg-black/[0.05] transition"
+                  className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={creating || !newFolderName.trim()}
-                  className="rounded-lg bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#0062c4] disabled:opacity-50 transition"
+                  className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ed] active:scale-[0.98] disabled:opacity-50 transition"
                 >
                   {creating ? '생성 중...' : '만들기'}
                 </button>

@@ -1,6 +1,7 @@
 pub mod ai;
 pub mod auth;
 pub mod backup;
+pub mod board;
 pub mod calendar;
 pub mod contacts;
 pub mod desk;
@@ -68,6 +69,8 @@ impl Modify for SecurityAddon {
         (name = "Contacts", description = "주소록 및 그룹 관리"),
         (name = "Calendar", description = "일정 및 캘린더 관리"),
         (name = "Desk", description = "업무 데스크 칸반 보드 및 협업 관리"),
+        (name = "Board", description = "사내 게시판 조회·작성·댓글·첨부·읽음 확인"),
+        (name = "AdminBoard", description = "관리자 사내 게시판·권한(전사/부서/사용자)·신고 관리"),
         (name = "Holidays", description = "시스템 공휴일 관리"),
         (name = "MailBackup", description = "메일 ZIP 백업 및 다운로드"),
         (name = "Push", description = "웹 푸시 알림 구독 및 설정"),
@@ -253,6 +256,7 @@ impl Modify for SecurityAddon {
         ai::summarize_mail,
         ai::test_ai_settings,
         ai::draft_mail_ai,
+        ai::draft_board_ai,
         ai::analyze_image_ai,
         ai::parse_contacts_ai,
         ai::parse_calendar_ai,
@@ -278,6 +282,7 @@ impl Modify for SecurityAddon {
         desk::search_desk,
         desk::list_projects,
         desk::create_project,
+        desk::bootstrap_project,
         desk::get_project,
         desk::update_project,
         desk::delete_project,
@@ -293,7 +298,43 @@ impl Modify for SecurityAddon {
         desk::restore_task,
         desk::list_comments,
         desk::create_comment,
+        desk::update_comment,
+        desk::delete_comment,
         desk::list_history,
+        // Board & AdminBoard
+        board::admin_list_boards,
+        board::admin_create_board,
+        board::admin_update_board,
+        board::admin_reorder_boards,
+        board::admin_delete_board,
+        board::admin_get_board_permissions,
+        board::admin_set_board_permissions,
+        board::list_my_boards,
+        board::get_board,
+        board::get_board_feed,
+        board::list_board_posts,
+        board::list_board_drafts,
+        board::get_board_post,
+        board::create_board_post,
+        board::update_board_post,
+        board::delete_board_post,
+        board::toggle_pin_post,
+        board::upload_board_attachment,
+        board::download_board_attachment,
+        board::delete_board_attachment,
+        board::list_board_comments,
+        board::create_board_comment,
+        board::update_board_comment,
+        board::delete_board_comment,
+        board::toggle_board_reaction,
+        board::toggle_board_bookmark,
+        board::list_board_bookmarks,
+        board::acknowledge_board_post,
+        board::get_board_post_reads,
+        board::create_board_report,
+        board::admin_list_board_reports,
+        board::admin_resolve_board_report,
+        board::summarize_board_post_ai,
         desk::list_modules,
         desk::create_module,
         desk::list_cycles,
@@ -428,6 +469,10 @@ impl Modify for SecurityAddon {
         desk::DeskUserDto,
         desk::UploadDeskAttachmentDto,
         desk::DeskTaskKindDto,
+        desk::BootstrapDeskProjectDto,
+        desk::BootstrapDeskTaskKindDto,
+        desk::BootstrapDeskTaskItemDto,
+        desk::BootstrapDeskProjectResponse,
         desk::CreateDeskTaskKindDto,
         desk::UpdateDeskTaskKindDto,
     ))
@@ -768,6 +813,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/ai/mail/summarize", post(ai::summarize_mail))
         .route("/ai/mail/summarize/{mail_id}", get(ai::get_mail_summary))
         .route("/ai/mail/draft", post(ai::draft_mail_ai))
+        .route("/ai/board/draft", post(ai::draft_board_ai))
         .route("/ai/mail/analyze-image", post(ai::analyze_image_ai))
         .route("/ai/contacts/parse", post(ai::parse_contacts_ai))
         .route("/ai/calendar/parse", post(ai::parse_calendar_ai))
@@ -825,6 +871,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/desk/home", get(desk::get_desk_home))
         .route("/desk/search", get(desk::search_desk))
         .route("/desk/projects", get(desk::list_projects).post(desk::create_project))
+        .route("/desk/projects/bootstrap", post(desk::bootstrap_project))
         .route(
             "/desk/projects/{id}",
             get(desk::get_project)
@@ -853,6 +900,88 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/tasks/{task_id}/comments",
             get(desk::list_comments).post(desk::create_comment),
+        )
+        .route(
+            "/desk/tasks/{task_id}/comments/{comment_id}",
+            put(desk::update_comment).delete(desk::delete_comment),
+        )
+        // Board & AdminBoard
+        .route(
+            "/admin/boards",
+            get(board::admin_list_boards).post(board::admin_create_board),
+        )
+        .route("/admin/boards/reorder", put(board::admin_reorder_boards))
+        .route("/admin/boards/reports", get(board::admin_list_board_reports))
+        .route(
+            "/admin/boards/reports/{report_id}/resolve",
+            post(board::admin_resolve_board_report),
+        )
+        .route(
+            "/admin/boards/{id}",
+            put(board::admin_update_board).delete(board::admin_delete_board),
+        )
+        .route(
+            "/admin/boards/{id}/permissions",
+            get(board::admin_get_board_permissions).put(board::admin_set_board_permissions),
+        )
+        .route("/boards", get(board::list_my_boards))
+        .route("/boards/feed", get(board::get_board_feed))
+        .route("/boards/bookmarks", get(board::list_board_bookmarks))
+        .route("/boards/{id}", get(board::get_board))
+        .route(
+            "/boards/{board_id}/posts",
+            get(board::list_board_posts).post(board::create_board_post),
+        )
+        .route("/boards/{board_id}/drafts", get(board::list_board_drafts))
+        .route(
+            "/boards/{board_id}/posts/{post_id}",
+            get(board::get_board_post)
+                .put(board::update_board_post)
+                .delete(board::delete_board_post),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/pin",
+            post(board::toggle_pin_post),
+        )
+        .route(
+            "/boards/{board_id}/attachments",
+            post(board::upload_board_attachment),
+        )
+        .route(
+            "/boards/{board_id}/attachments/{attachment_id}",
+            get(board::download_board_attachment).delete(board::delete_board_attachment),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/comments",
+            get(board::list_board_comments).post(board::create_board_comment),
+        )
+        .route(
+            "/boards/{board_id}/comments/{comment_id}",
+            put(board::update_board_comment).delete(board::delete_board_comment),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/reactions",
+            post(board::toggle_board_reaction),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/bookmark",
+            post(board::toggle_board_bookmark),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/acknowledge",
+            post(board::acknowledge_board_post),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/reads",
+            get(board::get_board_post_reads),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/report",
+            post(board::create_board_report),
+        )
+        .route(
+            "/boards/{board_id}/posts/{post_id}/ai-summary",
+            post(board::summarize_board_post_ai),
         )
         .route("/desk/tasks/{task_id}/history", get(desk::list_history))
         .route(

@@ -10,6 +10,9 @@ import {
   Search,
   Trash2,
   SlidersHorizontal,
+  AlertTriangle,
+  X,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -131,13 +134,19 @@ export default function ProjectSpacePage() {
   const [inviteQuery, setInviteQuery] = useState('');
   const [inviteFocused, setInviteFocused] = useState(false);
   const [inviteRole, setInviteRole] = useState<'member' | 'viewer' | 'owner'>('member');
+  const [showDeleteProjectModal, setShowDeleteProjectModal] = useState(false);
+  const [deleteConfirmKey, setDeleteConfirmKey] = useState('');
+  const [deletingProject, setDeletingProject] = useState(false);
+  const [deleteProjectError, setDeleteProjectError] = useState('');
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const loadSpace = useCallback(async () => {
+  const loadSpace = useCallback(async (isRefresh = false) => {
     if (!keyOrId) return;
-    setLoading(true);
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
     setError('');
     try {
       const proj = await deskApi.getProject(keyOrId);
@@ -176,11 +185,19 @@ export default function ProjectSpacePage() {
       if (initialTaskId) {
         const found = taskList.find((t) => t.id === initialTaskId);
         if (found) setSelectedTask(found);
+      } else {
+        setSelectedTask((prev) => {
+          if (!prev) return null;
+          const found = taskList.find((t) => t.id === prev.id);
+          if (!found || found.laneId !== prev.laneId) return null;
+          return found;
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '프로젝트를 불러오지 못했습니다.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [keyOrId, initialTaskId]);
 
@@ -191,7 +208,7 @@ export default function ProjectSpacePage() {
   useEffect(() => {
     const es = new EventSource('/api/desk/events', { withCredentials: true });
     es.addEventListener('desk_update', () => {
-      loadSpace();
+      loadSpace(true);
     });
     return () => es.close();
   }, [loadSpace]);
@@ -212,6 +229,7 @@ export default function ProjectSpacePage() {
 
   const canWrite = project?.myRole === 'owner' || project?.myRole === 'member';
   const isOwner = project?.myRole === 'owner';
+  const isOriginalOwner = Boolean(project && currentUser && project.ownerId === currentUser.id);
   const assignableUserIds = project
     ? Array.from(
         new Set([
@@ -243,6 +261,10 @@ export default function ProjectSpacePage() {
 
     const targetLane = lanes.find((l) => l.id === targetLaneId);
     if (!targetLane) return;
+
+    if (selectedTask?.id === targetTask.id) {
+      setSelectedTask(null);
+    }
 
     setTasks((prev) =>
       prev.map((t) =>
@@ -513,61 +535,77 @@ export default function ProjectSpacePage() {
             )}
           </div>
 
-          <div className="relative">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowDisplayMenu((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-md border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
+              onClick={() => {
+                loadSpace(true);
+                window.dispatchEvent(new Event('desk:refresh-projects'));
+              }}
+              disabled={refreshing}
+              title="새로고침"
+              aria-label="새로고침"
+              className="inline-flex items-center justify-center rounded-md border border-black/[0.08] bg-white p-1.5 text-[#6e6e73] hover:bg-black/[0.03] hover:text-[#1d1d1f] disabled:opacity-50 transition"
             >
-              <SlidersHorizontal className="h-3 w-3 text-[#6e6e73]" />
-              <span>표시 옵션</span>
+              <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
 
-            {showDisplayMenu && (
-              <div className="absolute right-0 top-8 z-30 w-52 rounded-xl border border-black/[0.1] bg-white p-3 shadow-lg space-y-2.5 text-xs">
-                <div>
-                  <div className="mb-1 text-[11px] font-semibold text-[#86868b]">카드 밀도</div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(['compact', 'normal', 'comfort'] as const).map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setCardDensity(d)}
-                        className={`rounded py-1 text-[11px] font-medium ${
-                          cardDensity === d
-                            ? 'bg-[#0071e3] text-white'
-                            : 'bg-[#f5f5f7] text-[#424245]'
-                        }`}
-                      >
-                        {d === 'compact' ? '좁게' : d === 'normal' ? '보통' : '넓게'}
-                      </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowDisplayMenu((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-md border border-black/[0.08] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
+              >
+                <SlidersHorizontal className="h-3 w-3 text-[#6e6e73]" />
+                <span>표시 옵션</span>
+              </button>
+
+              {showDisplayMenu && (
+                <div className="absolute right-0 top-8 z-30 w-52 rounded-xl border border-black/[0.1] bg-white p-3 shadow-lg space-y-2.5 text-xs">
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold text-[#86868b]">카드 밀도</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['compact', 'normal', 'comfort'] as const).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setCardDensity(d)}
+                          className={`rounded py-1 text-[11px] font-medium ${
+                            cardDensity === d
+                              ? 'bg-[#0071e3] text-white'
+                              : 'bg-[#f5f5f7] text-[#424245]'
+                          }`}
+                        >
+                          {d === 'compact' ? '좁게' : d === 'normal' ? '보통' : '넓게'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="border-t border-black/[0.06] pt-2 space-y-1">
+                    <div className="text-[11px] font-semibold text-[#86868b]">카드 표시 항목</div>
+                    {(
+                      [
+                        ['labels', '라벨'],
+                        ['module', '모듈'],
+                        ['assignee', '담당자'],
+                        ['due', '마감일'],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <label key={k} className="flex items-center gap-2 text-[11px] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={showMeta[k]}
+                          onChange={() =>
+                            setShowMeta((prev) => ({ ...prev, [k]: !prev[k] }))
+                          }
+                        />
+                        <span>{lbl}</span>
+                      </label>
                     ))}
                   </div>
                 </div>
-                <div className="border-t border-black/[0.06] pt-2 space-y-1">
-                  <div className="text-[11px] font-semibold text-[#86868b]">카드 표시 항목</div>
-                  {(
-                    [
-                      ['labels', '라벨'],
-                      ['module', '모듈'],
-                      ['assignee', '담당자'],
-                      ['due', '마감일'],
-                    ] as const
-                  ).map(([k, lbl]) => (
-                    <label key={k} className="flex items-center gap-2 text-[11px] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showMeta[k]}
-                        onChange={() =>
-                          setShowMeta((prev) => ({ ...prev, [k]: !prev[k] }))
-                        }
-                      />
-                      <span>{lbl}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -626,28 +664,36 @@ export default function ProjectSpacePage() {
                     </div>
 
                     {addingLaneId === lane.id && (
-                      <form onSubmit={(e) => handleQuickCreate(lane.id, e)} className="mb-2.5 space-y-1.5">
-                        <input
-                          type="text"
-                          autoFocus
-                          value={newTaskTitle}
-                          onChange={(e) => setNewTaskTitle(e.target.value)}
-                          placeholder="업무 제목 입력 후 Enter..."
-                          className="w-full rounded-lg border border-[#0071e3] px-2.5 py-1.5 text-xs focus:outline-none"
-                        />
-                        <div className="flex justify-end gap-1">
+                      <form
+                        onSubmit={(e) => handleQuickCreate(lane.id, e)}
+                        className="mb-2.5 rounded-2xl bg-white border border-black/[0.08] shadow-sm overflow-hidden"
+                      >
+                        <div className="px-3 py-2 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                          새 업무 추가
+                        </div>
+                        <div className="p-2.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={newTaskTitle}
+                            onChange={(e) => setNewTaskTitle(e.target.value)}
+                            placeholder="업무 제목 입력 후 Enter..."
+                            className="w-full rounded-lg border border-black/[0.12] bg-white px-2.5 py-1.5 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5 px-3 py-2 bg-[#f5f5f7]/70 border-t border-black/[0.06]">
                           <button
                             type="button"
                             onClick={() => setAddingLaneId(null)}
-                            className="rounded px-2 py-1 text-[11px] text-[#86868b] hover:bg-black/[0.05]"
+                            className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
                           >
                             취소
                           </button>
                           <button
                             type="submit"
-                            className="rounded bg-[#0071e3] px-2.5 py-1 text-[11px] font-semibold text-white"
+                            className="rounded-lg bg-[#0071e3] px-3 py-1 text-[11px] font-medium text-white shadow-xs hover:bg-[#0077ed] active:scale-[0.98] transition"
                           >
-                            추가
+                            등록
                           </button>
                         </div>
                       </form>
@@ -803,10 +849,14 @@ export default function ProjectSpacePage() {
                           canWrite={canWrite}
                           onClose={() => setSelectedTask(null)}
                           onUpdated={(updated) => {
-                            setSelectedTask(updated);
                             setTasks((prev) =>
                               prev.map((t) => (t.id === updated.id ? updated : t)),
                             );
+                            if (updated.laneId !== selectedTask.laneId) {
+                              setSelectedTask(null);
+                            } else {
+                              setSelectedTask(updated);
+                            }
                           }}
                           onArchived={(taskId) => {
                             setTasks((prev) => prev.filter((t) => t.id !== taskId));
@@ -1761,6 +1811,34 @@ export default function ProjectSpacePage() {
               </div>
             </div>
           )}
+
+          {isOriginalOwner && (
+            <div className="mx-auto mt-5 max-w-6xl rounded-xl border border-red-200 bg-red-50/40 p-5 shadow-xs">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-red-700">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>위험 구역 · 프로젝트 삭제</span>
+                  </div>
+                  <p className="text-xs text-[#6e6e73]">
+                    프로젝트를 영구 삭제하면 포함된 모든 업무(보관함 포함), 댓글, 첨부파일, 레인·라벨·모듈·사이클 설정이 함께 삭제되며 복구할 수 없습니다. (원 소유자 전용)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmKey('');
+                    setDeleteProjectError('');
+                    setShowDeleteProjectModal(true);
+                  }}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-600 hover:text-white transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>프로젝트 삭제</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1791,8 +1869,12 @@ export default function ProjectSpacePage() {
             canWrite={canWrite}
             onClose={() => setSelectedTask(null)}
             onUpdated={(updated) => {
-              setSelectedTask(updated);
               setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+              if (activeTab === 'board' && updated.laneId !== selectedTask.laneId) {
+                setSelectedTask(null);
+              } else {
+                setSelectedTask(updated);
+              }
             }}
             onArchived={(taskId) => {
               setTasks((prev) => prev.filter((t) => t.id !== taskId));
@@ -1823,6 +1905,106 @@ export default function ProjectSpacePage() {
               loadSpace();
             }}
           />
+        </div>
+      )}
+      {showDeleteProjectModal && isOriginalOwner && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs px-4"
+          onClick={() => {
+            if (!deletingProject) setShowDeleteProjectModal(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-red-600">
+                <AlertTriangle className="h-4 w-4" />
+                <h2 className="text-base font-bold">프로젝트 영구 삭제</h2>
+              </div>
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={() => setShowDeleteProjectModal(false)}
+                className="rounded-lg p-1 text-[#86868b] hover:bg-black/[0.05] disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs text-[#424245]">
+              <p>
+                <span className="font-bold text-[#1d1d1f]">{project.name}</span>{' '}
+                <span className="rounded bg-[#f5f5f7] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#1d1d1f]">
+                  {project.projectKey}
+                </span>{' '}
+                프로젝트를 영구 삭제합니다.
+              </p>
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[11px] text-red-700 leading-relaxed">
+                현재 활성 업무 <strong>{tasks.length}건</strong>을 포함해 보관함 업무, 댓글, 첨부파일,
+                변경 이력이 모두 삭제되며 되돌릴 수 없습니다.
+              </div>
+
+              {deleteProjectError && (
+                <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
+                  {deleteProjectError}
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold text-[#1d1d1f]">
+                  삭제를 확인하려면 프로젝트 키{' '}
+                  <span className="font-mono text-red-600">{project.projectKey}</span>를 입력하세요
+                </label>
+                <input
+                  type="text"
+                  value={deleteConfirmKey}
+                  onChange={(e) => setDeleteConfirmKey(e.target.value)}
+                  placeholder={project.projectKey}
+                  disabled={deletingProject}
+                  className="w-full rounded-lg border border-black/[0.15] px-3 py-2 font-mono text-xs uppercase focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingProject}
+                onClick={() => setShowDeleteProjectModal(false)}
+                className="rounded-lg border border-black/[0.1] px-3.5 py-2 text-xs font-medium text-[#424245] hover:bg-black/[0.04] disabled:opacity-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={
+                  deletingProject ||
+                  deleteConfirmKey.trim().toUpperCase() !== project.projectKey.toUpperCase()
+                }
+                onClick={async () => {
+                  setDeleteProjectError('');
+                  setDeletingProject(true);
+                  try {
+                    await deskApi.deleteProject(project.id);
+                    setShowDeleteProjectModal(false);
+                    window.dispatchEvent(new Event('desk:refresh-projects'));
+                    router.replace('/kanban');
+                  } catch (err) {
+                    setDeleteProjectError(
+                      err instanceof Error ? err.message : '프로젝트 삭제에 실패했습니다.',
+                    );
+                  } finally {
+                    setDeletingProject(false);
+                  }
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40 transition"
+              >
+                {deletingProject ? '삭제 중...' : '영구 삭제'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
