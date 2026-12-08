@@ -67,17 +67,30 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
       return;
     }
     let cancelled = false;
-    fetchApi<ServiceLinksDto>('/service-links')
-      .then((res) => {
-        if (!cancelled && res?.deskUrl) {
-          setDeskUrl(res.deskUrl.replace(/\/$/, ''));
-        }
-      })
-      .catch(() => {
-        // 설정 조회 실패 시 기본값 유지
-      });
+    const syncDeskUrl = () => {
+      fetchApi<ServiceLinksDto>('/service-links')
+        .then((res) => {
+          if (!cancelled && res) {
+            setDeskUrl(res.deskUrl ? res.deskUrl.replace(/\/$/, '') : DEFAULT_DESK_URL);
+          }
+        })
+        .catch(() => {
+          // 설정 조회 실패 시 기본값 유지
+        });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncDeskUrl();
+      }
+    };
+
+    syncDeskUrl();
+    window.addEventListener('focus', syncDeskUrl);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', syncDeskUrl);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id]);
 

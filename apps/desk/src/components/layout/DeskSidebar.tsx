@@ -62,18 +62,31 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
       return;
     }
     let cancelled = false;
-    deskApi
-      .getServiceLinks()
-      .then((res) => {
-        if (!cancelled && res?.webmailUrl) {
-          setWebmailUrl(res.webmailUrl.replace(/\/$/, ''));
-        }
-      })
-      .catch(() => {
-        // 설정 조회 실패 시 기본값 유지
-      });
+    const syncWebmailUrl = () => {
+      deskApi
+        .getServiceLinks()
+        .then((res) => {
+          if (!cancelled && res) {
+            setWebmailUrl(res.webmailUrl ? res.webmailUrl.replace(/\/$/, '') : DEFAULT_WEB_MAIL_URL);
+          }
+        })
+        .catch(() => {
+          // 설정 조회 실패 시 기본값 유지
+        });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncWebmailUrl();
+      }
+    };
+
+    syncWebmailUrl();
+    window.addEventListener('focus', syncWebmailUrl);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', syncWebmailUrl);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id]);
 

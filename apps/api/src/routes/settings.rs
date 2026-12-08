@@ -689,9 +689,9 @@ async fn upsert_service_link_setting(
 pub async fn get_service_links(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<ServiceLinksDto>, AppError> {
+) -> Result<impl axum::response::IntoResponse, AppError> {
     let links = load_service_links(&state.db, &auth.tenant_id).await?;
-    Ok(Json(links))
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(links)))
 }
 
 #[utoipa::path(

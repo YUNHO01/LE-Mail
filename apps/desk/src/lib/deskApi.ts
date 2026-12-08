@@ -30,6 +30,7 @@ function authHeaders(): Record<string, string> {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
+    cache: 'no-store',
     ...init,
     credentials: 'include',
     headers: {

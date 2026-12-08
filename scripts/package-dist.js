@@ -263,10 +263,21 @@ async function runPackaging() {
       "pm2:reload": "pm2 reload ecosystem.config.js",
       "pm2:delete": "pm2 delete ecosystem.config.js",
       "pm2:status": "pm2 status",
-      "pm2:logs": "pm2 logs"
+      "pm2:logs": "pm2 logs",
+      "desk:seed": "node scripts/seed-kanban.js",
+      "desk:seed:reset": "node scripts/seed-kanban.js --reset",
+      "desk:seed:clean": "node scripts/seed-kanban.js --clean",
+      "board:seed": "node scripts/seed-board.js",
+      "board:seed:reset": "node scripts/seed-board.js --reset",
+      "board:seed:clean": "node scripts/seed-board.js --clean"
     },
-    devDependencies: {
-      "concurrently": "^10.0.5"
+    dependencies: {
+      "concurrently": packageJson.devDependencies?.concurrently || "^10.0.5",
+      "dotenv": packageJson.devDependencies?.dotenv || "^18.0.10",
+      "mysql2": packageJson.devDependencies?.mysql2 || "^3.26.1"
+    },
+    resolutions: {
+      "modern-syslog": "file:./scripts/stubs/modern-syslog"
     },
     packageManager: "yarn@1.22.22"
   };
@@ -485,7 +496,67 @@ async function runPackaging() {
     fs.writeFileSync(path.join(stagingDir, 'ecosystem.config.js'), ecoContent, 'utf8');
   }
 
-  // (8) docs 가이드 복사 (존재하는 경우)
+  // (8) 데모 데이터 시드 스크립트 복사 (칸반보드 / 사내 게시판)
+  console.log('  -> 데모 데이터 시드 스크립트 복사 (seed-kanban.js, seed-board.js, scripts/data)...');
+  const scriptsDest = path.join(stagingDir, 'scripts');
+  fs.mkdirSync(scriptsDest, { recursive: true });
+  for (const seedScript of ['seed-kanban.js', 'seed-board.js']) {
+    const srcScript = path.join(rootDir, 'scripts', seedScript);
+    if (fs.existsSync(srcScript)) {
+      fs.copyFileSync(srcScript, path.join(scriptsDest, seedScript));
+    }
+  }
+  const seedDataSrc = path.join(rootDir, 'scripts', 'data');
+  if (fs.existsSync(seedDataSrc)) {
+    copyDirSync(seedDataSrc, path.join(scriptsDest, 'data'));
+  }
+
+  // (8-2) Linux 배포 시 make/g++ 없이도 yarn install --production 이 통과되도록 modern-syslog 네이티브 빌드 스텁 생성
+  const syslogStubDir = path.join(scriptsDest, 'stubs', 'modern-syslog');
+  fs.mkdirSync(syslogStubDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(syslogStubDir, 'package.json'),
+    JSON.stringify(
+      {
+        name: 'modern-syslog',
+        version: '1.2.0',
+        description: 'No-op stub for Linux deployment without native build tools',
+        main: 'index.js',
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(syslogStubDir, 'index.js'),
+    [
+      "'use strict';",
+      '// No-op stub: haraka-plugin-syslog is not enabled in LEMail Haraka config',
+      'const noop = () => {};',
+      'module.exports = {',
+      '  open: noop,',
+      '  close: noop,',
+      '  log: noop,',
+      '  upto: noop,',
+      '  curmask: noop,',
+      '  setmask: noop,',
+      '  init: noop,',
+      '  LOG_EMERG: 0,',
+      '  LOG_ALERT: 1,',
+      '  LOG_CRIT: 2,',
+      '  LOG_ERR: 3,',
+      '  LOG_WARNING: 4,',
+      '  LOG_NOTICE: 5,',
+      '  LOG_INFO: 6,',
+      '  LOG_DEBUG: 7,',
+      '};',
+      '',
+    ].join('\n'),
+    'utf8'
+  );
+
+  // (9) docs 가이드 복사 (존재하는 경우)
   const docsSrc = path.join(rootDir, 'docs');
   if (fs.existsSync(docsSrc)) {
     console.log('  -> docs 가이드 복사...');
