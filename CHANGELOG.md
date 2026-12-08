@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.2](https://github.com/YUNHO01/LE-Mail/compare/v1.7.1...v1.7.2) (2026-12-08)
+
+
+### 📦 Maintenance (유지보수 및 설정)
+
+* add platform and desk apps to release versioning config ([6a0acea](https://github.com/YUNHO01/LE-Mail/commit/6a0acea569e817a687cb20eb9bd31d2a2819912f))
+
+
+### ✨ Features (기능 추가)
+
+* add API routes and OpenAPI specification for LEMail server ([f20cd74](https://github.com/YUNHO01/LE-Mail/commit/f20cd74bbca7184e85b508b9d52cabb50f29eb9c))
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* add backend API routes, swagger documentation, and frontend client integrations ([c39bfa2](https://github.com/YUNHO01/LE-Mail/commit/c39bfa2727513fddef25bf4cd2631461418b900d))
+
 ### [1.7.1](https://github.com/YUNHO01/LE-Mail/compare/v1.7.0...v1.7.1) (2026-12-08)
 
 ## [1.7.0](https://github.com/YUNHO01/LE-Mail/compare/v1.6.0...v1.7.0) (2026-12-08)
