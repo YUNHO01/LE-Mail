@@ -26,6 +26,11 @@ import type {
 } from '@lemail/shared-types';
 import { boardApi } from '../../lib/boardApi';
 import { SelectDropdown } from '../common/SelectDropdown';
+import {
+  MarkdownPreviewModal,
+  isMarkdownAttachment,
+  type MarkdownPreviewTarget,
+} from '../common/MarkdownPreviewModal';
 import { PostCommentSection } from './PostCommentSection';
 
 function formatBytes(bytes: number): string {
@@ -69,6 +74,7 @@ export const BoardPostDetailPane: React.FC<BoardPostDetailPaneProps> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
 
   const loadDetail = useCallback(async () => {
     if (!boardId || !postId) {
@@ -367,21 +373,51 @@ export const BoardPostDetailPane: React.FC<BoardPostDetailPaneProps> = ({
               <span>첨부파일 ({nonInlineAttachments.length})</span>
             </div>
             <div className="space-y-1.5">
-              {nonInlineAttachments.map((att) => (
-                <a
-                  key={att.id}
-                  href={boardApi.getAttachmentUrl(board.id, att.id)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-white px-3 py-2 text-xs transition hover:border-[#0071e3]/40"
-                >
-                  <span className="truncate font-medium text-[#1d1d1f]">{att.filename}</span>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-[#6e6e73]">
-                    <span>{formatBytes(att.sizeBytes)}</span>
-                    <Download className="h-3.5 w-3.5 text-[#0071e3]" />
-                  </span>
-                </a>
-              ))}
+              {nonInlineAttachments.map((att) => {
+                const isMd = isMarkdownAttachment(att.filename, att.contentType);
+                const downloadUrl = boardApi.getAttachmentUrl(board.id, att.id);
+                return (
+                  <div
+                    key={att.id}
+                    className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-white px-3 py-2 text-xs transition hover:border-[#0071e3]/40"
+                  >
+                    {isMd ? (
+                      <button
+                        type="button"
+                        onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                        className="truncate text-left font-medium text-[#0071e3] hover:underline"
+                        title="문서 미리보기"
+                      >
+                        {att.filename}
+                      </button>
+                    ) : (
+                      <span className="truncate font-medium text-[#1d1d1f]">{att.filename}</span>
+                    )}
+                    <span className="inline-flex shrink-0 items-center gap-2 text-[11px] text-[#6e6e73] ml-2">
+                      <span>{formatBytes(att.sizeBytes)}</span>
+                      {isMd && (
+                        <button
+                          type="button"
+                          onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                          className="rounded p-0.5 text-[#0071e3] hover:bg-black/[0.05]"
+                          title="문서 미리보기"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <a
+                        href={downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded p-0.5 text-[#0071e3] hover:bg-black/[0.05]"
+                        title="다운로드"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </a>
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -588,6 +624,7 @@ export const BoardPostDetailPane: React.FC<BoardPostDetailPaneProps> = ({
           </div>
         </div>
       )}
+      <MarkdownPreviewModal target={mdPreview} onClose={() => setMdPreview(null)} />
     </div>
   );
 };

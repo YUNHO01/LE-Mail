@@ -10,6 +10,7 @@ use std::time::Duration;
 use tokio_stream::Stream;
 
 const DESK_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-product-dev-skill.md");
+const DESK_OPS_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-ops-project-skill.md");
 
 async fn is_mcp_enabled(db: &sqlx::MySqlPool, tenant_id: Option<&str>) -> bool {
     if let Some(tid) = tenant_id {
@@ -148,6 +149,7 @@ pub async fn mcp_messages(
                 serde_json::json!({ "name": "desk_update_task", "description": "칸반 업무 수정 (레인 이동, 본문, 우선순위, 사이클/모듈/라벨 등)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" }, "laneId": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "cycleId": { "type": "string" }, "sortOrder": { "type": "number" }, "labelIds": { "type": "array" }, "assigneeIds": { "type": "array" } }, "required": ["taskId"] } }),
                 serde_json::json!({ "name": "desk_move_task_lane", "description": "칸반 업무 레인 이동", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "laneId": { "type": "string" } }, "required": ["taskId", "laneId"] } }),
                 serde_json::json!({ "name": "desk_archive_task", "description": "칸반 업무 보관", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] } }),
+                serde_json::json!({ "name": "desk_upload_task_attachment", "description": "칸반 업무에 첨부파일(Base64) 업로드", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "fileName": { "type": "string" }, "contentBase64": { "type": "string" }, "contentType": { "type": "string" } }, "required": ["taskId", "fileName", "contentBase64"] } }),
                 serde_json::json!({ "name": "desk_add_task_comment", "description": "칸반 업무에 진행/완료/오류 리포트 댓글 등록", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "content": { "type": "string" }, "mentions": { "type": "array" } }, "required": ["taskId", "content"] } }),
                 serde_json::json!({ "name": "desk_update_task_comment", "description": "칸반 업무 댓글 수정", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" }, "content": { "type": "string" }, "mentions": { "type": "array" } }, "required": ["taskId", "commentId", "content"] } }),
                 serde_json::json!({ "name": "desk_delete_task_comment", "description": "칸반 업무 댓글 삭제", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" } }, "required": ["taskId", "commentId"] } }),
@@ -172,7 +174,8 @@ pub async fn mcp_messages(
                 { "uri": "lemail://profile", "name": "My Profile", "mimeType": "application/json" },
                 { "uri": "lemail://folders", "name": "Mail Folders", "mimeType": "application/json" },
                 { "uri": "lemail://calendars", "name": "Calendars", "mimeType": "application/json" },
-                { "uri": "lemail://desk/workflow-skill", "name": "Desk Product Dev Workflow Skill", "mimeType": "text/markdown" }
+                { "uri": "lemail://desk/workflow-skill", "name": "Desk Product Dev Workflow Skill", "mimeType": "text/markdown" },
+                { "uri": "lemail://desk/ops-workflow-skill", "name": "Desk Ops Project Workflow Skill", "mimeType": "text/markdown" }
             ]
         }),
         "resources/read" => {
@@ -180,6 +183,10 @@ pub async fn mcp_messages(
             if uri == "lemail://desk/workflow-skill" {
                 serde_json::json!({
                     "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": DESK_WORKFLOW_SKILL_MD }]
+                })
+            } else if uri == "lemail://desk/ops-workflow-skill" {
+                serde_json::json!({
+                    "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": DESK_OPS_WORKFLOW_SKILL_MD }]
                 })
             } else {
                 let data = match uri {
@@ -197,15 +204,16 @@ pub async fn mcp_messages(
             "prompts": [
                 { "name": "summarize_inbox", "description": "최근 받은편지함 요약" },
                 { "name": "draft_reply", "description": "메일 답장 초안 작성" },
-                { "name": "desk_product_dev_workflow", "description": "LEMail Desk 제품 기획·자동등록 및 구현대기 순차구현 표준 워크플로우 지침" }
+                { "name": "desk_product_dev_workflow", "description": "LEMail Desk 제품 기획·자동등록 및 구현대기 순차구현 표준 워크플로우 지침" },
+                { "name": "desk_ops_project_workflow", "description": "LEMail Desk 비개발 일반 업무(기획·행사·TF·경영지원) WBS 등록 및 초안대기 순차처리 표준 워크플로우 지침" }
             ]
         }),
         "prompts/get" => {
             let pname = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let text = if pname == "desk_product_dev_workflow" {
-                DESK_WORKFLOW_SKILL_MD.to_string()
-            } else {
-                format!("LEMail prompt: {pname}")
+            let text = match pname {
+                "desk_product_dev_workflow" => DESK_WORKFLOW_SKILL_MD.to_string(),
+                "desk_ops_project_workflow" => DESK_OPS_WORKFLOW_SKILL_MD.to_string(),
+                _ => format!("LEMail prompt: {pname}"),
             };
             serde_json::json!({
                 "description": pname,
@@ -646,6 +654,39 @@ async fn execute_mcp_tool(
             )
             .await?;
             Ok(serde_json::json!({ "success": true, "taskId": task_id }))
+        }
+        "desk_upload_task_attachment" => {
+            let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let file_name = args
+                .get("fileName")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let content_base64 = args
+                .get("contentBase64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let content_type = args
+                .get("contentType")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            let dto = crate::routes::desk::UploadDeskAttachmentDto {
+                file_name,
+                content_type,
+                content_base64,
+            };
+            let (_, Json(res)) = crate::routes::desk::upload_attachment(
+                user.clone(),
+                axum::extract::Path(task_id),
+                State(state.clone()),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
         }
         "desk_add_task_comment" => {
             let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();

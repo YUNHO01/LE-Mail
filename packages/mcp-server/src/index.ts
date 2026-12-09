@@ -1,10 +1,32 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { loadConfig } from './config.js';
 import { LemailApiClient, McpScope } from './api-client.js';
 import { loadBundledDeskSkill, runInstallSkillCli } from './skill-installer.js';
+
+function inferContentType(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  const map: Record<string, string> = {
+    '.md': 'text/markdown; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8',
+    '.csv': 'text/csv; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  };
+  return map[ext] || 'application/octet-stream';
+}
 
 const MAX_MAIL_BODY_CHARS = 10000;
 
@@ -149,7 +171,22 @@ async function main() {
     },
     async (uri) => {
       return {
-        contents: [{ uri: uri.href, mimeType: 'text/markdown', text: loadBundledDeskSkill() }],
+        contents: [{ uri: uri.href, mimeType: 'text/markdown', text: loadBundledDeskSkill('desk-product-dev') }],
+      };
+    },
+  );
+
+  server.registerResource(
+    'desk_ops_workflow_skill',
+    'lemail://desk/ops-workflow-skill',
+    {
+      title: 'LEMail Desk 일반 기업·비개발 프로젝트 워크플로우 스킬',
+      description: '기획·행사·TF·경영지원 WBS 등록 및 초안대기 레인 순차처리 표준 절차(SKILL.md)',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => {
+      return {
+        contents: [{ uri: uri.href, mimeType: 'text/markdown', text: loadBundledDeskSkill('desk-ops-project') }],
       };
     },
   );
@@ -853,6 +890,60 @@ async function main() {
   );
 
   server.registerTool(
+    'desk_upload_task_attachment',
+    {
+      description: 'Desk 업무에 로컬 파일(filePath) 또는 Base64 데이터(contentBase64)를 첨부파일로 업로드합니다.',
+      inputSchema: {
+        taskId: z.string().min(1).describe('Desk 업무 ID'),
+        filePath: z.string().optional().describe('로컬 파일 경로 (지정 시 파일명·Base64·Content-Type 자동 추출)'),
+        fileName: z.string().optional().describe('첨부파일명 (filePath 미지정 시 필수)'),
+        contentBase64: z.string().optional().describe('Base64 인코딩된 파일 본문 (filePath 미지정 시 필수)'),
+        contentType: z.string().optional().describe('MIME 타입 (생략 시 파일 확장자 기준 자동 추론)'),
+      },
+    },
+    async ({ taskId, filePath, fileName, contentBase64, contentType }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+
+      let resolvedName = fileName?.trim();
+      let resolvedBase64 = contentBase64?.trim();
+
+      if (filePath && filePath.trim()) {
+        const absPath = path.resolve(filePath.trim());
+        if (!fs.existsSync(absPath)) {
+          return {
+            isError: true,
+            content: [{ type: 'text' as const, text: `파일을 찾을 수 없습니다: ${absPath}` }],
+          };
+        }
+        const buf = fs.readFileSync(absPath);
+        resolvedName = resolvedName || path.basename(absPath);
+        resolvedBase64 = buf.toString('base64');
+      }
+
+      if (!resolvedName || !resolvedBase64) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: 'filePath를 지정하거나, fileName과 contentBase64를 모두 전달해 주세요.',
+            },
+          ],
+        };
+      }
+
+      const resolvedContentType = contentType?.trim() || inferContentType(resolvedName);
+      return jsonResult(
+        await api.request('POST', `/desk/tasks/${encodeURIComponent(taskId)}/attachments/upload`, {
+          fileName: resolvedName,
+          contentType: resolvedContentType,
+          contentBase64: resolvedBase64,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
     'desk_add_task_comment',
     {
       description: 'Desk 업무에 진행 시작·구현 결과·검증 로그·실패 사유 등의 댓글을 등록합니다.',
@@ -1089,7 +1180,27 @@ async function main() {
             role: 'user',
             content: {
               type: 'text',
-              text: loadBundledDeskSkill(),
+              text: loadBundledDeskSkill('desk-product-dev'),
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerPrompt(
+    'desk_ops_project_workflow',
+    {
+      description: 'LEMail Desk 비개발 일반 업무(기획·행사·TF·경영지원) WBS 등록 및 초안대기 순차처리 표준 워크플로우 지침을 불러옵니다.',
+    },
+    async () => {
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: loadBundledDeskSkill('desk-ops-project'),
             },
           },
         ],

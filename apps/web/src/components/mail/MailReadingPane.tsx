@@ -21,8 +21,14 @@ import { ContactModal } from '@/components/contacts/ContactModal';
 import { MailAiAssistantPanel } from '@/components/ai/MailAiAssistantPanel';
 import { ToastBanner, useToast, formatFileSize } from '@/components/common/ToastBanner';
 import {
+  MarkdownPreviewModal,
+  isMarkdownAttachment,
+  type MarkdownPreviewTarget,
+} from '@/components/common/MarkdownPreviewModal';
+import {
   ArrowLeft,
   Download,
+  Eye,
   Paperclip,
   Trash2,
   ShieldCheck,
@@ -88,6 +94,7 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
     name?: string;
     email?: string;
   } | null>(null);
+  const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
 
   const extractEmail = (raw?: string | null): string => {
     if (!raw) return '';
@@ -863,18 +870,53 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
           {/* Attachments */}
           {mail.attachments && mail.attachments.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
-              {mail.attachments.map((att) => (
-                <a
-                  key={att.id}
-                  href={`/api/mails/${mail.id}/attachments/${att.id}`}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#f5f5f7] hover:bg-black/[0.06] border border-black/[0.06] px-3 py-1.5 text-xs font-medium text-[#1d1d1f] transition"
-                >
-                  <FileText className="h-3.5 w-3.5 text-[#0071e3]" />
-                  <span>{att.filename}</span>
-                  <span className="text-[11px] text-[#86868b]">({formatFileSize(att.sizeBytes)})</span>
-                  <Download className="h-3 w-3 text-[#86868b]" />
-                </a>
-              ))}
+              {mail.attachments.map((att) => {
+                const isMd = isMarkdownAttachment(att.filename, att.contentType);
+                const downloadUrl = `/api/mails/${mail.id}/attachments/${att.id}`;
+                return isMd ? (
+                  <div
+                    key={att.id}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#f5f5f7] border border-black/[0.06] px-3 py-1.5 text-xs font-medium text-[#1d1d1f]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                      className="inline-flex items-center gap-1.5 text-[#0071e3] hover:underline"
+                      title="문서 미리보기"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>{att.filename}</span>
+                    </button>
+                    <span className="text-[11px] text-[#86868b]">({formatFileSize(att.sizeBytes)})</span>
+                    <button
+                      type="button"
+                      onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                      className="rounded p-0.5 text-[#0071e3] hover:bg-black/[0.06]"
+                      title="문서 미리보기"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </button>
+                    <a
+                      href={downloadUrl}
+                      className="rounded p-0.5 text-[#86868b] hover:bg-black/[0.06] hover:text-[#1d1d1f]"
+                      title="다운로드"
+                    >
+                      <Download className="h-3 w-3" />
+                    </a>
+                  </div>
+                ) : (
+                  <a
+                    key={att.id}
+                    href={downloadUrl}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#f5f5f7] hover:bg-black/[0.06] border border-black/[0.06] px-3 py-1.5 text-xs font-medium text-[#1d1d1f] transition"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[#0071e3]" />
+                    <span>{att.filename}</span>
+                    <span className="text-[11px] text-[#86868b]">({formatFileSize(att.sizeBytes)})</span>
+                    <Download className="h-3 w-3 text-[#86868b]" />
+                  </a>
+                );
+              })}
             </div>
           )}
 
@@ -918,6 +960,8 @@ export const MailReadingPane: React.FC<MailReadingPaneProps> = ({
         groups={contactGroups}
         onSaved={handleContactSaved}
       />
+
+      <MarkdownPreviewModal target={mdPreview} onClose={() => setMdPreview(null)} />
     </div>
   );
 };

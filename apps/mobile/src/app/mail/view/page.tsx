@@ -19,8 +19,14 @@ import { EventModal } from '@/components/calendar/EventModal';
 import { ContactModal } from '@/components/contacts/ContactModal';
 import { MailAiAssistantPanel } from '@/components/ai/MailAiAssistantPanel';
 import {
+  MarkdownPreviewModal,
+  isMarkdownAttachment,
+  type MarkdownPreviewTarget,
+} from '@/components/common/MarkdownPreviewModal';
+import {
   ArrowLeft,
   Download,
+  Eye,
   Paperclip,
   Trash2,
   ShieldCheck,
@@ -81,6 +87,7 @@ function MailMultiViewContent() {
     name?: string;
     email?: string;
   } | null>(null);
+  const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
 
   const extractEmail = (raw?: string | null): string => {
     if (!raw) return '';
@@ -718,20 +725,56 @@ function MailMultiViewContent() {
                         <span>첨부파일 ({mail.attachments.length}개)</span>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {mail.attachments.map((att) => (
-                          <a
-                            key={att.id}
-                            href={`/api/mails/${mail.id}/attachments/${att.id}`}
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-sm hover:border-sky-300 hover:bg-sky-50 transition"
-                          >
-                            <FileText className="h-4 w-4 text-sky-500" />
-                            <span>{att.filename}</span>
-                            <span className="text-[11px] text-slate-400">
-                              ({att.sizeBytes} B)
-                            </span>
-                            <Download className="h-3 w-3 text-slate-400 ml-1" />
-                          </a>
-                        ))}
+                        {mail.attachments.map((att) => {
+                          const isMd = isMarkdownAttachment(att.filename, att.contentType);
+                          const downloadUrl = `/api/mails/${mail.id}/attachments/${att.id}`;
+                          return isMd ? (
+                            <div
+                              key={att.id}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-sm"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                                className="inline-flex items-center gap-1.5 text-sky-600 hover:underline"
+                              >
+                                <FileText className="h-4 w-4" />
+                                <span>{att.filename}</span>
+                              </button>
+                              <span className="text-[11px] text-slate-400">
+                                ({att.sizeBytes} B)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                                className="rounded p-0.5 text-sky-600"
+                                title="문서 미리보기"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                              <a
+                                href={downloadUrl}
+                                className="rounded p-0.5 text-slate-400"
+                                title="다운로드"
+                              >
+                                <Download className="h-3 w-3" />
+                              </a>
+                            </div>
+                          ) : (
+                            <a
+                              key={att.id}
+                              href={downloadUrl}
+                              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 shadow-sm hover:border-sky-300 hover:bg-sky-50 transition"
+                            >
+                              <FileText className="h-4 w-4 text-sky-500" />
+                              <span>{att.filename}</span>
+                              <span className="text-[11px] text-slate-400">
+                                ({att.sizeBytes} B)
+                              </span>
+                              <Download className="h-3 w-3 text-slate-400 ml-1" />
+                            </a>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -790,6 +833,8 @@ function MailMultiViewContent() {
         groups={contactGroups}
         onSaved={handleContactSaved}
       />
+
+      <MarkdownPreviewModal target={mdPreview} onClose={() => setMdPreview(null)} />
     </div>
   );
 }

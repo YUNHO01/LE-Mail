@@ -18,7 +18,13 @@ import { EventModal } from '@/components/calendar/EventModal';
 import { ContactModal } from '@/components/contacts/ContactModal';
 import { MailAiAssistantPanel } from '@/components/ai/MailAiAssistantPanel';
 import {
+  MarkdownPreviewModal,
+  isMarkdownAttachment,
+  type MarkdownPreviewTarget,
+} from '@/components/common/MarkdownPreviewModal';
+import {
   Download,
+  Eye,
   Paperclip,
   Trash2,
   ShieldCheck,
@@ -73,6 +79,7 @@ export default function MailDetailPage() {
     name?: string;
     email?: string;
   } | null>(null);
+  const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
 
   const extractEmail = (raw?: string | null): string => {
     if (!raw) return '';
@@ -503,20 +510,56 @@ export default function MailDetailPage() {
               <span>첨부파일 ({mail.attachments.length}개)</span>
             </div>
             <div className="flex flex-col gap-2">
-              {mail.attachments.map((att) => (
-                <a
-                  key={att.id}
-                  href={`/api/mails/${mail.id}/attachments/${att.id}`}
-                  className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-800 shadow-xs active:bg-sky-50 transition min-w-0"
-                >
-                  <FileText className="h-4 w-4 text-[#007AFF] shrink-0" />
-                  <span className="truncate min-w-0 flex-1">{att.filename}</span>
-                  <span className="text-[11px] text-slate-400 shrink-0">
-                    {formatAttachmentSize(att.sizeBytes)}
-                  </span>
-                  <Download className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                </a>
-              ))}
+              {mail.attachments.map((att) => {
+                const isMd = isMarkdownAttachment(att.filename, att.contentType);
+                const downloadUrl = `/api/mails/${mail.id}/attachments/${att.id}`;
+                return isMd ? (
+                  <div
+                    key={att.id}
+                    className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-800 shadow-xs min-w-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                      className="flex items-center gap-2 min-w-0 flex-1 text-left text-[#007AFF] active:opacity-70"
+                    >
+                      <FileText className="h-4 w-4 shrink-0" />
+                      <span className="truncate min-w-0 flex-1">{att.filename}</span>
+                    </button>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {formatAttachmentSize(att.sizeBytes)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMdPreview({ fileName: att.filename, url: downloadUrl })}
+                      className="rounded p-1 text-[#007AFF] shrink-0"
+                      title="문서 미리보기"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </button>
+                    <a
+                      href={downloadUrl}
+                      className="rounded p-1 text-slate-400 shrink-0"
+                      title="다운로드"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                ) : (
+                  <a
+                    key={att.id}
+                    href={downloadUrl}
+                    className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs font-medium text-slate-800 shadow-xs active:bg-sky-50 transition min-w-0"
+                  >
+                    <FileText className="h-4 w-4 text-[#007AFF] shrink-0" />
+                    <span className="truncate min-w-0 flex-1">{att.filename}</span>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {formatAttachmentSize(att.sizeBytes)}
+                    </span>
+                    <Download className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                  </a>
+                );
+              })}
             </div>
           </div>
         )}
@@ -800,6 +843,8 @@ export default function MailDetailPage() {
         groups={contactGroups}
         onSaved={handleContactSaved}
       />
+
+      <MarkdownPreviewModal target={mdPreview} onClose={() => setMdPreview(null)} />
     </div>
   );
 }

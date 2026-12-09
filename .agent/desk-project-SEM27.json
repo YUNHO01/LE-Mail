@@ -1,0 +1,18 @@
+{
+  "projectId": "c7d1bfde-b690-4f9d-9a52-be49c0a3914f",
+  "projectKey": "SEM27",
+  "projectName": "2027년 상반기 B2B 고객 초청 세미나",
+  "lanes": {
+    "backlog": "8ca8530b-6871-41d3-9365-25af1b166918",
+    "ready": "94a4631e-5899-47a1-bcd6-e52325a0e832",
+    "inProgress": "58029e28-2928-4162-8f58-7098dcf75498",
+    "review": "32e00219-35f2-4ae5-ba2f-3b0bd35b4fc5",
+    "done": "84bd4ac2-8a3b-48e4-a902-ce0106752d13",
+    "blocked": "844f6e46-3400-4be5-9c80-bd95f81d3409"
+  },
+  "execution": {
+    "outputDir": "outputs",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

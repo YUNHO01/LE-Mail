@@ -18,6 +18,7 @@ import {
   Trash2,
   Mail,
   Pencil,
+  Eye,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -33,6 +34,11 @@ import type {
   DeskTaskKindDto,
 } from '@lemail/shared-types';
 import { deskApi } from '../../lib/deskApi';
+import {
+  MarkdownPreviewModal,
+  isMarkdownAttachment,
+  type MarkdownPreviewTarget,
+} from '../common/MarkdownPreviewModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { KIND_LABELS, PRIORITY_LABELS } from '../../lib/labels';
 import { SelectDropdown } from '../common/SelectDropdown';
@@ -117,6 +123,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [editorHeight, setEditorHeight] = useState<number>(240);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [assigneeFocused, setAssigneeFocused] = useState(false);
+  const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const knownInlineIdsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
@@ -959,22 +966,46 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               )}
               {attachments.length > 0 && (
                 <div className="mt-2 space-y-1.5">
-                  {attachments.map((att) => (
-                    <div
-                      key={att.id}
-                      className="flex items-center justify-between rounded-lg border border-black/[0.08] bg-[#f5f5f7]/50 px-3 py-2 text-xs"
-                    >
-                      <span className="truncate font-medium text-[#1d1d1f]">{att.fileName}</span>
-                      <div className="flex items-center gap-1 shrink-0 ml-2">
-                        <a
-                          href={`/api/desk/attachments/${att.id}/download`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded p-1 text-[#0071e3] hover:bg-black/[0.05]"
-                          title="다운로드"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </a>
+                  {attachments.map((att) => {
+                    const isMd = isMarkdownAttachment(att.fileName, att.contentType);
+                    const downloadUrl = `/api/desk/attachments/${att.id}/download`;
+                    return (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between rounded-lg border border-black/[0.08] bg-[#f5f5f7]/50 px-3 py-2 text-xs"
+                      >
+                        {isMd ? (
+                          <button
+                            type="button"
+                            onClick={() => setMdPreview({ fileName: att.fileName, url: downloadUrl })}
+                            className="truncate text-left font-medium text-[#0071e3] hover:underline"
+                            title="문서 미리보기"
+                          >
+                            {att.fileName}
+                          </button>
+                        ) : (
+                          <span className="truncate font-medium text-[#1d1d1f]">{att.fileName}</span>
+                        )}
+                        <div className="flex items-center gap-1 shrink-0 ml-2">
+                          {isMd && (
+                            <button
+                              type="button"
+                              onClick={() => setMdPreview({ fileName: att.fileName, url: downloadUrl })}
+                              className="rounded p-1 text-[#0071e3] hover:bg-black/[0.05]"
+                              title="문서 미리보기"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <a
+                            href={downloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded p-1 text-[#0071e3] hover:bg-black/[0.05]"
+                            title="다운로드"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
                         {canEdit && (
                           <button
                             type="button"
@@ -1002,7 +1033,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1159,13 +1191,16 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     </div>
   );
 
-  if (mode === 'inline') {
-    return contentPanel;
-  }
-
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/20 backdrop-blur-xs" onClick={onClose}>
-      {contentPanel}
-    </div>
+    <>
+      {mode === 'inline' ? (
+        contentPanel
+      ) : (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/20 backdrop-blur-xs" onClick={onClose}>
+          {contentPanel}
+        </div>
+      )}
+      <MarkdownPreviewModal target={mdPreview} onClose={() => setMdPreview(null)} />
+    </>
   );
 };

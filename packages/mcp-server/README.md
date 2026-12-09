@@ -25,23 +25,24 @@ LEMail(메일·주소록·캘린더·업무 데스크 Desk)을 Antigravity IDE, 
 }
 ```
 
-## Antigravity / Antigravity CLI 제품 개발 스킬 설치 (`desk-product-dev`)
+## Antigravity / Antigravity CLI Desk 스킬 설치 (`desk-product-dev`, `desk-ops-project`)
 
-이 패키지에는 LEMail Desk를 이용한 **제품 기획·자동 등록(Mode 1)** 및 **`구현대기` 레인 순차 자동 구현(Mode 2)** 표준 절차(`SKILL.md`)가 내장되어 있습니다.
+이 패키지에는 LEMail Desk를 이용한 **제품 개발 자동화(`desk-product-dev`)** 및 **비개발 일반 업무·기획·행사·TF 자동화(`desk-ops-project`)** 표준 절차(`SKILL.md`)가 내장되어 있습니다.
 
 ```bash
-# 1) 글로벌 설치 (권장: ~/.gemini/config/skills/desk-product-dev/SKILL.md — 모든 프로젝트에서 자동 인식)
+# 1) 글로벌 설치 (권장: ~/.gemini/config/skills/<skill>/SKILL.md — 모든 프로젝트에서 자동 인식)
 npx @lineedge/lemail-mcp-server install-skill
 
-# 2) 현재 제품 워크스페이스에 설치 (.agent/skills/desk-product-dev/SKILL.md — Git 팀 공유용)
+# 2) 현재 워크스페이스에 설치 (.agent/skills/<skill>/SKILL.md — Git 팀 공유용)
 npx @lineedge/lemail-mcp-server install-skill --workspace
 
-# 3) 스킬 원문 출력
-npx @lineedge/lemail-mcp-server install-skill --print
+# 3) 특정 스킬만 설치 또는 원문 출력 (--skill desk-product-dev | desk-ops-project)
+npx @lineedge/lemail-mcp-server install-skill --skill desk-ops-project
+npx @lineedge/lemail-mcp-server install-skill --print --skill desk-ops-project
 ```
 
-> 스킬 파일을 별도 설치하지 않은 환경에서도 MCP 리소스 `lemail://desk/workflow-skill` 또는 프롬프트 `desk_product_dev_workflow`를 통해 동일한 워크플로우 지침을 불러올 수 있습니다.
+> 스킬 파일을 별도 설치하지 않은 환경에서도 MCP 리소스(`lemail://desk/workflow-skill`, `lemail://desk/ops-workflow-skill`) 또는 프롬프트(`desk_product_dev_workflow`, `desk_ops_project_workflow`)를 통해 동일한 워크플로우 지침을 불러올 수 있습니다.
 
 ## 주요 Desk MCP 도구
 - **조회 (`mcp:read`)**: `desk_list_projects`, `desk_get_project_context`, `desk_list_tasks`, `desk_get_task_detail`
-- **생성/수정 (`mcp:write`)**: `desk_bootstrap_project`(프로젝트·6단계 레인·업무유형·사이클·모듈·라벨·업무 일괄 생성), `desk_create_task`, `desk_update_task`, `desk_move_task_lane`, `desk_archive_task`, `desk_add_task_comment`, `desk_create_lane`, `desk_create_task_kind`, `desk_create_cycle`, `desk_create_module`, `desk_create_label`
+- **생성/수정 (`mcp:write`)**: `desk_bootstrap_project`(프로젝트·6단계 레인·업무유형·사이클·모듈·라벨·업무 일괄 생성), `desk_create_task`, `desk_update_task`, `desk_move_task_lane`, `desk_archive_task`, `desk_upload_task_attachment`, `desk_add_task_comment`, `desk_create_lane`, `desk_create_task_kind`, `desk_create_cycle`, `desk_create_module`, `desk_create_label`
