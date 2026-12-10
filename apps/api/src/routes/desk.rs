@@ -2416,6 +2416,13 @@ pub async fn export_project_json(
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct FromMailInlineImageDto {
+    pub file_name: Option<String>,
+    pub data_url: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct FromMailTaskDto {
     pub project_id: String,
     pub title: String,
@@ -2424,6 +2431,88 @@ pub struct FromMailTaskDto {
     pub priority: Option<String>,
     pub due_date: Option<String>,
     pub lane_id: Option<String>,
+    pub attachment_ids: Option<Vec<String>>,
+    pub inline_images: Option<Vec<FromMailInlineImageDto>>,
+}
+
+fn sanitize_desk_filename(name: &str) -> String {
+    let cleaned: String = name
+        .trim()
+        .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    if cleaned.is_empty() {
+        "file".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn parse_image_data_url(data_url: &str, default_name: &str) -> Result<(String, String, Vec<u8>), AppError> {
+    let trimmed = data_url.trim();
+    let rest = trimmed
+        .strip_prefix("data:")
+        .ok_or_else(|| AppError::BadRequest("유효한 이미지 데이터 URL이 아닙니다.".to_string()))?;
+    let (meta, b64) = rest
+        .split_once(',')
+        .ok_or_else(|| AppError::BadRequest("유효한 이미지 데이터 URL이 아닙니다.".to_string()))?;
+    let mime_type = meta
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if !mime_type.starts_with("image/") {
+        return Err(AppError::BadRequest("이미지 형식만 본문 이미지로 등록할 수 있습니다.".to_string()));
+    }
+    if !meta.to_lowercase().contains(";base64") {
+        return Err(AppError::BadRequest("Base64 인코딩된 이미지만 지원됩니다.".to_string()));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|_| AppError::BadRequest("잘못된 Base64 이미지 데이터입니다.".to_string()))?;
+    if bytes.len() > 25 * 1024 * 1024 {
+        return Err(AppError::BadRequest("이미지 크기는 최대 25 MB까지 첨부할 수 있습니다.".to_string()));
+    }
+    let ext = match mime_type.as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/svg+xml" => "svg",
+        _ => "png",
+    };
+    let file_name = if default_name.contains('.') {
+        sanitize_desk_filename(default_name)
+    } else {
+        format!("{}.{}", sanitize_desk_filename(default_name), ext)
+    };
+    Ok((file_name, mime_type, bytes))
+}
+
+fn escape_html_text(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn plain_notes_to_html(notes: &str) -> String {
+    let trimmed = notes.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    trimmed
+        .lines()
+        .map(|line| {
+            let escaped = escape_html_text(line);
+            if escaped.is_empty() {
+                "<p><br></p>".to_string()
+            } else {
+                format!("<p>{}</p>", escaped)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("")
 }
 
 #[utoipa::path(
@@ -2439,6 +2528,76 @@ pub async fn create_task_from_mail(
     State(state): State<AppState>,
     Json(body): Json<FromMailTaskDto>,
 ) -> Result<(StatusCode, Json<DeskTaskDto>), AppError> {
+    let role = resolve_project_role(&state, &body.project_id, &user).await?;
+    require_write_role(&role)?;
+
+    // 1. 메일 첨부파일 메타 조회 및 권한 검증
+    let mut mail_atts: Vec<(String, String, u64, String)> = Vec::new();
+    if let Some(ref raw_ids) = body.attachment_ids {
+        let mut seen = std::collections::HashSet::new();
+        for att_id in raw_ids {
+            let trimmed_id = att_id.trim();
+            if trimmed_id.is_empty() || !seen.insert(trimmed_id.to_string()) {
+                continue;
+            }
+            let row = sqlx::query(
+                "SELECT a.`filename`, a.`content_type`, a.`size_bytes`, a.`storage_path`
+                 FROM `mail_attachment` a
+                 INNER JOIN `user_mail` um ON um.`message_id` = a.`message_id`
+                 WHERE um.`user_id` = ? AND a.`id` = ?
+                   AND (a.`message_id` = ? OR um.`id` = ?)
+                 LIMIT 1",
+            )
+            .bind(&user.id)
+            .bind(trimmed_id)
+            .bind(&body.source_mail_id)
+            .bind(&body.source_mail_id)
+            .fetch_optional(&state.db)
+            .await?;
+
+            if let Some(r) = row {
+                let fname: String = r.try_get("filename").unwrap_or_else(|_| "attachment".to_string());
+                let ctype: String = r
+                    .try_get("content_type")
+                    .unwrap_or_else(|_| "application/octet-stream".to_string());
+                let size_i64: i64 = r.try_get("size_bytes").unwrap_or(0);
+                let size_u64 = u64::try_from(size_i64.max(0)).unwrap_or(0);
+                let spath: String = r.try_get("storage_path").unwrap_or_default();
+                if !spath.is_empty() {
+                    mail_atts.push((fname, ctype, size_u64, spath));
+                }
+            }
+        }
+    }
+
+    // 2. 본문 인라인 이미지 디코딩
+    let mut decoded_inline_imgs: Vec<(String, String, Vec<u8>)> = Vec::new();
+    if let Some(ref imgs) = body.inline_images {
+        for (idx, img) in imgs.iter().enumerate() {
+            let default_name = img
+                .file_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("mail-inline-{}", idx + 1));
+            decoded_inline_imgs.push(parse_image_data_url(&img.data_url, &default_name)?);
+        }
+    }
+
+    // 3. 테넌트 통합 스토리지 용량 사전 검증
+    let total_add_bytes: i64 = mail_atts
+        .iter()
+        .map(|(_, _, sz, _)| i64::try_from(*sz).unwrap_or(0))
+        .sum::<i64>()
+        + decoded_inline_imgs
+            .iter()
+            .map(|(_, _, b)| i64::try_from(b.len()).unwrap_or(0))
+            .sum::<i64>();
+    if total_add_bytes > 0 {
+        crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, total_add_bytes).await?;
+    }
+
     let lane_id = if body.lane_id.is_some() {
         body.lane_id
     } else {
@@ -2450,10 +2609,10 @@ pub async fn create_task_from_mail(
         .await?
     };
 
-    create_task(
-        user,
+    let (status, Json(mut task)) = create_task(
+        user.clone(),
         Path(body.project_id),
-        State(state),
+        State(state.clone()),
         Json(CreateDeskTaskDto {
             title: body.title,
             lane_id,
@@ -2468,7 +2627,116 @@ pub async fn create_task_from_mail(
             assignee_ids: None,
         }),
     )
-    .await
+    .await?;
+
+    // 4. 메일 첨부파일 및 본문 인라인 이미지를 Desk 스토리지로 복사/등록
+    if !mail_atts.is_empty() || !decoded_inline_imgs.is_empty() {
+        let storage = state.storage_service().await;
+        let mut saved_bytes: i64 = 0;
+        let mut saved_count: i64 = 0;
+        let mut inline_img_tags: Vec<String> = Vec::new();
+
+        for (fname, ctype, _sz, src_path) in mail_atts {
+            if let Ok(bytes) = storage.get_object(&src_path).await {
+                let actual_size = u64::try_from(bytes.len()).unwrap_or(0);
+                let att_id = uuid::Uuid::new_v4().to_string();
+                let safe_name = sanitize_desk_filename(&fname);
+                let obj_key = crate::services::storage::StorageService::tenant_desk_attachment_key(
+                    &user.tenant_id,
+                    &task.id,
+                    &att_id,
+                    &safe_name,
+                );
+                if let Ok(dest_path) = storage.put_object(&obj_key, &bytes, &ctype).await {
+                    if sqlx::query(
+                        "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    )
+                    .bind(&att_id)
+                    .bind(&user.tenant_id)
+                    .bind(&task.id)
+                    .bind(&user.id)
+                    .bind(&fname)
+                    .bind(&ctype)
+                    .bind(actual_size)
+                    .bind(&dest_path)
+                    .execute(&state.db)
+                    .await
+                    .is_ok()
+                    {
+                        saved_bytes += i64::try_from(actual_size).unwrap_or(0);
+                        saved_count += 1;
+                    }
+                }
+            }
+        }
+
+        for (fname, mime_type, bytes) in decoded_inline_imgs {
+            let actual_size = u64::try_from(bytes.len()).unwrap_or(0);
+            let att_id = uuid::Uuid::new_v4().to_string();
+            let safe_name = sanitize_desk_filename(&fname);
+            let obj_key = crate::services::storage::StorageService::tenant_desk_attachment_key(
+                &user.tenant_id,
+                &task.id,
+                &att_id,
+                &safe_name,
+            );
+            if let Ok(dest_path) = storage.put_object(&obj_key, &bytes, &mime_type).await {
+                if sqlx::query(
+                    "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                )
+                .bind(&att_id)
+                .bind(&user.tenant_id)
+                .bind(&task.id)
+                .bind(&user.id)
+                .bind(&fname)
+                .bind(&mime_type)
+                .bind(actual_size)
+                .bind(&dest_path)
+                .execute(&state.db)
+                .await
+                .is_ok()
+                {
+                    saved_bytes += i64::try_from(actual_size).unwrap_or(0);
+                    saved_count += 1;
+                    inline_img_tags.push(format!(
+                        "<p><img src=\"/api/desk/attachments/{}/download\" alt=\"{}\"></p>",
+                        att_id,
+                        escape_html_text(&fname)
+                    ));
+                }
+            }
+        }
+
+        if saved_count > 0 {
+            crate::services::entitlement::adjust_service_storage_usage(
+                &state,
+                &user.tenant_id,
+                "desk",
+                saved_bytes,
+                saved_count,
+            )
+            .await;
+        }
+
+        if !inline_img_tags.is_empty() {
+            let base_html = plain_notes_to_html(&task.notes);
+            let combined = if base_html.is_empty() {
+                inline_img_tags.join("")
+            } else {
+                format!("{}<hr>{}", base_html, inline_img_tags.join(""))
+            };
+            let _ = sqlx::query("UPDATE `desk_tasks` SET `notes` = ? WHERE `id` = ?")
+                .bind(&combined)
+                .bind(&task.id)
+                .execute(&state.db)
+                .await;
+            task.notes = combined;
+        }
+    }
+
+    Ok((status, Json(task)))
 }
 
 #[derive(Debug, Serialize, ToSchema)]

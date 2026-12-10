@@ -468,6 +468,7 @@ impl Modify for SecurityAddon {
         desk::DeskPinDto,
         desk::CreateDeskPinDto,
         desk::FromMailTaskDto,
+        desk::FromMailInlineImageDto,
         desk::DeskTaskAttachmentDto,
         desk::RegisterDeskAttachmentDto,
         desk::DeskUserDto,

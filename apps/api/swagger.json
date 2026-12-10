@@ -11588,6 +11588,23 @@
           }
         }
       },
+      "FromMailInlineImageDto": {
+        "type": "object",
+        "required": [
+          "dataUrl"
+        ],
+        "properties": {
+          "dataUrl": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "FromMailTaskDto": {
         "type": "object",
         "required": [
@@ -11596,11 +11613,29 @@
           "sourceMailId"
         ],
         "properties": {
+          "attachmentIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "dueDate": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "inlineImages": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FromMailInlineImageDto"
+            }
           },
           "laneId": {
             "type": [

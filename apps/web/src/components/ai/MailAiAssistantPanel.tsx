@@ -105,6 +105,8 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
   const [deskTaskDraft, setDeskTaskDraft] = useState<AiParsedDeskTaskDto | null>(null);
   const [deskProjects, setDeskProjects] = useState<{ id: string; name: string; projectKey: string }[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [selectedDeskAttachmentIds, setSelectedDeskAttachmentIds] = useState<string[]>([]);
+  const [selectedDeskInlineKeys, setSelectedDeskInlineKeys] = useState<string[]>([]);
   const [imageResult, setImageResult] = useState<AiImageAnalysisResultDto | null>(null);
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
@@ -131,6 +133,25 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     };
   }, [isToolsOpen]);
 
+  const inlineBodyImages = useMemo(() => {
+    const list: { key: string; label: string; fileName: string; dataUrl: string }[] = [];
+    if (!bodyHtml) return list;
+    const regex = /src=["'](data:image\/([^;"'\s]+);base64,[^"']+)["']/gi;
+    let match: RegExpExecArray | null;
+    let idx = 1;
+    while ((match = regex.exec(bodyHtml)) !== null) {
+      const sub = (match[2] || 'png').toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+      list.push({
+        key: `inline-${idx}`,
+        label: `본문 인라인 이미지 #${idx}`,
+        fileName: `mail-inline-${idx}.${sub}`,
+        dataUrl: match[1],
+      });
+      idx++;
+    }
+    return list;
+  }, [bodyHtml]);
+
   const imageCandidates = useMemo(() => {
     const list: { label: string; attachmentId?: string; dataUrl?: string }[] = [];
     for (const att of attachments) {
@@ -138,16 +159,11 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
         list.push({ label: att.filename || '첨부 이미지', attachmentId: att.id });
       }
     }
-    if (bodyHtml) {
-      const regex = /src=["'](data:image\/[^"']+)["']/gi;
-      let match: RegExpExecArray | null;
-      let idx = 1;
-      while ((match = regex.exec(bodyHtml)) !== null) {
-        list.push({ label: `본문 인라인 이미지 #${idx++}`, dataUrl: match[1] });
-      }
+    for (const img of inlineBodyImages) {
+      list.push({ label: img.label, dataUrl: img.dataUrl });
     }
     return list;
-  }, [attachments, bodyHtml]);
+  }, [attachments, inlineBodyImages]);
 
   const resetResults = () => {
     setError(null);
@@ -424,6 +440,11 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     }
   };
 
+  const resetDeskMediaSelection = () => {
+    setSelectedDeskAttachmentIds(attachments.map((a) => a.id));
+    setSelectedDeskInlineKeys(inlineBodyImages.map((img) => img.key));
+  };
+
   const handleExtractDeskTask = async (forceAi = false) => {
     if (!forceAi && summaryResult?.extractedDeskTask) {
       setError(null);
@@ -433,6 +454,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
       setCalendarDraft(null);
       setImageResult(null);
       setDeskTaskDraft(summaryResult.extractedDeskTask);
+      resetDeskMediaSelection();
       await loadDeskProjects();
       return;
     }
@@ -453,6 +475,7 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
         loadDeskProjects(),
       ]);
       setDeskTaskDraft(res);
+      resetDeskMediaSelection();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -472,6 +495,9 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
     }
     try {
       setBusyAction('save-desk');
+      const selectedInlines = inlineBodyImages.filter((img) =>
+        selectedDeskInlineKeys.includes(img.key),
+      );
       const created = await fetchApi<{ taskNumber?: number }>('/desk/tasks/from-mail', {
         method: 'POST',
         body: JSON.stringify({
@@ -481,13 +507,24 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
           priority: deskTaskDraft.priority || 'medium',
           dueDate: deskTaskDraft.dueDate || undefined,
           sourceMailId: mailId,
+          attachmentIds:
+            selectedDeskAttachmentIds.length > 0 ? selectedDeskAttachmentIds : undefined,
+          inlineImages:
+            selectedInlines.length > 0
+              ? selectedInlines.map((img) => ({
+                  fileName: img.fileName,
+                  dataUrl: img.dataUrl,
+                }))
+              : undefined,
         }),
       });
       const proj = deskProjects.find((p) => p.id === selectedProjectId);
+      const mediaCount = selectedDeskAttachmentIds.length + selectedInlines.length;
+      const mediaSuffix = mediaCount > 0 ? ` (첨부·이미지 ${mediaCount}건 포함)` : '';
       setStatusMsg(
         proj && created?.taskNumber
-          ? `칸반(${proj.projectKey}-${created.taskNumber})에 할 일이 등록되었습니다.`
-          : '칸반에 할 일이 등록되었습니다.',
+          ? `칸반(${proj.projectKey}-${created.taskNumber})에 할 일이 등록되었습니다.${mediaSuffix}`
+          : `칸반에 할 일이 등록되었습니다.${mediaSuffix}`,
       );
       setDeskTaskDraft(null);
     } catch (e: any) {
@@ -1045,6 +1082,89 @@ export const MailAiAssistantPanel: React.FC<MailAiAssistantPanelProps> = ({
                   className="rounded-lg border border-black/[0.08] px-2.5 py-1.5 sm:col-span-3 focus:border-[#0071e3] focus:outline-none resize-none"
                 />
               </div>
+              {(attachments.length > 0 || inlineBodyImages.length > 0) && (
+                <div className="rounded-lg border border-black/[0.06] bg-[#f5f5f7]/60 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-[#6e6e73]">
+                    <span>메일 첨부·본문 이미지 함께 등록</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allSelected =
+                          selectedDeskAttachmentIds.length === attachments.length &&
+                          selectedDeskInlineKeys.length === inlineBodyImages.length;
+                        if (allSelected) {
+                          setSelectedDeskAttachmentIds([]);
+                          setSelectedDeskInlineKeys([]);
+                        } else {
+                          resetDeskMediaSelection();
+                        }
+                      }}
+                      className="text-[#0071e3] hover:underline"
+                    >
+                      {selectedDeskAttachmentIds.length === attachments.length &&
+                      selectedDeskInlineKeys.length === inlineBodyImages.length
+                        ? '전체 해제'
+                        : '전체 선택'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {attachments.map((att) => {
+                      const checked = selectedDeskAttachmentIds.includes(att.id);
+                      return (
+                        <label
+                          key={att.id}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] cursor-pointer transition-colors ${
+                            checked
+                              ? 'border-[#0071e3]/40 bg-[#0071e3]/5 text-[#1d1d1f]'
+                              : 'border-black/[0.08] bg-white text-[#86868b]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setSelectedDeskAttachmentIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, att.id]
+                                  : prev.filter((id) => id !== att.id),
+                              );
+                            }}
+                            className="h-3 w-3 accent-[#0071e3]"
+                          />
+                          <span className="max-w-[180px] truncate">{att.filename}</span>
+                        </label>
+                      );
+                    })}
+                    {inlineBodyImages.map((img) => {
+                      const checked = selectedDeskInlineKeys.includes(img.key);
+                      return (
+                        <label
+                          key={img.key}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] cursor-pointer transition-colors ${
+                            checked
+                              ? 'border-[#0071e3]/40 bg-[#0071e3]/5 text-[#1d1d1f]'
+                              : 'border-black/[0.08] bg-white text-[#86868b]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setSelectedDeskInlineKeys((prev) =>
+                                e.target.checked
+                                  ? [...prev, img.key]
+                                  : prev.filter((k) => k !== img.key),
+                              );
+                            }}
+                            className="h-3 w-3 accent-[#0071e3]"
+                          />
+                          <span>{img.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="button"

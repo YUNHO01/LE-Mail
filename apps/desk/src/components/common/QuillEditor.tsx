@@ -123,6 +123,7 @@ export interface QuillEditorProps {
   onBlur?: (html: string) => void;
   onUploadImage?: (file: File) => Promise<string>;
   readOnly?: boolean;
+  showToolbar?: boolean;
   placeholder?: string;
   minHeight?: string;
   height?: string;
@@ -134,6 +135,7 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
   onBlur,
   onUploadImage,
   readOnly = false,
+  showToolbar = true,
   placeholder = '내용을 입력하세요...',
   minHeight = '220px',
   height,
@@ -554,7 +556,7 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
   return (
     <div
       ref={wrapperRef}
-      className="lemail-quill-wrapper relative"
+      className={`lemail-quill-wrapper relative${showToolbar ? '' : ' lemail-quill-toolbar-hidden'}`}
       style={
         {
           '--editor-min-height': minHeight,

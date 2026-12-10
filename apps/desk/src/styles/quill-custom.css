@@ -7,6 +7,10 @@
   width: 100%;
 }
 
+.lemail-quill-wrapper.lemail-quill-toolbar-hidden .ql-toolbar.ql-snow {
+  display: none !important;
+}
+
 /* 툴바 커스텀 */
 .lemail-quill-wrapper .ql-toolbar.ql-snow {
   border: none !important;

@@ -19,6 +19,8 @@ import {
   Mail,
   Pencil,
   Eye,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -121,6 +123,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [uploading, setUploading] = useState(false);
   const [dragOverFile, setDragOverFile] = useState(false);
   const [editorHeight, setEditorHeight] = useState<number>(240);
+  const [toolbarExpanded, setToolbarExpanded] = useState(false);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [assigneeFocused, setAssigneeFocused] = useState(false);
   const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
@@ -881,13 +884,28 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
               <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] flex items-center justify-between">
                 <span className="text-[11px] font-semibold text-[#6e6e73]">내용</span>
-                <span className="text-[10px] text-[#86868b]">하단 경계 드래그로 높이 조절</span>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setToolbarExpanded((prev) => !prev)}
+                    aria-expanded={toolbarExpanded}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+                  >
+                    <span>{toolbarExpanded ? '서식 도구 접기' : '서식 도구'}</span>
+                    {toolbarExpanded ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                )}
               </div>
               <div className="overflow-hidden bg-white">
                 <QuillEditor
                   key={task.id}
                   value={notes}
                   readOnly={!canEdit}
+                  showToolbar={canEdit && toolbarExpanded}
                   minHeight="140px"
                   height={`${editorHeight}px`}
                   placeholder="업무 상세 내용을 입력하세요... (이미지 붙여넣기/드래그 지원)"
