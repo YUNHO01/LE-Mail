@@ -422,6 +422,18 @@ http {
     include /etc/nginx/mime.types;
     client_max_body_size 50M;
 
+    # 도메인 없는 IP 직접 접속 및 알 수 없는 Host 헤더 스캐닝 차단
+    server {
+        listen 80 default_server;
+        listen 443 ssl default_server;
+        http2 on;
+        server_name _;
+
+        ssl_certificate /etc/ssl/certs/fullchain.pem;
+        ssl_certificate_key /etc/ssl/certs/privkey.pem;
+        return 444;
+    }
+
     server {
         listen 80;
         server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com;
@@ -429,12 +441,17 @@ http {
     }
 
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name mail.yourdomain.com;
 
         ssl_certificate /etc/ssl/certs/fullchain.pem;
         ssl_certificate_key /etc/ssl/certs/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        location ~ /\.(?!well-known) { deny all; return 404; }
+        location ~* \.(php|asp|aspx|jsp|cgi)$ { return 444; }
+        location ~* ^/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|autodiscover|boaform|HNAP1) { return 444; }
 
         location / {
             proxy_pass http://web:9000;
@@ -462,12 +479,17 @@ http {
 
     # Admin Console 프록시 (예: console.yourdomain.com, 시스템 관리자 전용)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name console.yourdomain.com;
 
         ssl_certificate /etc/ssl/certs/fullchain.pem;
         ssl_certificate_key /etc/ssl/certs/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        location ~ /\.(?!well-known) { deny all; return 404; }
+        location ~* \.(php|asp|aspx|jsp|cgi)$ { return 444; }
+        location ~* ^/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|autodiscover|boaform|HNAP1) { return 444; }
 
         location / {
             proxy_pass http://console:9100;
@@ -495,13 +517,18 @@ http {
 
     # Mobile PWA 프록시 (예: m.yourdomain.com, 필요 시 도메인/인증서 설정)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name m.yourdomain.com;
 
         # SAN 멀티도메인 통합 인증서 사용 (별도 인증서 사용 시 모바일 전용 경로로 변경)
         ssl_certificate /etc/ssl/certs/fullchain.pem;
         ssl_certificate_key /etc/ssl/certs/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        location ~ /\.(?!well-known) { deny all; return 404; }
+        location ~* \.(php|asp|aspx|jsp|cgi)$ { return 444; }
+        location ~* ^/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|autodiscover|boaform|HNAP1) { return 444; }
 
         location / {
             proxy_pass http://mobile:9300;
@@ -529,12 +556,17 @@ http {
 
     # Platform Console 프록시 (예: platform.yourdomain.com, SaaS 테넌트/요금제 운영 콘솔)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name platform.yourdomain.com;
 
         ssl_certificate /etc/ssl/certs/fullchain.pem;
         ssl_certificate_key /etc/ssl/certs/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        location ~ /\.(?!well-known) { deny all; return 404; }
+        location ~* \.(php|asp|aspx|jsp|cgi)$ { return 444; }
+        location ~* ^/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|autodiscover|boaform|HNAP1) { return 444; }
 
         location / {
             proxy_pass http://platform:9400;
@@ -562,12 +594,17 @@ http {
 
     # Desk PWA 프록시 (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name desk.yourdomain.com;
 
         ssl_certificate /etc/ssl/certs/fullchain.pem;
         ssl_certificate_key /etc/ssl/certs/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        location ~ /\.(?!well-known) { deny all; return 404; }
+        location ~* \.(php|asp|aspx|jsp|cgi)$ { return 444; }
+        location ~* ^/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|autodiscover|boaform|HNAP1) { return 444; }
 
         location / {
             proxy_pass http://desk:9500;

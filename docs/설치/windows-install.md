@@ -224,6 +224,27 @@ copy C:\LEMail\ssl\privkey.pem C:\LEMail\services\haraka\config\tls_key.pem
 
 ## 7. Nginx for Windows 리버스 프록시 구성
 
+### 7.1 공통 보안 차단 스니펫 생성 (`C:\nginx\conf\lemail-security.conf`)
+자동화 스캐너(`.env`, `.git`, `.php`, WordPress 등)의 요청이 Next.js 백엔드까지 전달되지 않도록 앞단에서 차단하는 공통 보안 규칙 파일을 생성합니다.
+> **참고**: Nginx에서 `location` 규칙은 `http` 전역이 아닌 **각 `server` 블록마다 개별 적용**되므로, 아래 7.2의 모든 HTTPS `server` 블록(`mail`, `console`, `m`, `platform`, `desk`)에 빠짐없이 `include`해야 합니다.
+
+```nginx
+# 1. 숨김 파일(.env, .git, .htaccess 등) 접근 전면 차단
+location ~ /\.(?!well-known) {
+    deny all;
+    return 404;
+}
+
+# 2. 불필요한 PHP/CGI/WordPress/자동화 스캐너 경로 차단 (즉시 연결 종료)
+location ~* \.(php|asp|aspx|jsp|cgi)$ {
+    return 444;
+}
+location ~* ^/(wp-admin|wp-login|wp-content|xmlrpc|phpmyadmin|autodiscover|boaform|HNAP1) {
+    return 444;
+}
+```
+
+### 7.2 `C:\nginx\conf\nginx.conf` 작성
 `C:\nginx\conf\nginx.conf` 파일을 작성합니다:
 
 ```nginx
@@ -238,6 +259,18 @@ http {
     default_type application/octet-stream;
     client_max_body_size 50M;
 
+    # 0. 도메인 없는 IP 직접 접속 및 알 수 없는 Host 헤더 스캐닝 차단
+    server {
+        listen 80 default_server;
+        listen 443 ssl default_server;
+        http2 on;
+        server_name _;
+
+        ssl_certificate C:/LEMail/ssl/fullchain.pem;
+        ssl_certificate_key C:/LEMail/ssl/privkey.pem;
+        return 444;
+    }
+
     # 1. HTTP -> HTTPS 리다이렉트
     server {
         listen 80;
@@ -247,12 +280,15 @@ http {
 
     # 2. HTTPS 메인 웹 서버
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name mail.yourdomain.com;
 
         ssl_certificate C:/LEMail/ssl/fullchain.pem;
         ssl_certificate_key C:/LEMail/ssl/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        include lemail-security.conf;
 
         location / {
             proxy_pass http://127.0.0.1:9000;
@@ -280,12 +316,15 @@ http {
 
     # 2-2. Admin Console HTTPS (예: console.yourdomain.com, 시스템 관리자 전용)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name console.yourdomain.com;
 
         ssl_certificate C:/LEMail/ssl/fullchain.pem;
         ssl_certificate_key C:/LEMail/ssl/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        include lemail-security.conf;
 
         location / {
             proxy_pass http://127.0.0.1:9100;
@@ -313,13 +352,16 @@ http {
 
     # 3. Mobile PWA HTTPS (예: m.yourdomain.com, 필요 시 도메인/인증서 설정)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name m.yourdomain.com;
 
         # SAN 멀티도메인 통합 인증서 사용 (별도 인증서 사용 시 모바일 전용 경로로 변경)
         ssl_certificate C:/LEMail/ssl/fullchain.pem;
         ssl_certificate_key C:/LEMail/ssl/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        include lemail-security.conf;
 
         location / {
             proxy_pass http://127.0.0.1:9300;
@@ -347,12 +389,15 @@ http {
 
     # 4. Platform Console HTTPS (예: platform.yourdomain.com, SaaS 테넌트/요금제 운영 콘솔)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name platform.yourdomain.com;
 
         ssl_certificate C:/LEMail/ssl/fullchain.pem;
         ssl_certificate_key C:/LEMail/ssl/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        include lemail-security.conf;
 
         location / {
             proxy_pass http://127.0.0.1:9400;
@@ -380,12 +425,15 @@ http {
 
     # 5. Desk PWA HTTPS (예: desk.yourdomain.com, 업무 데스크 칸반·게시판·예약·방문객)
     server {
-        listen 443 ssl http2;
+        listen 443 ssl;
+        http2 on;
         server_name desk.yourdomain.com;
 
         ssl_certificate C:/LEMail/ssl/fullchain.pem;
         ssl_certificate_key C:/LEMail/ssl/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
+
+        include lemail-security.conf;
 
         location / {
             proxy_pass http://127.0.0.1:9500;
@@ -785,6 +833,10 @@ New-NetFirewallRule -DisplayName "LEMail IMAPS (1993)" -Direction Inbound -Local
 # 2. 외부 25번 포트를 LEMail 수신 포트(2525)로 포트포워딩
 netsh interface portproxy add v4tov4 listenport=25 listenaddress=0.0.0.0 connectport=2525 connectaddress=127.0.0.1
 ```
+
+> [!IMPORTANT]
+> **내부 애플리케이션 포트(`9000~9500`) 외부 직접 노출 금지**
+> * `9000`(Web), `9100`(Console), `9200`(API), `9300`(Mobile), `9400`(Platform), `9500`(Desk) 포트는 반드시 Nginx 리버스 프록시(`80/443`)를 통해서만 접근되도록 유지하고, Windows Defender 방화벽이나 클라우드 보안 그룹에서 외부 인바운드로 직접 허용하지 마세요.
 
 ---
 

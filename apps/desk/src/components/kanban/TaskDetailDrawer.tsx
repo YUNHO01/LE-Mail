@@ -713,7 +713,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
             {/* Card 3: 라벨 및 담당자 */}
             {(labels.length > 0 || users.length > 0) && (
-              <div className="rounded-2xl bg-white border border-black/[0.08]">
+              <div className="relative z-10 rounded-2xl bg-white border border-black/[0.08]">
                 <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] rounded-t-2xl flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-[#6e6e73]">라벨 및 담당자</span>
                   {task.labelIds.length > 0 && (

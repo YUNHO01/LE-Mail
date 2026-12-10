@@ -260,8 +260,8 @@ export const PostEditorForm: React.FC<PostEditorFormProps> = ({
       )}
 
       {/* Card 1: 게시글 기본 정보 */}
-      <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
-        <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+      <div className="relative z-10 rounded-2xl bg-white border border-black/[0.08]">
+        <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] rounded-t-2xl text-[11px] font-semibold text-[#6e6e73]">
           게시글 정보
         </div>
         <div className="divide-y divide-black/[0.05] text-[13px]">

@@ -59,7 +59,8 @@
         "license:issue:dev": "node tools/license-issuer/issue-license.js --env dev",
         "license:issue:prod": "node tools/license-issuer/issue-license.js --env prod",
         "certs:check": "node scripts/manage-tls-certs.js --check",
-        "certs:renew": "node scripts/manage-tls-certs.js"
+        "certs:renew": "node scripts/manage-tls-certs.js",
+        "logs:analyze:platform": "node scripts/analyze-platform-logs.js"
     },
     "devDependencies": {
         "@playwright/test": "^1.65.1",
