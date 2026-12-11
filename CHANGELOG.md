@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.4](https://github.com/YUNHO01/LE-Mail/compare/v1.7.3...v1.7.4) (2026-12-11)
+
+
+### ✨ Features (기능 추가)
+
+* 시설 예약 관리 기능 추가 및 UI 수정 ([9e6bc28](https://github.com/YUNHO01/LE-Mail/commit/9e6bc281e18f159a50724bfaada272b99cef6dfa))
+
 ### [1.7.3](https://github.com/YUNHO01/LE-Mail/compare/v1.7.2...v1.7.3) (2026-12-11)
 
 
