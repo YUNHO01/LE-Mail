@@ -936,7 +936,7 @@ export default function ProjectSpacePage() {
       {/* 목록 뷰 (웹메일 받은편지함 스타일 2단 분할) */}
       {activeTab === 'list' && (
         <div className="flex flex-1 min-h-0 overflow-hidden bg-white">
-          <div className="flex h-full w-full md:w-[340px] lg:w-[360px] shrink-0 flex-col border-r border-black/[0.08]">
+          <div className="flex h-full w-full md:w-[340px] lg:w-[360px] xl:w-[395px] shrink-0 flex-col border-r border-black/[0.08]">
             <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
               {filteredTasks.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[#86868b]">표시할 업무가 없습니다.</div>
@@ -1096,7 +1096,7 @@ export default function ProjectSpacePage() {
       {/* 보관함 뷰 (목록 탭과 동일한 2단 분할 · 읽기 전용 상세 보기 + 복원) */}
       {activeTab === 'archive' && (
         <div className="flex flex-1 min-h-0 overflow-hidden bg-white">
-          <div className="flex h-full w-full md:w-[340px] lg:w-[360px] shrink-0 flex-col border-r border-black/[0.08]">
+          <div className="flex h-full w-full md:w-[340px] lg:w-[360px] xl:w-[395px] shrink-0 flex-col border-r border-black/[0.08]">
             <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
               {filteredArchivedTasks.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[#86868b]">

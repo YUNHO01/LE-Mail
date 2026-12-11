@@ -1,0 +1,19 @@
+{
+  "projectId": "e36db8df-29f0-4768-8630-2ef91219cffa",
+  "projectKey": "FAC",
+  "projectName": "LEMail 시설예약 서비스 (Console + Desk)",
+  "lanes": {
+    "backlog": "43666009-6a69-412b-a3d5-69b67feac45c",
+    "ready": "289fd311-0961-4c9c-834b-5bf85b5283ff",
+    "inProgress": "c73190ac-0434-4d0c-bfd3-71b8e35a993d",
+    "review": "2472e5fa-ea5b-4056-9785-1fe55a58f2a8",
+    "done": "a40a36d1-8d0b-48ce-bfc1-19e1d9a40063",
+    "blocked": "281518a7-489b-46c1-bb9c-b89d7e2b49c7"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

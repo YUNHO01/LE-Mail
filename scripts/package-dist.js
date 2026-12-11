@@ -272,7 +272,10 @@ async function runPackaging() {
       "desk:seed:clean": "node scripts/seed-kanban.js --clean",
       "board:seed": "node scripts/seed-board.js",
       "board:seed:reset": "node scripts/seed-board.js --reset",
-      "board:seed:clean": "node scripts/seed-board.js --clean"
+      "board:seed:clean": "node scripts/seed-board.js --clean",
+      "facility:seed": "node scripts/seed-facility.js",
+      "facility:seed:reset": "node scripts/seed-facility.js --reset",
+      "facility:seed:clean": "node scripts/seed-facility.js --clean"
     },
     dependencies: {
       "concurrently": packageJson.devDependencies?.concurrently || "^10.0.5",
@@ -499,11 +502,11 @@ async function runPackaging() {
     fs.writeFileSync(path.join(stagingDir, 'ecosystem.config.js'), ecoContent, 'utf8');
   }
 
-  // (8) 데모 데이터 시드 스크립트 복사 (칸반보드 / 사내 게시판)
-  console.log('  -> 데모 데이터 시드 스크립트 복사 (seed-kanban.js, seed-board.js, scripts/data)...');
+  // (8) 데모 데이터 시드 스크립트 복사 (칸반보드 / 사내 게시판 / 시설예약)
+  console.log('  -> 데모 데이터 시드 스크립트 복사 (seed-kanban.js, seed-board.js, seed-facility.js, scripts/data)...');
   const scriptsDest = path.join(stagingDir, 'scripts');
   fs.mkdirSync(scriptsDest, { recursive: true });
-  for (const seedScript of ['seed-kanban.js', 'seed-board.js']) {
+  for (const seedScript of ['seed-kanban.js', 'seed-board.js', 'seed-facility.js']) {
     const srcScript = path.join(rootDir, 'scripts', seedScript);
     if (fs.existsSync(srcScript)) {
       fs.copyFileSync(srcScript, path.join(scriptsDest, seedScript));

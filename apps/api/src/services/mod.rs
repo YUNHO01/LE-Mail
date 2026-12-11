@@ -1,5 +1,6 @@
 pub mod dkim;
 pub mod entitlement;
+pub mod facility_notifier;
 pub mod license;
 pub mod metrics;
 pub mod org_sharing;

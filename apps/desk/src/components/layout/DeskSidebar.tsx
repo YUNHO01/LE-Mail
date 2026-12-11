@@ -8,6 +8,8 @@ import {
   Home,
   ClipboardList,
   CalendarCheck2,
+  CheckSquare,
+  Clock,
   UserCheck,
   Mail,
   ChevronDown,
@@ -24,6 +26,7 @@ import type {
 import { useAuth } from '../../contexts/AuthContext';
 import { deskApi } from '../../lib/deskApi';
 import { boardApi } from '../../lib/boardApi';
+import { facilityApi } from '../../lib/facilityApi';
 
 interface DeskSidebarProps {
   sidebarOpen: boolean;
@@ -54,6 +57,8 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const [projects, setProjects] = useState<DeskProjectDto[]>([]);
   const [pins, setPins] = useState<DeskPinDto[]>([]);
   const [boards, setBoards] = useState<BoardWithMyPermissionDto[]>([]);
+  const [isFacilityManager, setIsFacilityManager] = useState<boolean>(false);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [webmailUrl, setWebmailUrl] = useState<string>(DEFAULT_WEB_MAIL_URL);
 
   useEffect(() => {
@@ -95,6 +100,8 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
       setProjects([]);
       setPins([]);
       setBoards([]);
+      setIsFacilityManager(false);
+      setPendingApprovalCount(0);
       return;
     }
     const load = () => {
@@ -103,6 +110,21 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
     };
     const loadBoards = () => {
       boardApi.listBoards().then(setBoards).catch(() => {});
+    };
+    const loadBookingMeta = async () => {
+      try {
+        const manageable = await facilityApi.listFacilities({ onlyManageable: true });
+        const hasManageable = manageable.length >= 1;
+        setIsFacilityManager(hasManageable);
+        if (hasManageable) {
+          const pendingRes = await facilityApi.listPendingApprovals({ page: 1, pageSize: 1 });
+          setPendingApprovalCount(pendingRes.total ?? 0);
+        } else {
+          setPendingApprovalCount(0);
+        }
+      } catch {
+        // 시설 메타데이터 조회 실패 시 무시
+      }
     };
     const handleRefreshPins = (event: Event) => {
       const customEvent = event as CustomEvent<DeskPinDto[] | undefined>;
@@ -114,13 +136,16 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
     };
     load();
     loadBoards();
+    void loadBookingMeta();
     window.addEventListener('desk:refresh-projects', load);
     window.addEventListener('desk:refresh-pins', handleRefreshPins);
     window.addEventListener('board:refresh', loadBoards);
+    window.addEventListener('facility:refresh', loadBookingMeta);
     return () => {
       window.removeEventListener('desk:refresh-projects', load);
       window.removeEventListener('desk:refresh-pins', handleRefreshPins);
       window.removeEventListener('board:refresh', loadBoards);
+      window.removeEventListener('facility:refresh', loadBookingMeta);
     };
   }, [pathname, user?.id]);
 
@@ -401,18 +426,63 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
                     href="/booking"
                     onClick={() => setSidebarOpen(false)}
                     className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
-                      isBooking
+                      pathname === '/booking'
                         ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
                         : 'text-[#1d1d1f] hover:bg-black/[0.04]'
                     }`}
                   >
                     <CalendarCheck2
                       className={`h-3.5 w-3.5 ${
-                        isBooking ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                        pathname === '/booking' ? 'text-[#0071e3]' : 'text-[#6e6e73]'
                       }`}
                     />
-                    <span>회의실·시설 예약</span>
+                    <span>시설현황</span>
                   </Link>
+
+                  <Link
+                    href="/booking/my"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                      pathname?.startsWith('/booking/my')
+                        ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                        : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <Clock
+                      className={`h-3.5 w-3.5 ${
+                        pathname?.startsWith('/booking/my') ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                      }`}
+                    />
+                    <span>내 예약</span>
+                  </Link>
+
+                  {isFacilityManager && (
+                    <Link
+                      href="/booking/approvals"
+                      onClick={() => setSidebarOpen(false)}
+                      className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                        pathname?.startsWith('/booking/approvals')
+                          ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                          : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <CheckSquare
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            pathname?.startsWith('/booking/approvals')
+                              ? 'text-[#0071e3]'
+                              : 'text-[#6e6e73]'
+                          }`}
+                        />
+                        <span className="truncate">승인 대기 목록</span>
+                      </span>
+                      {pendingApprovalCount > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                          {pendingApprovalCount}
+                        </span>
+                      )}
+                    </Link>
+                  )}
                 </div>
               )}
             </div>

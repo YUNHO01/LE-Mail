@@ -186,7 +186,7 @@ export default function KanbanHomePage() {
   return (
     <div className="flex h-full w-full overflow-hidden bg-white">
       {/* 좌측 목록 패널 (웹메일 받은편지함과 동일 규격) */}
-      <section className="flex h-full w-full md:w-[340px] lg:w-[360px] shrink-0 flex-col border-r border-black/[0.08] bg-white">
+      <section className="flex h-full w-full md:w-[340px] lg:w-[360px] xl:w-[395px] shrink-0 flex-col border-r border-black/[0.08] bg-white">
         {/* 상단 타이틀 & 액션 */}
         <div className="flex items-start justify-between px-4 pt-3.5 pb-2.5">
           <div>

@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod contacts;
 pub mod desk;
 pub mod domain;
+pub mod facility;
 pub mod health;
 pub mod license;
 pub mod mail;
@@ -71,6 +72,8 @@ impl Modify for SecurityAddon {
         (name = "Desk", description = "업무 데스크 칸반 보드 및 협업 관리"),
         (name = "Board", description = "사내 게시판 조회·작성·댓글·첨부·읽음 확인"),
         (name = "AdminBoard", description = "관리자 사내 게시판·권한(전사/부서/사용자)·신고 관리"),
+        (name = "AdminFacility", description = "관리자 시설·자원 및 예약 관리"),
+        (name = "DeskFacility", description = "사용자/담당자 시설·자원 조회 및 예약"),
         (name = "Holidays", description = "시스템 공휴일 관리"),
         (name = "MailBackup", description = "메일 ZIP 백업 및 다운로드"),
         (name = "Push", description = "웹 푸시 알림 구독 및 설정"),
@@ -336,6 +339,39 @@ impl Modify for SecurityAddon {
         board::admin_list_board_reports,
         board::admin_resolve_board_report,
         board::summarize_board_post_ai,
+        // AdminFacility
+        facility::admin_list_facility_groups,
+        facility::admin_create_facility_group,
+        facility::admin_update_facility_group,
+        facility::admin_reorder_facility_groups,
+        facility::admin_delete_facility_group,
+        facility::admin_list_facilities,
+        facility::admin_create_facility,
+        facility::admin_get_facility,
+        facility::admin_update_facility,
+        facility::admin_delete_facility,
+        facility::admin_list_facility_managers,
+        facility::admin_set_facility_managers,
+        facility::admin_list_facility_bookings,
+        facility::admin_get_facility_booking,
+        facility::admin_get_facility_booking_histories,
+        facility::admin_approve_facility_booking,
+        facility::admin_reject_facility_booking,
+        facility::admin_cancel_facility_booking,
+        // DeskFacility
+        facility::desk_list_facility_groups,
+        facility::desk_list_facilities,
+        facility::desk_get_facility,
+        facility::desk_get_facility_timeline,
+        facility::desk_create_facility_booking,
+        facility::desk_list_my_facility_bookings,
+        facility::desk_list_pending_approvals,
+        facility::desk_get_facility_booking,
+        facility::desk_get_facility_booking_histories,
+        facility::desk_cancel_facility_booking,
+        facility::desk_approve_facility_booking,
+        facility::desk_reject_facility_booking,
+        facility::desk_manager_cancel_facility_booking,
         desk::list_modules,
         desk::create_module,
         desk::list_cycles,
@@ -481,6 +517,35 @@ impl Modify for SecurityAddon {
         desk::BootstrapDeskProjectResponse,
         desk::CreateDeskTaskKindDto,
         desk::UpdateDeskTaskKindDto,
+        facility::FacilityStatus,
+        facility::FacilityApprovalPolicy,
+        facility::FacilityGroupDto,
+        facility::CreateFacilityGroupRequest,
+        facility::UpdateFacilityGroupRequest,
+        facility::ReorderFacilityGroupsRequest,
+        facility::FacilityManagerDto,
+        facility::FacilityManagerInput,
+        facility::FacilityDto,
+        facility::FacilityDetailDto,
+        facility::FacilityListResponse,
+        facility::CreateFacilityRequest,
+        facility::UpdateFacilityRequest,
+        facility::SetFacilityManagersRequest,
+        facility::FacilityBookingStatus,
+        facility::FacilityBookingAction,
+        facility::FacilityBookingActorRole,
+        facility::FacilityBookingDto,
+        facility::FacilityBookingHistoryDto,
+        facility::FacilityBookingDetailDto,
+        facility::FacilityBookingListResponse,
+        facility::CreateFacilityBookingRequest,
+        facility::CreateFacilityBookingResponse,
+        facility::ApproveFacilityBookingRequest,
+        facility::RejectFacilityBookingRequest,
+        facility::CancelFacilityBookingRequest,
+        facility::FacilityTimelineSlotDto,
+        facility::FacilityTimelineItemDto,
+        facility::FacilityTimelineResponse,
     ))
 )]
 pub struct ApiDoc;
@@ -1054,6 +1119,106 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/kinds/{kind_id}",
             axum::routing::patch(desk::update_task_kind).delete(desk::delete_task_kind),
+        )
+        // AdminFacility
+        .route(
+            "/admin/facility-groups",
+            get(facility::admin_list_facility_groups).post(facility::admin_create_facility_group),
+        )
+        .route(
+            "/admin/facility-groups/reorder",
+            put(facility::admin_reorder_facility_groups),
+        )
+        .route(
+            "/admin/facility-groups/{id}",
+            axum::routing::patch(facility::admin_update_facility_group)
+                .delete(facility::admin_delete_facility_group),
+        )
+        .route(
+            "/admin/facilities",
+            get(facility::admin_list_facilities).post(facility::admin_create_facility),
+        )
+        .route(
+            "/admin/facilities/{id}",
+            get(facility::admin_get_facility)
+                .patch(facility::admin_update_facility)
+                .delete(facility::admin_delete_facility),
+        )
+        .route(
+            "/admin/facilities/{id}/managers",
+            get(facility::admin_list_facility_managers)
+                .put(facility::admin_set_facility_managers),
+        )
+        .route(
+            "/admin/facility-bookings",
+            get(facility::admin_list_facility_bookings),
+        )
+        .route(
+            "/admin/facility-bookings/{id}",
+            get(facility::admin_get_facility_booking),
+        )
+        .route(
+            "/admin/facility-bookings/{id}/histories",
+            get(facility::admin_get_facility_booking_histories),
+        )
+        .route(
+            "/admin/facility-bookings/{id}/approve",
+            post(facility::admin_approve_facility_booking),
+        )
+        .route(
+            "/admin/facility-bookings/{id}/reject",
+            post(facility::admin_reject_facility_booking),
+        )
+        .route(
+            "/admin/facility-bookings/{id}/cancel",
+            post(facility::admin_cancel_facility_booking),
+        )
+        // DeskFacility
+        .route(
+            "/desk/facility-groups",
+            get(facility::desk_list_facility_groups),
+        )
+        .route("/desk/facilities", get(facility::desk_list_facilities))
+        .route("/desk/facilities/{id}", get(facility::desk_get_facility))
+        .route(
+            "/desk/facility-bookings/timeline",
+            get(facility::desk_get_facility_timeline),
+        )
+        .route(
+            "/desk/facility-bookings",
+            post(facility::desk_create_facility_booking),
+        )
+        .route(
+            "/desk/facility-bookings/my",
+            get(facility::desk_list_my_facility_bookings),
+        )
+        .route(
+            "/desk/facility-bookings/pending-approvals",
+            get(facility::desk_list_pending_approvals),
+        )
+        .route(
+            "/desk/facility-bookings/{id}",
+            get(facility::desk_get_facility_booking),
+        )
+        .route(
+            "/desk/facility-bookings/{id}/histories",
+            get(facility::desk_get_facility_booking_histories),
+        )
+        .route(
+            "/desk/facility-bookings/{id}/cancel",
+            post(facility::desk_cancel_facility_booking),
+        )
+        .route(
+            "/desk/facility-bookings/{id}/approve",
+            post(facility::desk_approve_facility_booking),
+        )
+        .route(
+            "/desk/facility-bookings/{id}/reject",
+            post(facility::desk_reject_facility_booking),
+        )
+        .route(
+            "/desk/facility-bookings/{id}/manager-cancel",
+            post(facility::desk_manager_cancel_facility_booking),
         )
 }
 

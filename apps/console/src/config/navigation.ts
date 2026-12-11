@@ -13,6 +13,7 @@ import {
   Sparkles,
   ClipboardList,
   Link2,
+  Building2,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -68,6 +69,11 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/boards',
         label: '게시판 관리',
         icon: ClipboardList,
+      },
+      {
+        href: '/facilities',
+        label: '시설예약 관리',
+        icon: Building2,
       },
     ],
   },

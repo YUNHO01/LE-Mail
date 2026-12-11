@@ -1742,3 +1742,347 @@ export interface ServiceLinksDto {
   webmailUrl: string;
   deskUrl: string;
 }
+
+// ==========================================
+// Facility & Resource Booking (FAC) Types
+// ==========================================
+
+export const FacilityStatus = {
+  ACTIVE: 'ACTIVE',
+  MAINTENANCE: 'MAINTENANCE',
+  INACTIVE: 'INACTIVE',
+} as const;
+export type FacilityStatus = (typeof FacilityStatus)[keyof typeof FacilityStatus];
+
+export const FacilityApprovalPolicy = {
+  INSTANT: 'INSTANT',
+  APPROVAL: 'APPROVAL',
+} as const;
+export type FacilityApprovalPolicy =
+  (typeof FacilityApprovalPolicy)[keyof typeof FacilityApprovalPolicy];
+
+export const FacilityBookingStatus = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+} as const;
+export type FacilityBookingStatus =
+  (typeof FacilityBookingStatus)[keyof typeof FacilityBookingStatus];
+
+export const FacilityBookingAction = {
+  CREATED: 'CREATED',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+  UPDATED: 'UPDATED',
+} as const;
+export type FacilityBookingAction =
+  (typeof FacilityBookingAction)[keyof typeof FacilityBookingAction];
+
+export const FacilityBookingActorRole = {
+  REQUESTER: 'REQUESTER',
+  FACILITY_MANAGER: 'FACILITY_MANAGER',
+  ADMIN: 'ADMIN',
+  SYSTEM: 'SYSTEM',
+} as const;
+export type FacilityBookingActorRole =
+  (typeof FacilityBookingActorRole)[keyof typeof FacilityBookingActorRole];
+
+export interface FacilityGroupDto {
+  id: string;
+  tenantId: string;
+  name: string;
+  description: string | null;
+  icon: string;
+  color: string;
+  sortOrder: number;
+  isActive: boolean;
+  facilityCount?: number | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFacilityGroupRequest {
+  name: string;
+  description?: string | null;
+  icon?: string;
+  color?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface UpdateFacilityGroupRequest {
+  name?: string;
+  description?: string | null;
+  icon?: string;
+  color?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface ReorderFacilityGroupsRequest {
+  groupIds: string[];
+}
+
+export interface FacilityManagerDto {
+  id: string;
+  facilityId: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  departmentName?: string | null;
+  receiveNotifications: boolean;
+  createdAt: string;
+}
+
+export interface FacilityManagerInput {
+  userId: string;
+  receiveNotifications?: boolean;
+}
+
+export interface FacilityDto {
+  id: string;
+  tenantId: string;
+  groupId: string | null;
+  groupName?: string | null;
+  name: string;
+  code: string | null;
+  location: string | null;
+  capacity: number | null;
+  description: string | null;
+  amenities: string[];
+  imageUrl: string | null;
+  status: FacilityStatus;
+  approvalPolicy: FacilityApprovalPolicy;
+  maxAdvanceDays: number;
+  maxDurationMinutes: number;
+  allowRecurring: boolean;
+  operatingStartTime: string | null;
+  operatingEndTime: string | null;
+  sortOrder: number;
+  managerCount?: number | null;
+  isManager?: boolean | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FacilityDetailDto extends FacilityDto {
+  managers: FacilityManagerDto[];
+}
+
+export interface FacilityListResponse {
+  items: FacilityDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface CreateFacilityRequest {
+  groupId?: string | null;
+  name: string;
+  code?: string | null;
+  location?: string | null;
+  capacity?: number | null;
+  description?: string | null;
+  amenities?: string[];
+  imageUrl?: string | null;
+  status?: FacilityStatus;
+  approvalPolicy?: FacilityApprovalPolicy;
+  maxAdvanceDays?: number;
+  maxDurationMinutes?: number;
+  allowRecurring?: boolean;
+  operatingStartTime?: string | null;
+  operatingEndTime?: string | null;
+  sortOrder?: number;
+  managers?: FacilityManagerInput[];
+}
+
+export interface UpdateFacilityRequest {
+  groupId?: string | null;
+  name?: string;
+  code?: string | null;
+  location?: string | null;
+  capacity?: number | null;
+  description?: string | null;
+  amenities?: string[];
+  imageUrl?: string | null;
+  status?: FacilityStatus;
+  approvalPolicy?: FacilityApprovalPolicy;
+  maxAdvanceDays?: number;
+  maxDurationMinutes?: number;
+  allowRecurring?: boolean;
+  operatingStartTime?: string | null;
+  operatingEndTime?: string | null;
+  sortOrder?: number;
+}
+
+export interface SetFacilityManagersRequest {
+  managers: FacilityManagerInput[];
+}
+
+export interface FacilityBookingDto {
+  id: string;
+  tenantId: string;
+  facilityId: string;
+  facilityName: string;
+  facilityLocation?: string | null;
+  groupId?: string | null;
+  groupName?: string | null;
+  requesterId: string;
+  requesterName: string;
+  requesterDepartment?: string | null;
+  title: string;
+  purpose: string | null;
+  attendeeCount: number | null;
+  startAt: string;
+  endAt: string;
+  timezone: string;
+  status: FacilityBookingStatus;
+  recurrenceGroupId: string | null;
+  recurrenceRule: string | null;
+  approvedBy: string | null;
+  approvedByName?: string | null;
+  approvedAt: string | null;
+  rejectedBy: string | null;
+  rejectedByName?: string | null;
+  rejectedAt: string | null;
+  rejectReason: string | null;
+  cancelledBy: string | null;
+  cancelledByName?: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  isMine?: boolean | null;
+  canManage?: boolean | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FacilityBookingHistoryDto {
+  id: string;
+  tenantId: string;
+  bookingId: string;
+  actorId: string | null;
+  actorName?: string | null;
+  actorRole: FacilityBookingActorRole;
+  action: FacilityBookingAction;
+  fromStatus: FacilityBookingStatus | null;
+  toStatus: FacilityBookingStatus;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface FacilityBookingDetailDto extends FacilityBookingDto {
+  histories: FacilityBookingHistoryDto[];
+}
+
+export interface FacilityBookingListResponse {
+  items: FacilityBookingDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface CreateFacilityBookingRequest {
+  facilityId: string;
+  title: string;
+  purpose?: string | null;
+  attendeeCount?: number | null;
+  startAt: string;
+  endAt: string;
+  timezone?: string;
+  recurrenceRule?: string | null;
+}
+
+export interface CreateFacilityBookingResponse {
+  booking: FacilityBookingDto;
+  createdCount: number;
+  recurrenceGroupId: string | null;
+}
+
+export interface ApproveFacilityBookingRequest {
+  note?: string | null;
+}
+
+export interface RejectFacilityBookingRequest {
+  rejectReason: string;
+}
+
+export interface CancelFacilityBookingRequest {
+  cancelReason: string;
+}
+
+export interface FacilityTimelineSlotDto {
+  bookingId: string;
+  facilityId: string;
+  title: string;
+  requesterId: string;
+  requesterName: string;
+  startAt: string;
+  endAt: string;
+  status: FacilityBookingStatus;
+  isMine: boolean;
+}
+
+export interface FacilityTimelineItemDto {
+  facility: FacilityDto;
+  slots: FacilityTimelineSlotDto[];
+}
+
+export interface FacilityTimelineResponse {
+  startAt: string;
+  endAt: string;
+  facilities: FacilityTimelineItemDto[];
+}
+
+export interface AdminFacilityListQuery {
+  groupId?: string;
+  status?: FacilityStatus;
+  approvalPolicy?: FacilityApprovalPolicy;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DeskFacilityListQuery {
+  groupId?: string;
+  status?: FacilityStatus;
+  search?: string;
+  onlyManageable?: boolean;
+}
+
+export interface AdminFacilityBookingListQuery {
+  facilityId?: string;
+  groupId?: string;
+  status?: FacilityBookingStatus;
+  requesterId?: string;
+  startFrom?: string;
+  endTo?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface MyFacilityBookingListQuery {
+  status?: FacilityBookingStatus;
+  upcomingOnly?: boolean;
+  startFrom?: string;
+  endTo?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PendingApprovalListQuery {
+  facilityId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface FacilityTimelineQuery {
+  startAt: string;
+  endAt: string;
+  facilityId?: string;
+  groupId?: string;
+}

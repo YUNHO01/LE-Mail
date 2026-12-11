@@ -1,3 +1,4 @@
+export { DatePicker } from './DatePicker';
 export { PageHeader } from './PageHeader';
 export { SearchInput } from './SearchInput';
 export { SelectDropdown } from './SelectDropdown';

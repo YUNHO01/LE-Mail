@@ -397,6 +397,894 @@
         ]
       }
     },
+    "/api/admin/facilities": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_list_facilities",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/FacilityStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "approvalPolicy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/FacilityApprovalPolicy"
+                }
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "관리자 시설 목록 조회 (페이징 및 필터)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_create_facility",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFacilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "시설 등록 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facilities/{id}": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_get_facility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "시설 상세 및 담당자 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_delete_facility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "시설 삭제 완료"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_update_facility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFacilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "시설 정보 수정 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facilities/{id}/managers": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_list_facility_managers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "시설 담당자 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityManagerDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_set_facility_managers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFacilityManagersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "시설 담당자 일괄 교체 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityManagerDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-bookings": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_list_facility_bookings",
+        "parameters": [
+          {
+            "name": "facilityId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/FacilityBookingStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "requesterId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "startFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "endTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "관리자 테넌트 전체 시설 예약 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-bookings/{id}": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_get_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "관리자 시설 예약 상세 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-bookings/{id}/approve": {
+      "post": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_approve_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ApproveFacilityBookingRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "관리자 권한 예약 승인 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "승인 불가능한 시설 상태 또는 메모 길이 초과"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 처리된 예약이거나 승인된 예약과 시간 충돌"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-bookings/{id}/cancel": {
+      "post": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_cancel_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelFacilityBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "관리자 직권 예약 취소 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "취소 사유 누락/형식 오류"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 반려되었거나 취소된 예약"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-bookings/{id}/histories": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_get_facility_booking_histories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "관리자 시설 예약 상태 변경 감사 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityBookingHistoryDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-bookings/{id}/reject": {
+      "post": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_reject_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectFacilityBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "관리자 권한 예약 반려 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "반려 사유 누락/형식 오류"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 처리된 예약"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-groups": {
+      "get": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_list_facility_groups",
+        "parameters": [
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "관리자 시설 그룹 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityGroupDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_create_facility_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFacilityGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "시설 그룹 생성 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityGroupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-groups/reorder": {
+      "put": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_reorder_facility_groups",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderFacilityGroupsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "시설 그룹 정렬 순서 일괄 변경 완료"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/facility-groups/{id}": {
+      "delete": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_delete_facility_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 그룹 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "시설 그룹 삭제 완료"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "AdminFacility"
+        ],
+        "operationId": "admin_update_facility_group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 그룹 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFacilityGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "시설 그룹 수정 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityGroupDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/holidays": {
       "get": {
         "tags": [
@@ -3415,6 +4303,743 @@
         ]
       }
     },
+    "/api/desk/facilities": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_list_facilities",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/FacilityStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "onlyManageable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "예약 가능한 시설 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facilities/{id}": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_get_facility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "시설 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "시설 상세 정보 및 내 담당자 여부 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings": {
+      "post": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_create_facility_booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFacilityBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "시설 예약 신청 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateFacilityBookingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "입력값 또는 시설 예약 정책 위반"
+          },
+          "404": {
+            "description": "시설을 찾을 수 없음"
+          },
+          "409": {
+            "description": "선택한 시간대에 중복 예약 존재"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/my": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_list_my_facility_bookings",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/components/schemas/FacilityBookingStatus"
+                }
+              ]
+            }
+          },
+          {
+            "name": "upcomingOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "startFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "endTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "내 시설 예약 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/pending-approvals": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_list_pending_approvals",
+        "parameters": [
+          {
+            "name": "facilityId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "내가 담당자인 시설의 승인 대기 예약 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/timeline": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_get_facility_timeline",
+        "parameters": [
+          {
+            "name": "startAt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "endAt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "facilityId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "지정 기간·시설/그룹의 예약 타임라인 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityTimelineResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/{id}": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_get_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "시설 예약 상세 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDetailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "조회 권한 없음"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/{id}/approve": {
+      "post": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_approve_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ApproveFacilityBookingRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "담당자/관리자 예약 승인 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "승인 불가능한 시설 상태 또는 메모 길이 초과"
+          },
+          "403": {
+            "description": "승인 권한 없음"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 처리된 예약이거나 승인된 예약과 시간 충돌"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/{id}/cancel": {
+      "post": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_cancel_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelFacilityBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "시설 예약 취소 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "취소 사유 누락/형식 오류"
+          },
+          "403": {
+            "description": "취소 권한 없음 또는 이미 시작된 확정 예약"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 반려되었거나 취소된 예약"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/{id}/histories": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_get_facility_booking_histories",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "시설 예약 상태 변경 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityBookingHistoryDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "조회 권한 없음"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/{id}/manager-cancel": {
+      "post": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_manager_cancel_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelFacilityBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "담당자/관리자 예약 취소 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "취소 사유 누락/형식 오류"
+          },
+          "403": {
+            "description": "취소 권한 없음"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 반려되었거나 취소된 예약"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-bookings/{id}/reject": {
+      "post": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_reject_facility_booking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "예약 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectFacilityBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "담당자/관리자 예약 반려 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityBookingDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "반려 사유 누락/형식 오류"
+          },
+          "403": {
+            "description": "반려 권한 없음"
+          },
+          "404": {
+            "description": "예약을 찾을 수 없음"
+          },
+          "409": {
+            "description": "이미 처리된 예약"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/facility-groups": {
+      "get": {
+        "tags": [
+          "DeskFacility"
+        ],
+        "operationId": "desk_list_facility_groups",
+        "responses": {
+          "200": {
+            "description": "활성 시설 그룹 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityGroupDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/home": {
       "get": {
         "tags": [
@@ -6293,6 +7918,36 @@
         ]
       }
     },
+    "/api/mcp/skills/{skill_name}": {
+      "get": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "download_mcp_skill",
+        "parameters": [
+          {
+            "name": "skill_name",
+            "in": "path",
+            "description": "다운로드할 Desk 스킬 이름 (desk-product-dev | desk-ops-project | desk-ops-meeting)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SKILL.md 파일 다운로드",
+            "content": {
+              "text/markdown": {}
+            }
+          },
+          "404": {
+            "description": "지원하지 않는 스킬 이름"
+          }
+        }
+      }
+    },
     "/api/mcp/sse": {
       "get": {
         "tags": [
@@ -8477,6 +10132,17 @@
           }
         }
       },
+      "ApproveFacilityBookingRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BoardAttachmentDto": {
         "type": "object",
         "required": [
@@ -9608,6 +11274,17 @@
           }
         }
       },
+      "CancelFacilityBookingRequest": {
+        "type": "object",
+        "required": [
+          "cancelReason"
+        ],
+        "properties": {
+          "cancelReason": {
+            "type": "string"
+          }
+        }
+      },
       "ChangePasswordDto": {
         "type": "object",
         "required": [
@@ -10495,6 +12172,247 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "CreateFacilityBookingRequest": {
+        "type": "object",
+        "required": [
+          "facilityId",
+          "title",
+          "startAt",
+          "endAt"
+        ],
+        "properties": {
+          "attendeeCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "endAt": {
+            "type": "string"
+          },
+          "facilityId": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurrenceRule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateFacilityBookingResponse": {
+        "type": "object",
+        "required": [
+          "booking",
+          "createdCount"
+        ],
+        "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/FacilityBookingDto"
+          },
+          "createdCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recurrenceGroupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreateFacilityGroupRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "CreateFacilityRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "allowRecurring": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "amenities": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvalPolicy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FacilityApprovalPolicy"
+              }
+            ]
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "managers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/FacilityManagerInput"
+            }
+          },
+          "maxAdvanceDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxDurationMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "operatingEndTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operatingStartTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FacilityStatus"
+              }
+            ]
           }
         }
       },
@@ -11588,6 +13506,741 @@
           }
         }
       },
+      "FacilityApprovalPolicy": {
+        "type": "string",
+        "enum": [
+          "INSTANT",
+          "APPROVAL"
+        ]
+      },
+      "FacilityBookingAction": {
+        "type": "string",
+        "enum": [
+          "CREATED",
+          "APPROVED",
+          "REJECTED",
+          "CANCELLED",
+          "UPDATED"
+        ]
+      },
+      "FacilityBookingActorRole": {
+        "type": "string",
+        "enum": [
+          "REQUESTER",
+          "FACILITY_MANAGER",
+          "ADMIN",
+          "SYSTEM"
+        ]
+      },
+      "FacilityBookingDetailDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FacilityBookingDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "histories"
+            ],
+            "properties": {
+              "histories": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FacilityBookingHistoryDto"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "FacilityBookingDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "facilityId",
+          "facilityName",
+          "requesterId",
+          "requesterName",
+          "title",
+          "startAt",
+          "endAt",
+          "timezone",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attendeeCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "canManage": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelledBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelledByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string"
+          },
+          "facilityId": {
+            "type": "string"
+          },
+          "facilityLocation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facilityName": {
+            "type": "string"
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurrenceGroupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurrenceRule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rejectReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rejectedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rejectedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rejectedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requesterDepartment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requesterId": {
+            "type": "string"
+          },
+          "requesterName": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FacilityBookingStatus"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "FacilityBookingHistoryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "bookingId",
+          "actorRole",
+          "action",
+          "toStatus",
+          "createdAt"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/FacilityBookingAction"
+          },
+          "actorId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actorRole": {
+            "$ref": "#/components/schemas/FacilityBookingActorRole"
+          },
+          "bookingId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "fromStatus": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FacilityBookingStatus"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "toStatus": {
+            "$ref": "#/components/schemas/FacilityBookingStatus"
+          }
+        }
+      },
+      "FacilityBookingListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacilityBookingDto"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "FacilityBookingStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "APPROVED",
+          "REJECTED",
+          "CANCELLED"
+        ]
+      },
+      "FacilityDetailDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FacilityDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "managers"
+            ],
+            "properties": {
+              "managers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FacilityManagerDto"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "FacilityDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "name",
+          "amenities",
+          "status",
+          "approvalPolicy",
+          "maxAdvanceDays",
+          "maxDurationMinutes",
+          "allowRecurring",
+          "sortOrder",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "allowRecurring": {
+            "type": "boolean"
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvalPolicy": {
+            "$ref": "#/components/schemas/FacilityApprovalPolicy"
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isManager": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "managerCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "maxAdvanceDays": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxDurationMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "operatingEndTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operatingStartTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FacilityStatus"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "FacilityGroupDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "name",
+          "icon",
+          "color",
+          "sortOrder",
+          "isActive",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "color": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facilityCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "FacilityListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacilityDto"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "FacilityManagerDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "facilityId",
+          "userId",
+          "userName",
+          "userEmail",
+          "receiveNotifications",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "facilityId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "receiveNotifications": {
+            "type": "boolean"
+          },
+          "userEmail": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": "string"
+          }
+        }
+      },
+      "FacilityManagerInput": {
+        "type": "object",
+        "required": [
+          "userId"
+        ],
+        "properties": {
+          "receiveNotifications": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "FacilityStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "MAINTENANCE",
+          "INACTIVE"
+        ]
+      },
+      "FacilityTimelineItemDto": {
+        "type": "object",
+        "required": [
+          "facility",
+          "slots"
+        ],
+        "properties": {
+          "facility": {
+            "$ref": "#/components/schemas/FacilityDto"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacilityTimelineSlotDto"
+            }
+          }
+        }
+      },
+      "FacilityTimelineResponse": {
+        "type": "object",
+        "required": [
+          "startAt",
+          "endAt",
+          "facilities"
+        ],
+        "properties": {
+          "endAt": {
+            "type": "string"
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacilityTimelineItemDto"
+            }
+          },
+          "startAt": {
+            "type": "string"
+          }
+        }
+      },
+      "FacilityTimelineSlotDto": {
+        "type": "object",
+        "required": [
+          "bookingId",
+          "facilityId",
+          "title",
+          "requesterId",
+          "requesterName",
+          "startAt",
+          "endAt",
+          "status",
+          "isMine"
+        ],
+        "properties": {
+          "bookingId": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string"
+          },
+          "facilityId": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "requesterId": {
+            "type": "string"
+          },
+          "requesterName": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FacilityBookingStatus"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "FromMailInlineImageDto": {
         "type": "object",
         "required": [
@@ -12291,6 +14944,17 @@
           }
         }
       },
+      "RejectFacilityBookingRequest": {
+        "type": "object",
+        "required": [
+          "rejectReason"
+        ],
+        "properties": {
+          "rejectReason": {
+            "type": "string"
+          }
+        }
+      },
       "ReorderBoardsDto": {
         "type": "object",
         "required": [
@@ -12298,6 +14962,20 @@
         ],
         "properties": {
           "boardIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ReorderFacilityGroupsRequest": {
+        "type": "object",
+        "required": [
+          "groupIds"
+        ],
+        "properties": {
+          "groupIds": {
             "type": "array",
             "items": {
               "type": "string"
@@ -12494,6 +15172,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BoardPermissionRuleInput"
+            }
+          }
+        }
+      },
+      "SetFacilityManagersRequest": {
+        "type": "object",
+        "required": [
+          "managers"
+        ],
+        "properties": {
+          "managers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FacilityManagerInput"
             }
           }
         }
@@ -13567,6 +16259,167 @@
           }
         }
       },
+      "UpdateFacilityGroupRequest": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "UpdateFacilityRequest": {
+        "type": "object",
+        "properties": {
+          "allowRecurring": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "amenities": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "approvalPolicy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FacilityApprovalPolicy"
+              }
+            ]
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "imageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maxAdvanceDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "maxDurationMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operatingEndTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operatingStartTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FacilityStatus"
+              }
+            ]
+          }
+        }
+      },
       "UpdateMailFolderDto": {
         "type": "object",
         "properties": {
@@ -14313,6 +17166,14 @@
     {
       "name": "AdminBoard",
       "description": "관리자 사내 게시판·권한(전사/부서/사용자)·신고 관리"
+    },
+    {
+      "name": "AdminFacility",
+      "description": "관리자 시설·자원 및 예약 관리"
+    },
+    {
+      "name": "DeskFacility",
+      "description": "사용자/담당자 시설·자원 조회 및 예약"
     },
     {
       "name": "Holidays",
