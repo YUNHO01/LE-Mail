@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.3](https://github.com/YUNHO01/LE-Mail/compare/v1.7.2...v1.7.3) (2026-12-11)
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 게시글 상세 UI 수정 ([56d76fd](https://github.com/YUNHO01/LE-Mail/commit/56d76fd853d5987780067afb952ba113d8ffd2a2))
+* 링크 관리 오류 수정 ([4e64976](https://github.com/YUNHO01/LE-Mail/commit/4e649766f071c37492b61563f491ac1b343a4a2c))
+* 메일 할일 업무 등록 시 이미지 첨부 추가 기능 수정 ([29ee7f1](https://github.com/YUNHO01/LE-Mail/commit/29ee7f1f7cf5df09e043cf47ffa74adac0cc0eee))
+* 보안 검토 내용 수정 및 자동완성 UI 오류 수정 ([0380954](https://github.com/YUNHO01/LE-Mail/commit/0380954237e31368a89f30635b35bbc991f8d1c9))
+* MCP config 파일 내용 수정 ([def416e](https://github.com/YUNHO01/LE-Mail/commit/def416ee0dfc02cdc9272df1fe9b439690656d1e))
+* PWA 명 수정 및 배치 스트립트 추가 ([2ba8b62](https://github.com/YUNHO01/LE-Mail/commit/2ba8b6222df1b4946ff7f1d0ed4f46591a4630b4))
+
+
+### ✨ Features (기능 추가)
+
+* MCP 미팅 관련 skill 추가 ([c52c0c3](https://github.com/YUNHO01/LE-Mail/commit/c52c0c36e1e2c3f4d1e1eed3e766fceef5769a26))
+* MCP desk-ops-project 스킬 추가 및 md 첨부 뷰어 추가 ([077d9aa](https://github.com/YUNHO01/LE-Mail/commit/077d9aa955181c8e7629721813628087f1c8bd78))
+
 ### [1.7.2](https://github.com/YUNHO01/LE-Mail/compare/v1.7.1...v1.7.2) (2026-12-08)
 
 
