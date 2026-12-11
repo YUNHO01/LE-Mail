@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::Response;
 use axum::Json;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
 use lettre::{Message, SmtpTransport, Transport};
 use serde::{Deserialize, Serialize};
@@ -102,8 +102,8 @@ pub struct BulkMoveDto {
     pub folder_id: Option<String>,
 }
 
-fn dt_to_iso(dt: Option<NaiveDateTime>) -> String {
-    dt.map(|n| DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339())
+fn dt_to_iso(dt: Option<DateTime<Utc>>) -> String {
+    dt.map(|d| d.to_rfc3339())
         .unwrap_or_else(|| Utc::now().to_rfc3339())
 }
 
@@ -191,7 +191,7 @@ pub async fn list_mails(
                 MAX(um.`folder_id`) AS folder_id,
                 MAX(um.`is_read`) AS is_read,
                 MAX(um.`is_starred`) AS is_starred,
-                MAX(um.`created_at`) AS created_at,
+                mm.`created_at`,
                 mm.`direction`, mm.`sender`, mm.`subject`, mm.`status`, mm.`is_important`, mm.`is_secure`
          FROM `user_mail` um
          INNER JOIN `mail_message` mm ON mm.`id` = um.`message_id`
@@ -202,8 +202,8 @@ pub async fn list_mails(
            AND (? IS NULL OR um.`is_read` = ?)
            AND (? IS NULL OR um.`is_starred` = ?)
            AND (? IS NULL OR mm.`subject` LIKE ? OR mm.`sender` LIKE ?)
-         GROUP BY um.`message_id`, mm.`direction`, mm.`sender`, mm.`subject`, mm.`status`, mm.`is_important`, mm.`is_secure`
-         ORDER BY created_at DESC
+         GROUP BY um.`message_id`, mm.`created_at`, mm.`direction`, mm.`sender`, mm.`subject`, mm.`status`, mm.`is_important`, mm.`is_secure`
+         ORDER BY mm.`created_at` DESC
          LIMIT ? OFFSET ?",
     )
     .bind(&user.id)
