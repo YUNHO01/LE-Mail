@@ -1,0 +1,19 @@
+{
+  "projectId": "7ce2ad0a-5921-4563-a235-531d781c3a0a",
+  "projectKey": "VIS",
+  "projectName": "LEMail 방문관리 서비스 (Console + Desk)",
+  "lanes": {
+    "backlog": "5d7e9caa-73b0-4f0e-8572-63a753a9858e",
+    "ready": "763a6bdf-53b0-4f13-bf8a-d93c429ba479",
+    "inProgress": "f5b3861e-ed1a-4980-bfa8-ca0c6106c157",
+    "review": "134fc9fc-a9f6-4bb6-971d-a4c5250a6ca2",
+    "done": "a43cbe25-8f74-408f-ba64-14839dc50274",
+    "blocked": "739a68f6-1792-40d5-809c-f54d057ccf48"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}
