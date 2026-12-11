@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   Key,
   Layers,
   Plus,
@@ -315,6 +316,30 @@ export function McpApiKeySettingsTab() {
         <p className="text-[10px] text-slate-500">
           요청 헤더에 <code>X-API-Key: 발급받은_키</code>를 포함해 연결하세요.
         </p>
+      </div>
+
+      <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-2 text-[11px]">
+        <div className="font-bold text-slate-800">Antigravity Desk 스킬 다운로드</div>
+        <p className="text-[10px] text-slate-500">
+          다운로드한 파일을 <code>.agent/skills/&lt;스킬명&gt;/SKILL.md</code>에 저장해 사용할 수 있습니다.
+        </p>
+        <div className="space-y-1.5">
+          {[
+            { id: 'desk-product-dev', label: '제품 개발 자동화 (desk-product-dev)' },
+            { id: 'desk-ops-project', label: '일반 프로젝트 운영 (desk-ops-project)' },
+            { id: 'desk-ops-meeting', label: '회의록·팔로업 자동화 (desk-ops-meeting)' },
+          ].map((skill) => (
+            <a
+              key={skill.id}
+              href={sseUrl.replace(/\/api\/mcp\/sse$/, `/api/mcp/skills/${skill.id}`)}
+              download={`${skill.id}-SKILL.md`}
+              className="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <span>{skill.label}</span>
+              <Download className="h-3.5 w-3.5 text-[#007AFF]" />
+            </a>
+          ))}
+        </div>
       </div>
 
       {isCreateOpen && (

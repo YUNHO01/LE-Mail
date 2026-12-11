@@ -77,9 +77,9 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 
 ---
 
-## 워크스페이스 매핑 파일 (`.agent/desk-project.json`)
+## 워크스페이스 매핑 파일 (`.agent/desk-project-<projectKey>.json`)
 
-프로젝트 부트스트랩 완료 시 대상 제품 워크스페이스 루트에 `.agent/desk-project.json`을 저장합니다.
+프로젝트 부트스트랩 완료 시 대상 제품 워크스페이스 루트에 `.agent/desk-project-<projectKey>.json`(예: `.agent/desk-project-PROD.json`)을 저장합니다.
 
 ```json
 {
@@ -124,7 +124,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
    - 사용자가 승인하면 MCP 도구 `desk_bootstrap_project`를 **1회 호출**하여 프로젝트·레인·업무유형·사이클·모듈·라벨·업무를 일괄 생성합니다.
    - 모든 업무는 기본적으로 `백로그(검토대기)` 레인에 배치하며, 구현 순서대로 `sortOrder`를 부여합니다.
 4. **워크스페이스 매핑 파일 저장 및 안내**
-   - `desk_bootstrap_project` 응답으로 받은 `project.id`, `project.projectKey`, 각 `lanes` ID를 이용해 대상 워크스페이스에 `.agent/desk-project.json`을 생성합니다.
+   - `desk_bootstrap_project` 응답으로 받은 `project.id`, `project.projectKey`, 각 `lanes` ID를 이용해 대상 워크스페이스에 `.agent/desk-project-<projectKey>.json`을 생성합니다.
    - 사용자에게 등록된 요약(프로젝트 키, 생성된 업무 수, 사이클/모듈 수)을 보고하고, **"LEMail Desk에서 업무를 검토한 뒤 구현할 항목을 `구현대기` 레인으로 옮겨 주세요."**라고 안내합니다.
 
 ---
@@ -134,7 +134,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 사용자가 "Desk 구현대기 업무 진행해줘"라고 지시하거나, `/schedule` 또는 Antigravity CLI 폴링으로 트리거될 때 실행합니다.
 
 ### 1단계: 컨텍스트 로드 및 동시성 가드
-1. 워크스페이스에서 `.agent/desk-project.json`을 읽습니다. 파일이 없으면 `desk_list_projects` + `desk_get_project_context`로 프로젝트를 찾아 매핑을 확인합니다.
+1. 워크스페이스에서 `.agent/desk-project-<projectKey>.json`을 읽습니다. 파일이 없으면 기존 `.agent/desk-project.json` 또는 `desk_list_projects` + `desk_get_project_context`로 프로젝트를 찾아 매핑을 확인합니다.
 2. **`구현중` 레인 선점 확인(중복 실행 방지)**:
    - `desk_list_tasks(projectId, laneId=lanes.inProgress)`를 조회합니다.
    - 이미 `구현중` 레인에 업무가 남아 있다면, 이전 실행이 진행 중이거나 비정상 중단된 상태입니다.
@@ -163,7 +163,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
    - `## 검증 방법` 및 프로젝트 표준 빌드/린트/테스트 명령을 실행하여 통과 여부를 확인합니다.
    - 실패 시 최대 `execution.maxRetries`(기본 2회)까지 원인을 수정하고 재검증합니다.
 3. **성공 처리**:
-   - `.agent/desk-project.json`의 `execution.autoCommit === true`인 경우에만 `git add` 및 `git commit -m "<commitPrefix>(<projectKey>-<taskNumber>): <title>"`을 수행합니다 (`false`이면 커밋하지 않고 워킹 트리에 유지).
+   - `.agent/desk-project-<projectKey>.json`의 `execution.autoCommit === true`인 경우에만 `git add` 및 `git commit -m "<commitPrefix>(<projectKey>-<taskNumber>): <title>"`을 수행합니다 (`false`이면 커밋하지 않고 워킹 트리에 유지).
    - `desk_add_task_comment`로 가독성 좋은 일반 텍스트 완료 리포트를 등록합니다 (댓글은 순수 텍스트로 렌더링되므로 `**`, `` ` `` 같은 마크다운 기호를 사용하지 않습니다):
      ```text
      ✅ [Antigravity] 구현 및 검증 완료

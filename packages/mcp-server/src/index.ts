@@ -192,6 +192,21 @@ async function main() {
   );
 
   server.registerResource(
+    'desk_meeting_workflow_skill',
+    'lemail://desk/meeting-workflow-skill',
+    {
+      title: 'LEMail Desk 회의록 분석 및 미완료 팔로업 워크플로우 스킬',
+      description: '회의록·녹취록 분석, 액션아이템 누적 등록 및 후속대기 팔로업 메일 초안 작성 표준 절차(SKILL.md)',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => {
+      return {
+        contents: [{ uri: uri.href, mimeType: 'text/markdown', text: loadBundledDeskSkill('desk-ops-meeting') }],
+      };
+    },
+  );
+
+  server.registerResource(
     'calendar_today',
     'lemail://calendar/today',
     {
@@ -1201,6 +1216,26 @@ async function main() {
             content: {
               type: 'text',
               text: loadBundledDeskSkill('desk-ops-project'),
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerPrompt(
+    'desk_ops_meeting_workflow',
+    {
+      description: 'LEMail Desk 회의록·녹취록 분석, 액션아이템 등록 및 후속대기 팔로업 메일 초안 작성 표준 워크플로우 지침을 불러옵니다.',
+    },
+    async () => {
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: loadBundledDeskSkill('desk-ops-meeting'),
             },
           },
         ],

@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export type DeskSkillName = 'desk-product-dev' | 'desk-ops-project';
+export type DeskSkillName = 'desk-product-dev' | 'desk-ops-project' | 'desk-ops-meeting';
 
 export const ALL_DESK_SKILLS: readonly DeskSkillName[] = [
   'desk-product-dev',
   'desk-ops-project',
+  'desk-ops-meeting',
 ];
 
 function isDeskSkillName(value: string): value is DeskSkillName {

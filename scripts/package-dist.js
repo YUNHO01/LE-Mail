@@ -567,7 +567,7 @@ async function runPackaging() {
   }
 
   // (9) Antigravity Desk 스킬 배포본 포함 (.agent/rules 등 내부 규칙 제외)
-  const deskSkillNames = ['desk-product-dev', 'desk-ops-project'];
+  const deskSkillNames = ['desk-product-dev', 'desk-ops-project', 'desk-ops-meeting'];
   const agyDest = path.join(stagingDir, 'integrations', 'antigravity');
   let copiedAnySkill = false;
   for (const skillName of deskSkillNames) {
@@ -585,6 +585,7 @@ async function runPackaging() {
       '이 폴더의 스킬을 설치하면 Antigravity IDE 및 Antigravity CLI에서 LEMail Desk 연동 워크플로우를 사용할 수 있습니다.',
       '- `skills/desk-product-dev/SKILL.md`: 제품 개발 기획·자동 등록 및 `구현대기` 레인 순차 자동 구현',
       '- `skills/desk-ops-project/SKILL.md`: 일반 기업·비개발 프로젝트(기획·행사·TF·경영지원) WBS 등록 및 `초안대기` 레인 순차 처리',
+      '- `skills/desk-ops-meeting/SKILL.md`: 회의록·녹취록 분석, 액션아이템 누적 등록 및 `후속대기` 레인 팔로업 메일 초안 자동 작성',
       '',
       '## 설치 방법',
       '- **글로벌 설치 (권장, 모든 프로젝트 자동 인식)**:',

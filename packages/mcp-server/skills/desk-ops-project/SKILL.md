@@ -101,9 +101,9 @@ description: >-
 
 ---
 
-## 워크스페이스 매핑 파일 (`.agent/desk-project.json`)
+## 워크스페이스 매핑 파일 (`.agent/desk-project-<projectKey>.json`)
 
-프로젝트 부트스트랩 완료 시 대상 워크스페이스 루트에 `.agent/desk-project.json`을 저장합니다.
+프로젝트 부트스트랩 완료 시 대상 워크스페이스 루트에 `.agent/desk-project-<projectKey>.json`(예: `.agent/desk-project-OPS.json`)을 저장합니다.
 
 ```json
 {
@@ -147,7 +147,7 @@ description: >-
    - 사용자가 승인하면 `desk_bootstrap_project`를 **1회 호출**하여 프로젝트·6단계 레인·6종 업무유형·사이클·모듈·라벨·업무를 일괄 생성합니다. 모든 업무는 기본적으로 `기획/접수` 레인에 등록합니다.
    - 담당자가 지정된 업무는 생성 응답의 `tasks[].id`에 대해 `desk_update_task(taskId, assigneeIds=[...])`를 호출해 배정합니다. (단, 아직 프로젝트 멤버로 초대되지 않은 사용자는 배정 시 오류가 발생할 수 있으므로, 실패 시 Desk 웹 UI에서 프로젝트 멤버 추가 후 배정하도록 안내합니다.)
 4. **매핑 파일 저장 및 안내**
-   - `.agent/desk-project.json`을 저장하고 생성 요약(프로젝트 키, 업무 수, 사이클/모듈 수, 지연 방지용 마감일 분포)을 보고합니다.
+   - `.agent/desk-project-<projectKey>.json`을 저장하고 생성 요약(프로젝트 키, 업무 수, 사이클/모듈 수, 지연 방지용 마감일 분포)을 보고합니다.
    - **"LEMail Desk에서 업무를 검토·보완하신 뒤, AI 초안 작성이 필요한 항목을 `초안대기` 레인으로 옮겨 주세요."**라고 안내합니다.
 
 ---
@@ -157,7 +157,7 @@ description: >-
 사용자가 "Desk 초안대기 업무 처리해줘"라고 지시하거나, `/schedule` 또는 Antigravity CLI 폴링으로 트리거될 때 실행합니다.
 
 ### 1단계: 컨텍스트 로드 및 동시성 가드
-1. 워크스페이스에서 `.agent/desk-project.json`을 읽습니다. 파일이 없으면 `desk_list_projects` + `desk_get_project_context(projectId)`로 프로젝트와 레인 ID를 확인합니다.
+1. 워크스페이스에서 `.agent/desk-project-<projectKey>.json`을 읽습니다. 파일이 없으면 기존 `.agent/desk-project.json` 또는 `desk_list_projects` + `desk_get_project_context(projectId)`로 프로젝트와 레인 ID를 확인합니다.
 2. **`작성중` 레인 선점 확인(중복 실행 방지)**:
    - `desk_list_tasks(projectId, laneId=lanes.inProgress)`를 조회합니다.
    - 이미 `작성중` 레인에 업무가 남아 있다면 주기적 폴링 시 즉시 종료하고, 수동 대화형 실행 시 이어서 처리할지 확인합니다.

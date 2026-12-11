@@ -1,8 +1,10 @@
 use crate::error::AppError;
 use crate::middleware::auth::AuthUser;
 use crate::state::AppState;
-use axum::extract::State;
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use sqlx::Row;
 use std::convert::Infallible;
@@ -11,6 +13,43 @@ use tokio_stream::Stream;
 
 const DESK_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-product-dev-skill.md");
 const DESK_OPS_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-ops-project-skill.md");
+const DESK_MEETING_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-ops-meeting-skill.md");
+
+#[utoipa::path(
+    get,
+    path = "/api/mcp/skills/{skill_name}",
+    tag = "MCP",
+    params(
+        ("skill_name" = String, Path, description = "다운로드할 Desk 스킬 이름 (desk-product-dev | desk-ops-project | desk-ops-meeting)")
+    ),
+    responses(
+        (status = 200, description = "SKILL.md 파일 다운로드", content_type = "text/markdown"),
+        (status = 404, description = "지원하지 않는 스킬 이름")
+    )
+)]
+pub async fn download_mcp_skill(Path(skill_name): Path<String>) -> Result<Response, AppError> {
+    let (filename, content) = match skill_name.as_str() {
+        "desk-product-dev" => ("desk-product-dev-SKILL.md", DESK_WORKFLOW_SKILL_MD),
+        "desk-ops-project" => ("desk-ops-project-SKILL.md", DESK_OPS_WORKFLOW_SKILL_MD),
+        "desk-ops-meeting" => ("desk-ops-meeting-SKILL.md", DESK_MEETING_WORKFLOW_SKILL_MD),
+        _ => {
+            return Err(AppError::NotFound(format!(
+                "지원하지 않는 스킬입니다: {skill_name}"
+            )))
+        }
+    };
+
+    let disposition = format!("attachment; filename=\"{filename}\"");
+    let mut response = (StatusCode::OK, content).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/markdown; charset=utf-8"),
+    );
+    if let Ok(val) = HeaderValue::from_str(&disposition) {
+        response.headers_mut().insert(header::CONTENT_DISPOSITION, val);
+    }
+    Ok(response)
+}
 
 async fn is_mcp_enabled(db: &sqlx::MySqlPool, tenant_id: Option<&str>) -> bool {
     if let Some(tid) = tenant_id {
@@ -175,7 +214,8 @@ pub async fn mcp_messages(
                 { "uri": "lemail://folders", "name": "Mail Folders", "mimeType": "application/json" },
                 { "uri": "lemail://calendars", "name": "Calendars", "mimeType": "application/json" },
                 { "uri": "lemail://desk/workflow-skill", "name": "Desk Product Dev Workflow Skill", "mimeType": "text/markdown" },
-                { "uri": "lemail://desk/ops-workflow-skill", "name": "Desk Ops Project Workflow Skill", "mimeType": "text/markdown" }
+                { "uri": "lemail://desk/ops-workflow-skill", "name": "Desk Ops Project Workflow Skill", "mimeType": "text/markdown" },
+                { "uri": "lemail://desk/meeting-workflow-skill", "name": "Desk Ops Meeting Workflow Skill", "mimeType": "text/markdown" }
             ]
         }),
         "resources/read" => {
@@ -187,6 +227,10 @@ pub async fn mcp_messages(
             } else if uri == "lemail://desk/ops-workflow-skill" {
                 serde_json::json!({
                     "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": DESK_OPS_WORKFLOW_SKILL_MD }]
+                })
+            } else if uri == "lemail://desk/meeting-workflow-skill" {
+                serde_json::json!({
+                    "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": DESK_MEETING_WORKFLOW_SKILL_MD }]
                 })
             } else {
                 let data = match uri {
@@ -205,7 +249,8 @@ pub async fn mcp_messages(
                 { "name": "summarize_inbox", "description": "최근 받은편지함 요약" },
                 { "name": "draft_reply", "description": "메일 답장 초안 작성" },
                 { "name": "desk_product_dev_workflow", "description": "LEMail Desk 제품 기획·자동등록 및 구현대기 순차구현 표준 워크플로우 지침" },
-                { "name": "desk_ops_project_workflow", "description": "LEMail Desk 비개발 일반 업무(기획·행사·TF·경영지원) WBS 등록 및 초안대기 순차처리 표준 워크플로우 지침" }
+                { "name": "desk_ops_project_workflow", "description": "LEMail Desk 비개발 일반 업무(기획·행사·TF·경영지원) WBS 등록 및 초안대기 순차처리 표준 워크플로우 지침" },
+                { "name": "desk_ops_meeting_workflow", "description": "LEMail Desk 회의록·녹취록 분석, 액션아이템 등록 및 후속대기 팔로업 메일 초안 작성 표준 워크플로우 지침" }
             ]
         }),
         "prompts/get" => {
@@ -213,6 +258,7 @@ pub async fn mcp_messages(
             let text = match pname {
                 "desk_product_dev_workflow" => DESK_WORKFLOW_SKILL_MD.to_string(),
                 "desk_ops_project_workflow" => DESK_OPS_WORKFLOW_SKILL_MD.to_string(),
+                "desk_ops_meeting_workflow" => DESK_MEETING_WORKFLOW_SKILL_MD.to_string(),
                 _ => format!("LEMail prompt: {pname}"),
             };
             serde_json::json!({

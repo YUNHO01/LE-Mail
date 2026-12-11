@@ -264,6 +264,7 @@ impl Modify for SecurityAddon {
         mcp::mcp_health,
         mcp::mcp_sse,
         mcp::mcp_messages,
+        mcp::download_mcp_skill,
         platform::get_platform_overview,
         platform::list_tenants,
         platform::create_tenant,
@@ -832,6 +833,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/mcp/health", get(mcp::mcp_health))
         .route("/mcp/sse", get(mcp::mcp_sse))
         .route("/mcp/messages", post(mcp::mcp_messages))
+        .route("/mcp/skills/{skill_name}", get(mcp::download_mcp_skill))
         // Platform & Billing
         .route("/platform/overview", get(platform::get_platform_overview))
         .route("/platform/monitoring/infra", get(monitoring::get_platform_infra_overview))

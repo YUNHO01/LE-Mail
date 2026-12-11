@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   Key,
   Layers,
   Plus,
@@ -496,6 +497,50 @@ export function McpApiKeySettingsTab() {
                 <pre className="overflow-x-auto rounded-lg bg-[#1d1d1f] p-3 text-[11px] font-mono text-[#f5f5f7]">
                   {clientConfigSnippet}
                 </pre>
+              </div>
+
+              <div className="border-t border-black/[0.06] pt-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-[#1d1d1f]">Antigravity / AI 에이전트 Desk 스킬 다운로드</h4>
+                    <p className="text-[11px] text-[#6e6e73] mt-0.5">
+                      다운로드한 <code className="rounded bg-[#f5f5f7] px-1 py-0.5">SKILL.md</code>를 워크스페이스 <code className="rounded bg-[#f5f5f7] px-1 py-0.5">.agent/skills/&lt;스킬명&gt;/SKILL.md</code> 또는 글로벌 <code className="rounded bg-[#f5f5f7] px-1 py-0.5">~/.gemini/config/skills/&lt;스킬명&gt;/SKILL.md</code>에 배치하세요.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                  {[
+                    {
+                      id: 'desk-product-dev',
+                      title: '제품 개발 자동화',
+                      desc: '기획·설계 등록 및 구현대기 순차 구현',
+                    },
+                    {
+                      id: 'desk-ops-project',
+                      title: '일반 프로젝트 운영',
+                      desc: 'WBS 등록 및 초안대기 순차 작성',
+                    },
+                    {
+                      id: 'desk-ops-meeting',
+                      title: '회의록·팔로업 자동화',
+                      desc: '회의록 분석 등록 및 후속대기 메일 초안',
+                    },
+                  ].map((skill) => (
+                    <a
+                      key={skill.id}
+                      href={`${apiOrigin}/api/mcp/skills/${skill.id}`}
+                      download={`${skill.id}-SKILL.md`}
+                      className="group flex items-center justify-between gap-2 rounded-lg border border-black/[0.08] bg-[#f5f5f7]/70 p-3 hover:border-[#0071e3]/40 hover:bg-[#0071e3]/[0.04] transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#1d1d1f] truncate">{skill.title}</div>
+                        <div className="text-[11px] text-[#6e6e73] truncate">{skill.desc}</div>
+                        <div className="text-[10px] font-mono text-[#0071e3] mt-0.5">{skill.id}</div>
+                      </div>
+                      <Download className="h-4 w-4 shrink-0 text-[#0071e3] group-hover:translate-y-0.5 transition-transform" />
+                    </a>
+                  ))}
+                </div>
               </div>
             </div>
           )}
