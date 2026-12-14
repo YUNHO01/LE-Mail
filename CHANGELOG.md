@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.5](https://github.com/YUNHO01/LE-Mail/compare/v1.7.4...v1.7.5) (2026-12-14)
+
+
+### 📝 Documentation (문서 변경)
+
+* add README for mcp-server package ([91f8b7a](https://github.com/YUNHO01/LE-Mail/commit/91f8b7a39d5f61ca8be3479f23eca3611f1256ea))
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 메일함 메일 수신 시간 정보 오류 수정 ([86d4ff2](https://github.com/YUNHO01/LE-Mail/commit/86d4ff2e4fa7d638b229f375fdbd1e8af5a0522d))
+
+
+### ✨ Features (기능 추가)
+
+* 방문 관리 기능 추가 ([0d59a8b](https://github.com/YUNHO01/LE-Mail/commit/0d59a8bf7a2bda4afc79143a48ab0431cce6a526))
+* add desk project configuration for VIS ([a756462](https://github.com/YUNHO01/LE-Mail/commit/a7564621b0450f3002d8491a0918d5f069cfbe15))
+* add mail seeding scripts and distribution packaging script ([615cf03](https://github.com/YUNHO01/LE-Mail/commit/615cf03e9df62ad746d23389cf459df4c1a6ce5b))
+
 ### [1.7.4](https://github.com/YUNHO01/LE-Mail/compare/v1.7.3...v1.7.4) (2026-12-11)
 
 
