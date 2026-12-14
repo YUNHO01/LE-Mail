@@ -18,6 +18,10 @@ description: >-
 
 1. `lemail` MCP 서버(`@lineedge/lemail-mcp-server` stdio 또는 LEMail 내장 HTTP/SSE `/api/mcp/sse`)가 연결되어 있어야 합니다.
 2. `mcp:read` 및 `mcp:write` 권한이 부여된 API 키 또는 계정이 설정되어 있어야 합니다.
+3. **담당자(`assigneeIds`) 지정 규약**:
+   - 업무 등록 시 담당자(`assigneeIds`)에는 **프로젝트를 생성한 사용자(`project.ownerId`)**가 반드시 포함되어야 합니다.
+   - `desk_bootstrap_project`의 `tasks[]` 스키마에는 `assigneeIds`가 포함되지 않으므로, 일괄 생성 직후 응답의 `project.ownerId`(또는 `get_my_profile`로 조회한 현재 사용자 ID)를 확인하여 생성된 각 `tasks[].id`에 대해 `desk_update_task(taskId, assigneeIds=[ownerId, ...])`로 담당자를 후속 배정합니다.
+   - 이후 기존 프로젝트에 `desk_create_task`로 업무를 추가 등록할 때도 `desk_get_project_context(projectId)` 등으로 확인한 프로젝트 생성자(`project.ownerId`)를 `assigneeIds`에 반드시 포함해 전달합니다. (다른 멤버를 함께 배정하는 경우에도 프로젝트 생성자 ID를 배열에 포함합니다.)
 
 ---
 
@@ -120,10 +124,12 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
      - 사이클(예: `Cycle 1 - 기반/설계`, `Cycle 2 - 핵심 MVP`, `Cycle 3 - 고도화/QA`) 및 시작·종료일
      - 모듈(도메인/컴포넌트 단위, 예: `인증/권한`, `핵심 API`, `웹 UI`, `QA/배포`)
      - 라벨(예: `frontend`, `backend`, `db`, `design`, `security`, `p0-mvp`)
-     - 전체 업무 목록 (제목, 유형, 우선순위, 사이클, 모듈, 라벨, 선행업무 `Depends-On`, 인수조건 요약)
-3. **Desk 일괄 부트스트랩 실행**
+     - 전체 업무 목록 (제목, 유형, 우선순위, 사이클, 모듈, 라벨, 담당자(프로젝트 생성자 포함), 선행업무 `Depends-On`, 인수조건 요약)
+3. **Desk 일괄 부트스트랩 및 담당자 배정 실행**
    - 사용자가 승인하면 MCP 도구 `desk_bootstrap_project`를 **1회 호출**하여 프로젝트·레인·업무유형·사이클·모듈·라벨·업무를 일괄 생성합니다.
    - 모든 업무는 기본적으로 `백로그(검토대기)` 레인에 배치하며, 구현 순서대로 `sortOrder`를 부여합니다.
+   - **담당자 후속 배정 (필수)**: `desk_bootstrap_project`의 `tasks[]`에는 `assigneeIds` 필드가 없으므로, 생성 응답의 `project.ownerId`(미포함 시 `get_my_profile`로 조회한 프로젝트 생성자 ID)를 확인한 뒤 생성된 모든 `tasks[].id`에 대해 `desk_update_task(taskId, assigneeIds=[ownerId, ...])`를 호출해 프로젝트를 생성한 사용자가 담당자에 포함되도록 배정합니다.
+   - (기존 프로젝트에 `desk_create_task`로 개별 업무를 추가 등록할 때도 `assigneeIds`에 프로젝트 생성자 `project.ownerId`가 반드시 포함되도록 지정합니다.)
 4. **워크스페이스 매핑 파일 저장 및 안내**
    - `desk_bootstrap_project` 응답으로 받은 `project.id`, `project.projectKey`, 각 `lanes` ID를 이용해 대상 워크스페이스에 `.agent/desk-project-<projectKey>.json`을 생성합니다.
    - 사용자에게 등록된 요약(프로젝트 키, 생성된 업무 수, 사이클/모듈 수)을 보고하고, **"LEMail Desk에서 업무를 검토한 뒤 구현할 항목을 `구현대기` 레인으로 옮겨 주세요."**라고 안내합니다.

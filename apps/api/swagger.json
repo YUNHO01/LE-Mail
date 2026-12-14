@@ -14897,6 +14897,18 @@
           "email"
         ],
         "properties": {
+          "company": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "email": {
             "type": "string"
           },
