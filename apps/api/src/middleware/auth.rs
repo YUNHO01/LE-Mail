@@ -184,3 +184,36 @@ impl FromRequestParts<AppState> for PlatformAdminUser {
         Ok(PlatformAdminUser(user))
     }
 }
+
+
+#[derive(Debug, Clone)]
+pub struct VisitorReceptionUser(pub AuthUser);
+
+impl FromRequestParts<AppState> for VisitorReceptionUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state).await?;
+        if is_tenant_admin_role(&user.role) {
+            return Ok(VisitorReceptionUser(user));
+        }
+
+        let has_role = sqlx::query(
+            "SELECT 1 FROM `visitor_staff_roles`
+             WHERE `tenant_id` = ? AND `user_id` = ? AND `role_type` IN ('RECEPTIONIST', 'SECURITY_APPROVER')
+             LIMIT 1",
+        )
+        .bind(&user.tenant_id)
+        .bind(&user.id)
+        .fetch_optional(&state.db)
+        .await?
+        .is_some();
+
+        if !has_role {
+            return Err(AppError::Forbidden(
+                "안내데스크(리셉션/보안) 권한이 필요합니다.".to_string(),
+            ));
+        }
+        Ok(VisitorReceptionUser(user))
+    }
+}

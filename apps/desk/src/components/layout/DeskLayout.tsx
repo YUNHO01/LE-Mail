@@ -13,13 +13,15 @@ export const DeskLayout: React.FC<{ children: React.ReactNode }> = ({ children }
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
 
+  const isPublicVisitorPass = pathname?.startsWith('/visitor/pass');
+
   useEffect(() => {
-    if (!isLoading && !isAuthenticated && pathname !== '/login') {
+    if (!isLoading && !isAuthenticated && pathname !== '/login' && !isPublicVisitorPass) {
       router.replace('/login');
     }
-  }, [isLoading, isAuthenticated, pathname, router]);
+  }, [isLoading, isAuthenticated, pathname, isPublicVisitorPass, router]);
 
-  if (pathname === '/login') {
+  if (pathname === '/login' || isPublicVisitorPass) {
     return <>{children}</>;
   }
 
@@ -34,7 +36,8 @@ export const DeskLayout: React.FC<{ children: React.ReactNode }> = ({ children }
   const isFullBleed =
     pathname?.startsWith('/kanban') ||
     pathname?.startsWith('/board') ||
-    pathname?.startsWith('/booking');
+    pathname?.startsWith('/booking') ||
+    pathname?.startsWith('/visitor');
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#f5f5f7] text-[#1d1d1f]">

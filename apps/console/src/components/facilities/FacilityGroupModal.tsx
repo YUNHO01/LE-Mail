@@ -69,6 +69,7 @@ export const FacilityGroupModal: React.FC<FacilityGroupModalProps> = ({
   const [icon, setIcon] = useState('Building2');
   const [color, setColor] = useState('#0071e3');
   const [isActive, setIsActive] = useState(true);
+  const [allowVisitorManagement, setAllowVisitorManagement] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,12 +81,14 @@ export const FacilityGroupModal: React.FC<FacilityGroupModalProps> = ({
       setIcon(group.icon || 'Building2');
       setColor(group.color || '#0071e3');
       setIsActive(group.isActive);
+      setAllowVisitorManagement(Boolean(group.allowVisitorManagement));
     } else {
       setName('');
       setDescription('');
       setIcon('Building2');
       setColor('#0071e3');
       setIsActive(true);
+      setAllowVisitorManagement(false);
     }
     setError(null);
   }, [open, group]);
@@ -113,6 +116,7 @@ export const FacilityGroupModal: React.FC<FacilityGroupModalProps> = ({
         icon,
         color,
         isActive,
+        allowVisitorManagement,
       });
       onClose();
     } catch (err) {
@@ -226,6 +230,24 @@ export const FacilityGroupModal: React.FC<FacilityGroupModalProps> = ({
               onChange={setIsActive}
               size="sm"
               color="sky"
+              showStatusText={false}
+              disabled={submitting}
+            />
+          </div>
+
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-[#1d1d1f]">방문관리 사용 여부</div>
+              <div className="text-[11px] text-[#86868b]">
+                ON으로 설정하면 방문관리 서비스에서 이 그룹과 소속 시설을 방문 장소로 사용합니다.
+              </div>
+            </div>
+            <ToggleSwitch
+              checked={allowVisitorManagement}
+              onChange={setAllowVisitorManagement}
+              size="sm"
+              color="indigo"
+              showStatusText={false}
               disabled={submitting}
             />
           </div>

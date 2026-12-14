@@ -186,6 +186,7 @@ pub struct FacilityGroupDto {
     pub color: String,
     pub sort_order: i32,
     pub is_active: bool,
+    pub allow_visitor_management: bool,
     pub facility_count: Option<i64>,
     pub created_by: Option<String>,
     pub created_at: String,
@@ -201,6 +202,7 @@ pub struct CreateFacilityGroupRequest {
     pub color: Option<String>,
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,
+    pub allow_visitor_management: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -212,6 +214,7 @@ pub struct UpdateFacilityGroupRequest {
     pub color: Option<String>,
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,
+    pub allow_visitor_management: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -485,6 +488,15 @@ pub struct FacilityBookingListResponse {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ExternalAttendeeInput {
+    pub name: String,
+    pub email: String,
+    pub phone: Option<String>,
+    pub company: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateFacilityBookingRequest {
     pub facility_id: String,
     pub title: String,
@@ -494,6 +506,7 @@ pub struct CreateFacilityBookingRequest {
     pub end_at: String,
     pub timezone: Option<String>,
     pub recurrence_rule: Option<String>,
+    pub external_attendees: Option<Vec<ExternalAttendeeInput>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1109,7 +1122,7 @@ async fn fetch_facility_group_dto(
 ) -> Result<FacilityGroupDto, AppError> {
     let row = sqlx::query(
         "SELECT fg.`id`, fg.`tenant_id`, fg.`name`, fg.`description`, fg.`icon`, fg.`color`,
-                fg.`sort_order`, fg.`is_active`, fg.`created_by`, fg.`created_at`, fg.`updated_at`,
+                fg.`sort_order`, fg.`is_active`, fg.`allow_visitor_management`, fg.`created_by`, fg.`created_at`, fg.`updated_at`,
                 (SELECT COUNT(*) FROM `facilities` f WHERE f.`group_id` = fg.`id` AND f.`tenant_id` = fg.`tenant_id`) AS `facility_count`
          FROM `facility_groups` fg
          WHERE fg.`id` = ? AND fg.`tenant_id` = ?
@@ -1130,6 +1143,7 @@ async fn fetch_facility_group_dto(
         color: row.get("color"),
         sort_order: row.try_get("sort_order").unwrap_or(0),
         is_active: row.try_get("is_active").unwrap_or(true),
+        allow_visitor_management: row.try_get("allow_visitor_management").unwrap_or(false),
         facility_count: row.try_get::<i64, _>("facility_count").ok(),
         created_by: row.try_get("created_by").ok().flatten(),
         created_at: ts_to_iso(&row, "created_at"),
@@ -1939,7 +1953,7 @@ pub async fn admin_list_facility_groups(
 
     let mut qb = QueryBuilder::<MySql>::new(
         "SELECT fg.`id`, fg.`tenant_id`, fg.`name`, fg.`description`, fg.`icon`, fg.`color`,
-                fg.`sort_order`, fg.`is_active`, fg.`created_by`, fg.`created_at`, fg.`updated_at`,
+                fg.`sort_order`, fg.`is_active`, fg.`allow_visitor_management`, fg.`created_by`, fg.`created_at`, fg.`updated_at`,
                 (SELECT COUNT(*) FROM `facilities` f WHERE f.`group_id` = fg.`id` AND f.`tenant_id` = fg.`tenant_id`) AS `facility_count`
          FROM `facility_groups` fg
          WHERE fg.`tenant_id` = ",
@@ -1962,6 +1976,7 @@ pub async fn admin_list_facility_groups(
             color: row.get("color"),
             sort_order: row.try_get("sort_order").unwrap_or(0),
             is_active: row.try_get("is_active").unwrap_or(true),
+            allow_visitor_management: row.try_get("allow_visitor_management").unwrap_or(false),
             facility_count: row.try_get::<i64, _>("facility_count").ok(),
             created_by: row.try_get("created_by").ok().flatten(),
             created_at: ts_to_iso(&row, "created_at"),
@@ -2004,6 +2019,7 @@ pub async fn admin_create_facility_group(
     let icon = normalize_opt_str(body.icon).unwrap_or_else(|| "building-2".to_string());
     let color = normalize_opt_str(body.color).unwrap_or_else(|| "#0071e3".to_string());
     let is_active = body.is_active.unwrap_or(true);
+    let allow_visitor_management = body.allow_visitor_management.unwrap_or(false);
     let sort_order = match body.sort_order {
         Some(v) => v,
         None => {
@@ -2019,8 +2035,8 @@ pub async fn admin_create_facility_group(
 
     let group_id = uuid::Uuid::new_v4().to_string();
     let res = sqlx::query(
-        "INSERT INTO `facility_groups` (`id`, `tenant_id`, `name`, `description`, `icon`, `color`, `sort_order`, `is_active`, `created_by`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `facility_groups` (`id`, `tenant_id`, `name`, `description`, `icon`, `color`, `sort_order`, `is_active`, `allow_visitor_management`, `created_by`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&group_id)
     .bind(&user.tenant_id)
@@ -2030,6 +2046,7 @@ pub async fn admin_create_facility_group(
     .bind(&color)
     .bind(sort_order)
     .bind(is_active)
+    .bind(allow_visitor_management)
     .bind(&user.id)
     .execute(&state.db)
     .await;
@@ -2098,10 +2115,13 @@ pub async fn admin_update_facility_group(
     let color = normalize_opt_str(body.color).unwrap_or(existing.color);
     let sort_order = body.sort_order.unwrap_or(existing.sort_order);
     let is_active = body.is_active.unwrap_or(existing.is_active);
+    let allow_visitor_management = body
+        .allow_visitor_management
+        .unwrap_or(existing.allow_visitor_management);
 
     let res = sqlx::query(
         "UPDATE `facility_groups`
-         SET `name` = ?, `description` = ?, `icon` = ?, `color` = ?, `sort_order` = ?, `is_active` = ?
+         SET `name` = ?, `description` = ?, `icon` = ?, `color` = ?, `sort_order` = ?, `is_active` = ?, `allow_visitor_management` = ?
          WHERE `id` = ? AND `tenant_id` = ?",
     )
     .bind(&name)
@@ -2110,6 +2130,7 @@ pub async fn admin_update_facility_group(
     .bind(&color)
     .bind(sort_order)
     .bind(is_active)
+    .bind(allow_visitor_management)
     .bind(&id)
     .bind(&user.tenant_id)
     .execute(&state.db)
@@ -2747,7 +2768,7 @@ pub async fn desk_list_facility_groups(
 ) -> Result<Json<Vec<FacilityGroupDto>>, AppError> {
     let rows = sqlx::query(
         "SELECT fg.`id`, fg.`tenant_id`, fg.`name`, fg.`description`, fg.`icon`, fg.`color`,
-                fg.`sort_order`, fg.`is_active`, fg.`created_by`, fg.`created_at`, fg.`updated_at`,
+                fg.`sort_order`, fg.`is_active`, fg.`allow_visitor_management`, fg.`created_by`, fg.`created_at`, fg.`updated_at`,
                 (SELECT COUNT(*) FROM `facilities` f
                  WHERE f.`group_id` = fg.`id`
                    AND f.`tenant_id` = fg.`tenant_id`
@@ -2771,6 +2792,7 @@ pub async fn desk_list_facility_groups(
             color: row.get("color"),
             sort_order: row.try_get("sort_order").unwrap_or(0),
             is_active: row.try_get("is_active").unwrap_or(true),
+            allow_visitor_management: row.try_get("allow_visitor_management").unwrap_or(false),
             facility_count: row.try_get::<i64, _>("facility_count").ok(),
             created_by: row.try_get("created_by").ok().flatten(),
             created_at: ts_to_iso(&row, "created_at"),
@@ -3213,6 +3235,56 @@ pub async fn desk_create_facility_booking(
         fetch_facility_booking_dto(&state, &user.tenant_id, &booking_id, &user.id, is_admin)
             .await?;
 
+    // 캘린더 일정 자동 연동 및 외부 참석자 방문 초대 자동 연동
+    let loc_str = match booking.facility_location.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(l) => format!("{} ({l})", booking.facility_name),
+        None => booking.facility_name.clone(),
+    };
+    let cal_event_id = crate::services::cross_sync::create_calendar_event_linked(
+        &state.db,
+        &user.tenant_id,
+        &user.id,
+        &format!("[시설예약] {}", booking.title),
+        booking.purpose.as_deref(),
+        Some(&loc_str),
+        start_at.naive_utc(),
+        end_at.naive_utc(),
+        Some(&booking.facility_id),
+        Some(&booking.id),
+    )
+    .await;
+    if let Some(ref eid) = cal_event_id {
+        let _ = sqlx::query("UPDATE `facility_bookings` SET `calendar_event_id` = ? WHERE `id` = ?")
+            .bind(eid)
+            .bind(&booking.id)
+            .execute(&state.db)
+            .await;
+    }
+    if let Some(ext_atts) = req.external_attendees.as_ref().filter(|v| !v.is_empty()) {
+        let seeds: Vec<crate::services::cross_sync::ExternalAttendeeSeed> = ext_atts
+            .iter()
+            .map(|a| crate::services::cross_sync::ExternalAttendeeSeed {
+                name: a.name.clone(),
+                email: a.email.clone(),
+                phone: a.phone.clone(),
+                company: a.company.clone(),
+            })
+            .collect();
+        crate::services::cross_sync::create_visitor_invites_for_external_attendees(
+            &state.db,
+            &user.tenant_id,
+            &user.id,
+            &booking.facility_id,
+            booking.purpose.as_deref().unwrap_or(&booking.title),
+            start_at.naive_utc(),
+            end_at.naive_utc(),
+            cal_event_id.as_deref(),
+            Some(&booking.id),
+            &seeds,
+        )
+        .await;
+    }
+
     if booking.status == FacilityBookingStatus::Pending {
         let st_notify = state.clone();
         let tid_notify = user.tenant_id.clone();
@@ -3551,6 +3623,14 @@ pub async fn desk_cancel_facility_booking(
     let is_admin = is_tenant_admin_role(&user.role);
     let updated =
         fetch_facility_booking_dto(&state, &user.tenant_id, &id, &user.id, is_admin).await?;
+
+    crate::services::cross_sync::cancel_linked_from_booking(
+        &state.db,
+        &user.tenant_id,
+        &id,
+        &format!("연동된 시설예약 취소 ({cancel_reason})"),
+    )
+    .await;
 
     if actor_role != FacilityBookingActorRole::Requester && updated.requester_id != user.id {
         let st_notify = state.clone();

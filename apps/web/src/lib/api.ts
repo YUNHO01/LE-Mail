@@ -1,5 +1,6 @@
 import type {
   DepartmentDto,
+  FacilityDto,
   PushSettingsResponse,
   PushSubscriptionItem,
   RegisterPushSubscriptionDto,
@@ -44,6 +45,11 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
 
   return response.json();
 }
+
+export const facilityApi = {
+  listFacilities: () =>
+    fetchApi<FacilityDto[]>('/desk/facilities?status=ACTIVE'),
+};
 
 export const contactsApi = {
   getContacts: (params?: {

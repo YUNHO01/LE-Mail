@@ -1072,6 +1072,7 @@ export interface CreateCalendarEventDto {
   reminderMinutesBefore?: number | null;
   reminderChannel?: NotificationChannel;
   sourceMailId?: string | null;
+  facilityId?: string | null;
   attendees?: CreateCalendarAttendeeDto[];
 }
 
@@ -1798,6 +1799,7 @@ export interface FacilityGroupDto {
   color: string;
   sortOrder: number;
   isActive: boolean;
+  allowVisitorManagement: boolean;
   facilityCount?: number | null;
   createdBy?: string | null;
   createdAt: string;
@@ -1811,6 +1813,7 @@ export interface CreateFacilityGroupRequest {
   color?: string;
   sortOrder?: number;
   isActive?: boolean;
+  allowVisitorManagement?: boolean;
 }
 
 export interface UpdateFacilityGroupRequest {
@@ -1820,6 +1823,7 @@ export interface UpdateFacilityGroupRequest {
   color?: string;
   sortOrder?: number;
   isActive?: boolean;
+  allowVisitorManagement?: boolean;
 }
 
 export interface ReorderFacilityGroupsRequest {
@@ -1985,6 +1989,13 @@ export interface FacilityBookingListResponse {
   pageSize: number;
 }
 
+export interface ExternalAttendeeInput {
+  name: string;
+  email: string;
+  phone?: string | null;
+  company?: string | null;
+}
+
 export interface CreateFacilityBookingRequest {
   facilityId: string;
   title: string;
@@ -1994,6 +2005,7 @@ export interface CreateFacilityBookingRequest {
   endAt: string;
   timezone?: string;
   recurrenceRule?: string | null;
+  externalAttendees?: ExternalAttendeeInput[];
 }
 
 export interface CreateFacilityBookingResponse {
@@ -2085,4 +2097,327 @@ export interface FacilityTimelineQuery {
   endAt: string;
   facilityId?: string;
   groupId?: string;
+}
+
+
+// =============================================================================
+// 방문관리 서비스 (VIS: Visitor Management)
+// =============================================================================
+
+export enum VisitorStatus {
+  REQUESTED = 'REQUESTED',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+  CANCELLED = 'CANCELLED',
+  CHECKED_IN = 'CHECKED_IN',
+  CHECKED_OUT = 'CHECKED_OUT',
+  NO_SHOW = 'NO_SHOW',
+}
+
+export enum VisitorApprovalPolicy {
+  HOST_ONLY = 'HOST_ONLY',
+  HOST_AND_SECURITY = 'HOST_AND_SECURITY',
+  AUTO = 'AUTO',
+}
+
+export enum VisitorZoneSecurityLevel {
+  GENERAL = 'GENERAL',
+  RESTRICTED = 'RESTRICTED',
+  HIGH_SECURITY = 'HIGH_SECURITY',
+}
+
+export enum VisitorTermType {
+  PRIVACY = 'PRIVACY',
+  NDA = 'NDA',
+}
+
+export enum VisitorVisitType {
+  INVITED = 'INVITED',
+  WALK_IN = 'WALK_IN',
+}
+
+export enum VisitorStaffRoleType {
+  SECURITY_APPROVER = 'SECURITY_APPROVER',
+  RECEPTIONIST = 'RECEPTIONIST',
+}
+
+export enum VisitorActorRole {
+  HOST = 'HOST',
+  SECURITY = 'SECURITY',
+  RECEPTION = 'RECEPTION',
+  ADMIN = 'ADMIN',
+  VISITOR = 'VISITOR',
+  SYSTEM = 'SYSTEM',
+}
+
+export interface VisitorSiteDto {
+  id: string;
+  tenantId: string;
+  name: string;
+  code: string | null;
+  address: string | null;
+  description: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateVisitorSiteRequest {
+  name: string;
+  code?: string | null;
+  address?: string | null;
+  description?: string | null;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
+export type UpdateVisitorSiteRequest = Partial<CreateVisitorSiteRequest>;
+
+export interface VisitorZoneDto {
+  id: string;
+  tenantId: string;
+  siteId: string;
+  siteName?: string;
+  name: string;
+  code: string | null;
+  securityLevel: VisitorZoneSecurityLevel;
+  description: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateVisitorZoneRequest {
+  siteId: string;
+  name: string;
+  code?: string | null;
+  securityLevel?: VisitorZoneSecurityLevel;
+  description?: string | null;
+  isActive?: boolean;
+  sortOrder?: number;
+}
+
+export type UpdateVisitorZoneRequest = Partial<CreateVisitorZoneRequest>;
+
+export interface VisitorPolicyDto {
+  id: string;
+  tenantId: string;
+  zoneId: string | null;
+  zoneName?: string | null;
+  visitPurposeType: string;
+  approvalPolicy: VisitorApprovalPolicy;
+  requireDeviceDeclaration: boolean;
+  allowVehicleRegistration: boolean;
+  retentionDays: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertVisitorPolicyRequest {
+  zoneId?: string | null;
+  visitPurposeType?: string;
+  approvalPolicy: VisitorApprovalPolicy;
+  requireDeviceDeclaration: boolean;
+  allowVehicleRegistration: boolean;
+  retentionDays: number;
+  isActive?: boolean;
+}
+
+export interface VisitorTermDto {
+  id: string;
+  tenantId: string;
+  termType: VisitorTermType;
+  version: string;
+  title: string;
+  contentHtml: string;
+  isRequired: boolean;
+  isActive: boolean;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateVisitorTermRequest {
+  termType: VisitorTermType;
+  version: string;
+  title: string;
+  contentHtml: string;
+  isRequired?: boolean;
+  isActive?: boolean;
+}
+
+export interface VisitorBlacklistDto {
+  id: string;
+  tenantId: string;
+  visitorName: string;
+  visitorEmail: string | null;
+  visitorPhone: string | null;
+  reason: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateVisitorBlacklistRequest {
+  visitorName: string;
+  visitorEmail?: string | null;
+  visitorPhone?: string | null;
+  reason: string;
+}
+
+export interface VisitorStaffRoleDto {
+  id: string;
+  tenantId: string;
+  userId: string;
+  userName?: string;
+  userEmail?: string;
+  roleType: VisitorStaffRoleType;
+  siteId: string | null;
+  siteName?: string | null;
+  createdAt: string;
+}
+
+export interface VisitorDeviceItem {
+  name: string;
+  serialNumber?: string | null;
+  quantity?: number;
+}
+
+export interface VisitorRequestDto {
+  id: string;
+  tenantId: string;
+  siteId: string;
+  siteName?: string;
+  zoneId: string;
+  zoneName?: string;
+  hostUserId: string;
+  hostName?: string;
+  hostEmail?: string;
+  reservationCode: string;
+  visitType: VisitorVisitType;
+  status: VisitorStatus;
+  approvalPolicySnapshot: VisitorApprovalPolicy;
+  hostApprovedAt: string | null;
+  securityApprovedAt: string | null;
+  visitorName: string;
+  visitorCompany: string | null;
+  visitorEmail: string;
+  visitorPhone: string;
+  purpose: string;
+  vehicleNumber: string | null;
+  devices: VisitorDeviceItem[];
+  plannedStartAt: string;
+  plannedEndAt: string;
+  passBadgeNumber: string | null;
+  idVerified: boolean;
+  devicesVerified: boolean;
+  checkedInAt: string | null;
+  checkedOutAt: string | null;
+  terminatedReason: string | null;
+  piiMaskedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisitorAuditLogDto {
+  id: string;
+  requestId: string;
+  actorId: string | null;
+  actorName?: string | null;
+  actorRole: VisitorActorRole;
+  action: string;
+  fromStatus: VisitorStatus | null;
+  toStatus: VisitorStatus | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface VisitorConsentDto {
+  id: string;
+  termId: string;
+  termType: VisitorTermType;
+  termVersion: string;
+  agreed: boolean;
+  signatureName: string | null;
+  agreedAt: string;
+}
+
+export interface VisitorRequestDetailDto extends VisitorRequestDto {
+  qrPassUrl?: string | null;
+  consents: VisitorConsentDto[];
+  auditLogs: VisitorAuditLogDto[];
+}
+
+export interface CreateVisitorRequest {
+  siteId: string;
+  zoneId: string;
+  hostUserId?: string;
+  visitorName: string;
+  visitorCompany?: string | null;
+  visitorEmail: string;
+  visitorPhone: string;
+  purpose: string;
+  vehicleNumber?: string | null;
+  devices?: VisitorDeviceItem[];
+  plannedStartAt: string;
+  plannedEndAt: string;
+  bookFacility?: boolean;
+}
+
+export type UpdateVisitorRequest = Partial<CreateVisitorRequest>;
+
+export interface VisitorReasonActionRequest {
+  reason: string;
+}
+
+export interface VisitorCheckInRequest {
+  passBadgeNumber?: string | null;
+  idVerified: boolean;
+  devicesVerified: boolean;
+}
+
+export interface ReceptionDashboardSummaryDto {
+  date: string;
+  expectedCount: number;
+  checkedInCount: number;
+  checkedOutCount: number;
+  noShowCount: number;
+}
+
+export interface PublicVisitorPassDto {
+  reservationCode: string;
+  status: VisitorStatus;
+  siteName: string;
+  zoneName: string;
+  hostName: string;
+  visitorName: string;
+  visitorCompany: string | null;
+  visitorEmailMasked: string;
+  visitorPhoneMasked: string;
+  purpose: string;
+  vehicleNumber: string | null;
+  devices: VisitorDeviceItem[];
+  plannedStartAt: string;
+  plannedEndAt: string;
+  requireDeviceDeclaration: boolean;
+  allowVehicleRegistration: boolean;
+  activeTerms: VisitorTermDto[];
+  consents: VisitorConsentDto[];
+  qrPayload: string | null;
+}
+
+export interface PublicVisitorPreRegisterRequest {
+  visitorName?: string;
+  visitorCompany?: string | null;
+  visitorPhone?: string;
+  vehicleNumber?: string | null;
+  devices?: VisitorDeviceItem[];
+  consents: {
+    termId: string;
+    agreed: boolean;
+    signatureName?: string | null;
+  }[];
 }

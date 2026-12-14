@@ -197,6 +197,13 @@ pub async fn mcp_messages(
                 serde_json::json!({ "name": "desk_create_cycle", "description": "칸반 프로젝트에 사이클 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "startDate": { "type": "string" }, "endDate": { "type": "string" } }, "required": ["projectId", "name", "startDate", "endDate"] } }),
                 serde_json::json!({ "name": "desk_create_module", "description": "칸반 프로젝트에 모듈 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" } }, "required": ["projectId", "name"] } }),
                 serde_json::json!({ "name": "desk_create_label", "description": "칸반 프로젝트에 라벨 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "color": { "type": "string" } }, "required": ["projectId", "name"] } }),
+                serde_json::json!({ "name": "visitor_list_meta", "description": "방문관리 시설 그룹(방문관리 ON)·시설 목록 및 내 권한 메타 조회", "inputSchema": { "type": "object", "properties": {} } }),
+                serde_json::json!({ "name": "visitor_list_requests", "description": "내 방문 초청/접견 목록 조회", "inputSchema": { "type": "object", "properties": { "status": { "type": "string" }, "search": { "type": "string" } } } }),
+                serde_json::json!({ "name": "visitor_create_invite", "description": "방문객 사전 초청 등록", "inputSchema": { "type": "object", "properties": { "siteId": { "type": "string" }, "zoneId": { "type": "string" }, "visitorName": { "type": "string" }, "visitorCompany": { "type": "string" }, "visitorEmail": { "type": "string" }, "visitorPhone": { "type": "string" }, "purpose": { "type": "string" }, "vehicleNumber": { "type": "string" }, "plannedStartAt": { "type": "string" }, "plannedEndAt": { "type": "string" } }, "required": ["siteId", "zoneId", "visitorName", "visitorEmail", "visitorPhone", "purpose", "plannedStartAt", "plannedEndAt"] } }),
+                serde_json::json!({ "name": "visitor_approve_request", "description": "방문 요청 승인", "inputSchema": { "type": "object", "properties": { "requestId": { "type": "string" } }, "required": ["requestId"] } }),
+                serde_json::json!({ "name": "visitor_reject_request", "description": "방문 요청 반려 (사유 필수)", "inputSchema": { "type": "object", "properties": { "requestId": { "type": "string" }, "reason": { "type": "string" } }, "required": ["requestId", "reason"] } }),
+                serde_json::json!({ "name": "visitor_cancel_request", "description": "방문 예약 취소 (사유 필수)", "inputSchema": { "type": "object", "properties": { "requestId": { "type": "string" }, "reason": { "type": "string" } }, "required": ["requestId", "reason"] } }),
+                serde_json::json!({ "name": "visitor_reception_dashboard", "description": "안내데스크 당일 방문객 현황 조회 (리셉션 권한 필요)", "inputSchema": { "type": "object", "properties": { "date": { "type": "string" }, "siteId": { "type": "string" }, "status": { "type": "string" }, "search": { "type": "string" } } } }),
             ];
             serde_json::json!({ "tools": tools })
         }
@@ -835,6 +842,106 @@ async fn execute_mcp_tool(
                 Json(dto),
             )
             .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "visitor_list_meta" => {
+            let Json(res) = crate::routes::visitor::desk_get_visitor_meta(
+                user.clone(),
+                State(state.clone()),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "visitor_list_requests" => {
+            let q: crate::routes::visitor::MyVisitorListQuery = serde_json::from_value(args)
+                .unwrap_or(crate::routes::visitor::MyVisitorListQuery { status: None, search: None });
+            let Json(mut res) = crate::routes::visitor::desk_list_my_visitors(
+                user.clone(),
+                State(state.clone()),
+                axum::extract::Query(q),
+            )
+            .await?;
+            for item in &mut res {
+                item.visitor_email = crate::services::visitor_policy::mask_email(&item.visitor_email);
+                item.visitor_phone = crate::services::visitor_policy::mask_phone(&item.visitor_phone);
+            }
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "visitor_create_invite" => {
+            let dto: crate::routes::visitor::CreateVisitorInviteRequest = serde_json::from_value(args)
+                .map_err(|e| AppError::BadRequest(format!("visitor_create_invite 인자 오류: {e}")))?;
+            let (_, Json(res)) = crate::routes::visitor::desk_create_visitor_request(
+                user.clone(),
+                State(state.clone()),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "visitor_approve_request" => {
+            let req_id = args.get("requestId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::visitor::desk_approve_visitor_request(
+                user.clone(),
+                State(state.clone()),
+                axum::extract::Path(req_id),
+            )
+            .await?;
+            Ok(res)
+        }
+        "visitor_reject_request" => {
+            let req_id = args.get("requestId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let reason = args.get("reason").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::visitor::desk_reject_visitor_request(
+                user.clone(),
+                State(state.clone()),
+                axum::extract::Path(req_id),
+                Json(crate::routes::visitor::VisitorReasonBody { reason }),
+            )
+            .await?;
+            Ok(res)
+        }
+        "visitor_cancel_request" => {
+            let req_id = args.get("requestId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let reason = args.get("reason").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::visitor::desk_cancel_visitor_request(
+                user.clone(),
+                State(state.clone()),
+                axum::extract::Path(req_id),
+                Json(crate::routes::visitor::VisitorReasonBody { reason }),
+            )
+            .await?;
+            Ok(res)
+        }
+        "visitor_reception_dashboard" => {
+            let is_rec = crate::middleware::auth::is_tenant_admin_role(&user.role)
+                || sqlx::query(
+                    "SELECT 1 FROM `visitor_staff_roles` WHERE `tenant_id` = ? AND `user_id` = ? AND `role_type` IN ('RECEPTIONIST', 'SECURITY_APPROVER') LIMIT 1",
+                )
+                .bind(&user.tenant_id)
+                .bind(&user.id)
+                .fetch_optional(&state.db)
+                .await?
+                .is_some();
+            if !is_rec {
+                return Err(AppError::Forbidden("안내데스크(리셉션/보안) 권한이 필요합니다.".to_string()));
+            }
+            let q: crate::routes::visitor::ReceptionDashboardQuery = serde_json::from_value(args)
+                .unwrap_or(crate::routes::visitor::ReceptionDashboardQuery {
+                    date: None,
+                    site_id: None,
+                    status: None,
+                    search: None,
+                });
+            let Json(mut res) = crate::routes::visitor::reception_dashboard(
+                crate::middleware::auth::VisitorReceptionUser(user.clone()),
+                State(state.clone()),
+                axum::extract::Query(q),
+            )
+            .await?;
+            for item in &mut res.items {
+                item.visitor_email = crate::services::visitor_policy::mask_email(&item.visitor_email);
+                item.visitor_phone = crate::services::visitor_policy::mask_phone(&item.visitor_phone);
+            }
             Ok(serde_json::to_value(res).unwrap_or_default())
         }
         _ => Err(AppError::BadRequest(format!("지원하지 않는 MCP 도구: {name}"))),

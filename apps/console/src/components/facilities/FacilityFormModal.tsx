@@ -657,6 +657,7 @@ export const FacilityFormModal: React.FC<FacilityFormModalProps> = ({
                 onChange={setAllowRecurring}
                 size="sm"
                 color="sky"
+                showStatusText={false}
               />
             </div>
           </div>

@@ -2948,6 +2948,10 @@ pub struct DeskUserDto {
     pub id: String,
     pub name: String,
     pub email: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub company: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
 }
 
 #[utoipa::path(
@@ -2962,7 +2966,12 @@ pub async fn list_desk_users(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<DeskUserDto>>, AppError> {
     let rows = sqlx::query(
-        "SELECT `id`, `name`, `email` FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `name` ASC",
+        "SELECT u.`id`, u.`name`, u.`email`, t.`name` AS `tenant_name`, d.`name` AS `department_name`
+         FROM `user` u
+         LEFT JOIN `department` d ON d.`id` = u.`department_id`
+         LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
+         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE
+         ORDER BY u.`name` ASC",
     )
     .bind(&user.tenant_id)
     .fetch_all(&state.db)
@@ -2974,6 +2983,8 @@ pub async fn list_desk_users(
                 id: r.get("id"),
                 name: r.get("name"),
                 email: r.get("email"),
+                company: r.try_get::<Option<String>, _>("tenant_name").ok().flatten(),
+                department: r.try_get::<Option<String>, _>("department_name").ok().flatten(),
             })
             .collect(),
     ))

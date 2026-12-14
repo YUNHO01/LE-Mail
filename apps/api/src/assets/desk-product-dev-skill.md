@@ -111,6 +111,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 
 1. **자료 수집 및 요구사항 분석**
    - 사용자 프롬프트, 기존 코드베이스, 참고 문서/웹 자료를 수집하여 제품 목표, 핵심 사용자 시나리오, 기술 스택, 비기능 요구사항을 정리합니다.
+   - **기존 앱 UI/컴포넌트 사전 분석 필수**: 프론트엔드 UI가 포함된 경우 반드시 대상 앱(Console/Desk/Web 등)의 기존 동급 화면 레이아웃(예: Desk `booking`·`board`의 좌측 목록 + 우측 상세 2-Pane 구조, Console `facilities`의 3:7 Master-Detail·테이블 카드 규격)과 공통 UI 컴포넌트(`SelectDropdown`, `DatePicker`, `ToggleSwitch`, `QuillEditor`, `ConsoleModal` 등)를 직접 탐색해, 블루프린트와 각 태스크의 `대상 파일 / 영역`에 **참조할 기존 파일 경로**를 명시합니다.
 2. **블루프린트(설계 계획서) 작성 및 사용자 승인**
    - 바로 Desk에 등록하지 않고, 먼저 아래 항목이 담긴 구조화된 블루프린트를 사용자에게 제시하고 승인을 받습니다.
      - 프로젝트명, 프로젝트 키(영문 대문자 1~5자), 개요
@@ -155,14 +156,17 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 선택한 업무 1건에 대해 아래 절차를 수행한 뒤, 2단계로 돌아가 남은 `구현대기` 업무를 연속 처리합니다.
 
 1. **선점 및 시작 기록**:
-   - `desk_get_task_detail(taskId)`로 최신 본문과 사용자 댓글(추가 지시사항 포함)을 모두 읽습니다.
+   - `desk_get_task_detail(projectId, taskId)`를 **반드시** 호출해 최신 본문, **사용자 댓글(`comments`)**, 첨부파일을 모두 읽습니다 (`projectId`와 `taskId` 모두 필수).
+   - `[Antigravity]` 접두어가 없는 사용자 댓글(추가 요구사항·보완 지시·제약 조건)이 있으면 본문과 함께 최우선 구현 요구사항으로 반영합니다.
    - `desk_update_task(taskId, laneId=lanes.inProgress)`로 `구현중` 레인으로 이동합니다.
    - `desk_add_task_comment(taskId, "🤖 [Antigravity] 구현을 시작합니다.")`를 남깁니다.
 2. **구현 및 검증**:
-   - 업무 본문(`## 상세 요구사항`, `## 인수 조건`)과 댓글 지시사항에 따라 코드를 작성·수정합니다.
+   - 업무 본문(`상세 요구사항`, `인수 조건`)과 **댓글에 추가된 사용자 지시사항**을 빠짐없이 반영하여 코드를 작성·수정합니다.
+   - **UI 일관성 준수**: UI 태스크 구현 시 임의의 새 스타일을 만들지 않고, 태스크에 명시된 참조 화면(또는 동일 앱 내 동급 기능 화면)의 레이아웃·여백·색상 토큰·공통 컴포넌트를 그대로 재사용해 기존 화면과 100% 일관되게 구현합니다.
    - `## 검증 방법` 및 프로젝트 표준 빌드/린트/테스트 명령을 실행하여 통과 여부를 확인합니다.
    - 실패 시 최대 `execution.maxRetries`(기본 2회)까지 원인을 수정하고 재검증합니다.
 3. **성공 처리**:
+   - 업무 `notes`의 `인수 조건 (Acceptance Criteria)` 섹션에서 검증이 완료된 항목의 미체크(`☐` 또는 `[ ]`)를 체크(`☑` 또는 `[x]`)로 갱신한 뒤 `desk_update_task(taskId, notes=..., laneId=lanes.review)`를 호출해 `리뷰/QA` 레인으로 이동합니다.
    - `.agent/desk-project-<projectKey>.json`의 `execution.autoCommit === true`인 경우에만 `git add` 및 `git commit -m "<commitPrefix>(<projectKey>-<taskNumber>): <title>"`을 수행합니다 (`false`이면 커밋하지 않고 워킹 트리에 유지).
    - `desk_add_task_comment`로 가독성 좋은 일반 텍스트 완료 리포트를 등록합니다 (댓글은 순수 텍스트로 렌더링되므로 `**`, `` ` `` 같은 마크다운 기호를 사용하지 않습니다):
      ```text
@@ -181,7 +185,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
      [Git 커밋]
      • 미커밋 - 워킹트리 유지 (autoCommit 활성화 시 커밋 해시)
      ```
-   - `desk_update_task(taskId, laneId=lanes.review)`로 `리뷰/QA` 레인으로 이동합니다.
+   - 완료 리포트 등록 후 `desk_update_task(taskId, laneId=lanes.review, notes=...)`로 `리뷰/QA` 레인 이동과 인수 조건 체크박스 갱신이 모두 반영되었는지 확인합니다.
 4. **실패 / 차단 처리**:
    - 재시도 후에도 검증에 실패하거나 요구사항 모호·외부 의존성 누락으로 진행 불가 시:
    - `desk_add_task_comment`로 실패 원인, 오류 로그 요약, 필요한 사용자 조치 사항을 기록합니다.

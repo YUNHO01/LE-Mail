@@ -27,6 +27,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { deskApi } from '../../lib/deskApi';
 import { boardApi } from '../../lib/boardApi';
 import { facilityApi } from '../../lib/facilityApi';
+import { visitorApi } from '../../lib/visitorApi';
 
 interface DeskSidebarProps {
   sidebarOpen: boolean;
@@ -59,6 +60,8 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const [boards, setBoards] = useState<BoardWithMyPermissionDto[]>([]);
   const [isFacilityManager, setIsFacilityManager] = useState<boolean>(false);
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
+  const [isVisitorReceptionist, setIsVisitorReceptionist] = useState<boolean>(false);
+  const [visitorPendingCount, setVisitorPendingCount] = useState<number>(0);
   const [webmailUrl, setWebmailUrl] = useState<string>(DEFAULT_WEB_MAIL_URL);
 
   useEffect(() => {
@@ -126,6 +129,15 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
         // 시설 메타데이터 조회 실패 시 무시
       }
     };
+    const loadVisitorMeta = async () => {
+      try {
+        const meta = await visitorApi.getMeta();
+        setIsVisitorReceptionist(meta.isReceptionist);
+        setVisitorPendingCount(meta.pendingApprovalCount ?? 0);
+      } catch {
+        // 방문관리 메타데이터 조회 실패 시 무시
+      }
+    };
     const handleRefreshPins = (event: Event) => {
       const customEvent = event as CustomEvent<DeskPinDto[] | undefined>;
       if (Array.isArray(customEvent.detail)) {
@@ -137,15 +149,18 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
     load();
     loadBoards();
     void loadBookingMeta();
+    void loadVisitorMeta();
     window.addEventListener('desk:refresh-projects', load);
     window.addEventListener('desk:refresh-pins', handleRefreshPins);
     window.addEventListener('board:refresh', loadBoards);
     window.addEventListener('facility:refresh', loadBookingMeta);
+    window.addEventListener('visitor:refresh', loadVisitorMeta);
     return () => {
       window.removeEventListener('desk:refresh-projects', load);
       window.removeEventListener('desk:refresh-pins', handleRefreshPins);
       window.removeEventListener('board:refresh', loadBoards);
       window.removeEventListener('facility:refresh', loadBookingMeta);
+      window.removeEventListener('visitor:refresh', loadVisitorMeta);
     };
   }, [pathname, user?.id]);
 
@@ -515,18 +530,65 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
                     href="/visitor"
                     onClick={() => setSidebarOpen(false)}
                     className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
-                      isVisitor
+                      pathname === '/visitor'
                         ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
                         : 'text-[#1d1d1f] hover:bg-black/[0.04]'
                     }`}
                   >
                     <UserCheck
                       className={`h-3.5 w-3.5 ${
-                        isVisitor ? 'text-[#0071e3]' : 'text-[#6e6e73]'
+                        pathname === '/visitor' ? 'text-[#0071e3]' : 'text-[#6e6e73]'
                       }`}
                     />
-                    <span>방문객 등록·조회</span>
+                    <span>방문 일정</span>
                   </Link>
+
+                  <Link
+                    href="/visitor/approvals"
+                    onClick={() => setSidebarOpen(false)}
+                    className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                      pathname?.startsWith('/visitor/approvals')
+                        ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                        : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <CheckSquare
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          pathname?.startsWith('/visitor/approvals')
+                            ? 'text-[#0071e3]'
+                            : 'text-[#6e6e73]'
+                        }`}
+                      />
+                      <span className="truncate">승인 대기 목록</span>
+                    </span>
+                    {visitorPendingCount > 0 && (
+                      <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        {visitorPendingCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  {isVisitorReceptionist && (
+                    <Link
+                      href="/visitor/reception"
+                      onClick={() => setSidebarOpen(false)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg font-medium transition ${
+                        pathname?.startsWith('/visitor/reception')
+                          ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                          : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                      }`}
+                    >
+                      <ClipboardList
+                        className={`h-3.5 w-3.5 ${
+                          pathname?.startsWith('/visitor/reception')
+                            ? 'text-[#0071e3]'
+                            : 'text-[#6e6e73]'
+                        }`}
+                      />
+                      <span>안내데스크</span>
+                    </Link>
+                  )}
                 </div>
               )}
             </div>

@@ -20,8 +20,10 @@ import {
     UpdateCalendarEventDto,
     CreateCalendarAttendeeDto,
     ContactSearchResultDto,
+    FacilityDto,
 } from '@lemail/shared-types';
-import { contactsApi, pushApi } from '../../lib/api';
+import { contactsApi, facilityApi, pushApi } from '../../lib/api';
+import { FacilityTreeSelect } from './FacilityTreeSelect';
 import { useAuth } from '../../contexts/AuthContext';
 import { DatePicker, TimePicker, SelectDropdown, ToggleSwitch } from '../common';
 import { formatDateInputValue, formatTimeInputValue } from './dateUtils';
@@ -103,8 +105,16 @@ export const EventModal: React.FC<EventModalProps> = ({
     const [reminderMinutes, setReminderMinutes] = useState('');
     const [reminderChannel, setReminderChannel] = useState<'EMAIL' | 'PUSH' | 'BOTH'>('BOTH');
     const [location, setLocation] = useState('');
+    const [selectedFacilityId, setSelectedFacilityId] = useState('');
+    const [facilities, setFacilities] = useState<FacilityDto[]>([]);
     const [description, setDescription] = useState('');
-    const [attendees, setAttendees] = useState<CreateCalendarAttendeeDto[]>([]);
+    interface LocalAttendee extends CreateCalendarAttendeeDto {
+        source?: 'SYSTEM_USER' | 'CONTACT' | 'MANUAL';
+        company?: string | null;
+        department?: string | null;
+    }
+
+    const [attendees, setAttendees] = useState<LocalAttendee[]>([]);
     const [attendeeQuery, setAttendeeQuery] = useState('');
     const [searchResults, setSearchResults] = useState<ContactSearchResultDto[]>([]);
     const [submitting, setSubmitting] = useState(false);
@@ -115,6 +125,11 @@ export const EventModal: React.FC<EventModalProps> = ({
         setError('');
         setAttendeeQuery('');
         setSearchResults([]);
+        setSelectedFacilityId('');
+        facilityApi
+            .listFacilities()
+            .then((res) => setFacilities(Array.isArray(res) ? res : []))
+            .catch(() => setFacilities([]));
 
         const defaultCal =
             writableCalendars.find((c) => c.isDefault)?.id ||
@@ -211,11 +226,24 @@ export const EventModal: React.FC<EventModalProps> = ({
 
     if (!isOpen) return null;
 
-    const addAttendee = (email: string, name?: string | null) => {
+    const addAttendee = (
+        email: string,
+        name?: string | null,
+        meta?: { source?: 'SYSTEM_USER' | 'CONTACT' | 'MANUAL'; company?: string | null; department?: string | null },
+    ) => {
         const normalized = email.trim().toLowerCase();
         if (!normalized || !normalized.includes('@')) return;
         if (attendees.some((a) => a.email.toLowerCase() === normalized)) return;
-        setAttendees((prev) => [...prev, { email: normalized, name: name || null }]);
+        setAttendees((prev) => [
+            ...prev,
+            {
+                email: normalized,
+                name: name || null,
+                source: meta?.source || 'MANUAL',
+                company: meta?.company ?? null,
+                department: meta?.department ?? null,
+            },
+        ]);
         setAttendeeQuery('');
         setSearchResults([]);
     };
@@ -264,7 +292,8 @@ export const EventModal: React.FC<EventModalProps> = ({
                         reminderMinutes !== '' ? Number(reminderMinutes) : null,
                     reminderChannel: reminderMinutes !== '' ? reminderChannel : undefined,
                     sourceMailId: initialDraft?.sourceMailId || undefined,
-                    attendees,
+                    facilityId: selectedFacilityId || null,
+                    attendees: attendees.map((a) => ({ email: a.email, name: a.name ?? null })),
                 },
                 initialEvent?.id,
             );
@@ -511,6 +540,40 @@ export const EventModal: React.FC<EventModalProps> = ({
                             </div>
                         </div>
 
+                        {/* 장소 / 시설(회의실) */}
+                        <div className="space-y-2">
+                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73]">
+                                <MapPin className="h-3.5 w-3.5 text-[#86868b]" />
+                                <span>장소 / 시설(회의실)</span>
+                            </label>
+                            {facilities.length > 0 && (
+                                <FacilityTreeSelect
+                                    facilities={facilities}
+                                    value={selectedFacilityId}
+                                    onChange={(fac) => {
+                                        if (fac) {
+                                            setSelectedFacilityId(fac.id);
+                                            setLocation(
+                                                fac.location
+                                                    ? `${fac.name} (${fac.location})`
+                                                    : fac.name,
+                                            );
+                                        }
+                                    }}
+                                />
+                            )}
+                            <input
+                                type="text"
+                                value={location}
+                                onChange={(e) => {
+                                    setLocation(e.target.value);
+                                    if (!e.target.value) setSelectedFacilityId('');
+                                }}
+                                placeholder="회의실 직접 입력 또는 화상회의 링크"
+                                className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+                            />
+                        </div>
+
                         {/* 참석자 (주소록 자동완성 연동) */}
                         <div>
                             <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
@@ -547,60 +610,81 @@ export const EventModal: React.FC<EventModalProps> = ({
                                 </div>
 
                                 {searchResults.length > 0 && (
-                                    <div className="absolute left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-xl border border-black/[0.08] bg-white shadow-lg z-20 divide-y divide-black/[0.06]">
-                                        {searchResults.map((c) => (
-                                            <button
-                                                key={`${c.source}-${c.id}`}
-                                                type="button"
-                                                onClick={() => addAttendee(c.email, c.name)}
-                                                className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#0071e3]/[0.05] flex items-center justify-between transition-colors"
-                                            >
-                                                <div>
-                                                    <span className="font-semibold text-[#1d1d1f]">{c.name}</span>
-                                                    <span className="ml-2 text-[#6e6e73]">{c.email}</span>
-                                                </div>
-                                                <span className="text-[10px] rounded bg-black/[0.05] px-1.5 py-0.5 text-[#6e6e73]">
-                                                    {c.source === 'SYSTEM_USER' ? '사내' : '주소록'}
-                                                </span>
-                                            </button>
-                                        ))}
+                                    <div className="absolute left-0 right-0 mt-1 max-h-44 overflow-y-auto rounded-xl border border-black/[0.08] bg-white shadow-lg z-20 divide-y divide-black/[0.06]">
+                                        {searchResults.map((c) => {
+                                            const subInfo = Array.from(
+                                                new Set([c.company, c.department].filter(Boolean)),
+                                            ).join(' · ');
+                                            const isContact = c.source === 'CONTACT';
+                                            return (
+                                                <button
+                                                    key={`${c.source}-${c.id}`}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        addAttendee(c.email, c.name, {
+                                                            source: c.source,
+                                                            company: c.company,
+                                                            department: c.department,
+                                                        })
+                                                    }
+                                                    className="w-full text-left px-3.5 py-2 text-xs hover:bg-[#0071e3]/[0.05] flex items-center justify-between transition-colors"
+                                                >
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="truncate">
+                                                            <span className="font-semibold text-[#1d1d1f]">{c.name}</span>
+                                                            <span className="ml-1.5 text-[11px] text-[#6e6e73]">{c.email}</span>
+                                                        </div>
+                                                        {(subInfo || c.phone) && (
+                                                            <div className="mt-0.5 truncate text-[10px] text-[#86868b]">
+                                                                {[subInfo, c.phone].filter(Boolean).join(' · ')}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <span
+                                                        className={`ml-2 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                                            isContact
+                                                                ? 'bg-black/[0.05] text-[#6e6e73]'
+                                                                : 'border border-sky-200/70 bg-sky-50 text-[#0071e3]'
+                                                        }`}
+                                                    >
+                                                        {isContact ? '주소록' : '사내'}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                 )}
                             </div>
 
                             {attendees.length > 0 && (
                                 <div className="flex flex-wrap gap-1.5 mt-2">
-                                    {attendees.map((a) => (
-                                        <span
-                                            key={a.email}
-                                            className="inline-flex items-center gap-1.5 rounded-full bg-[#0071e3]/10 border border-[#0071e3]/20 px-2.5 py-1 text-[11px] font-medium text-[#0071e3]"
-                                        >
-                                            <span>{a.name ? `${a.name} (${a.email})` : a.email}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => removeAttendee(a.email)}
-                                                className="text-[#0071e3]/70 hover:text-[#0071e3]"
+                                    {attendees.map((a) => {
+                                        const aff = a.company || a.department;
+                                        return (
+                                            <span
+                                                key={a.email}
+                                                className="inline-flex items-center gap-1 rounded-full bg-[#0071e3]/10 border border-[#0071e3]/20 px-2.5 py-0.5 text-[11px] font-medium text-[#0071e3]"
+                                                title={`${a.name || a.email} (${a.email})${aff ? ` - ${aff}` : ''}`}
                                             >
-                                                <X className="h-3 w-3" />
-                                            </button>
-                                        </span>
-                                    ))}
+                                                {a.source && a.source !== 'MANUAL' && (
+                                                    <span className="rounded bg-white/80 px-1 py-px text-[9px] font-semibold text-[#0071e3]">
+                                                        {a.source === 'SYSTEM_USER' ? '사내' : '주소록'}
+                                                    </span>
+                                                )}
+                                                <span>{a.name ? `${a.name} (${a.email})` : a.email}</span>
+                                                {aff && <span className="text-[10px] opacity-80">· {aff}</span>}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => removeAttendee(a.email)}
+                                                    className="text-[#0071e3]/70 hover:text-[#0071e3]"
+                                                >
+                                                    <X className="h-3 w-3" />
+                                                </button>
+                                            </span>
+                                        );
+                                    })}
                                 </div>
                             )}
-                        </div>
-
-                        <div>
-                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                <MapPin className="h-3.5 w-3.5 text-[#86868b]" />
-                                <span>장소</span>
-                            </label>
-                            <input
-                                type="text"
-                                value={location}
-                                onChange={(e) => setLocation(e.target.value)}
-                                placeholder="회의실 또는 화상회의 링크"
-                                className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
-                            />
                         </div>
 
                         <div>

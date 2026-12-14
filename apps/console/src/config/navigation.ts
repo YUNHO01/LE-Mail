@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Link2,
   Building2,
+  UserCheck,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -74,6 +75,11 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/facilities',
         label: '시설예약 관리',
         icon: Building2,
+      },
+      {
+        href: '/visitors',
+        label: '방문관리',
+        icon: UserCheck,
       },
     ],
   },

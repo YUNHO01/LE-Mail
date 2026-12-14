@@ -754,89 +754,132 @@ export default function ConsoleBoardsPage() {
               )}
 
               {activeTab === 'reports' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#1d1d1f]">
+                <div className="flex flex-1 flex-col rounded-xl border border-slate-200 bg-white overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800">
                       신고 내역 ({reports.length})
                     </span>
-                    <SelectDropdown
-                      size="sm"
-                      align="right"
-                      value={reportFilter}
-                      onChange={setReportFilter}
-                      options={[
-                        { value: 'pending', label: '검토 대기' },
-                        { value: 'blinded', label: '블라인드 처리됨' },
-                        { value: 'restored', label: '복구됨' },
-                        { value: 'dismissed', label: '기각됨' },
-                        { value: 'all', label: '전체' },
-                      ]}
-                    />
+                    <div className="w-36">
+                      <SelectDropdown
+                        size="sm"
+                        fullWidth
+                        align="right"
+                        value={reportFilter}
+                        onChange={setReportFilter}
+                        options={[
+                          { value: 'pending', label: '검토 대기' },
+                          { value: 'blinded', label: '블라인드 처리됨' },
+                          { value: 'restored', label: '복구됨' },
+                          { value: 'dismissed', label: '기각됨' },
+                          { value: 'all', label: '전체' },
+                        ]}
+                      />
+                    </div>
                   </div>
 
-                  {reports.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-black/[0.12] py-10 text-center text-xs text-[#86868b]">
-                      해당 상태의 신고 내역이 없습니다.
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {reports.map((rep) => (
-                        <div
-                          key={rep.id}
-                          className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/50 p-3 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="font-semibold text-[#1d1d1f]">
-                              {rep.postTitle || rep.postId}
-                              {rep.commentId ? ' (댓글 신고)' : ''}
-                            </div>
-                            <span className="rounded-md bg-black/[0.06] px-2 py-0.5 text-[10px] font-semibold">
-                              {rep.status}
-                            </span>
-                          </div>
-                          <div className="mt-1 text-[11px] text-[#424245]">
-                            사유: <strong>{rep.reason}</strong>
-                            {rep.detail ? ` — ${rep.detail}` : ''}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#86868b]">
-                            <span>
-                              신고자: {rep.reporterName || rep.reporterId} ·{' '}
-                              {new Date(rep.createdAt).toLocaleString('ko-KR')}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              {rep.status !== 'blinded' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveReport(rep.id, 'blind')}
-                                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
-                                >
-                                  블라인드
-                                </button>
-                              )}
-                              {rep.status === 'blinded' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveReport(rep.id, 'restore')}
-                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                                >
-                                  숨김 해제
-                                </button>
-                              )}
-                              {rep.status === 'pending' && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleResolveReport(rep.id, 'dismiss')}
-                                  className="rounded-lg border border-black/[0.12] bg-white px-2.5 py-1 text-[11px] font-medium text-[#424245] hover:bg-black/[0.03]"
-                                >
-                                  기각
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex-1 overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200/80 bg-slate-50 text-slate-600 font-medium select-none">
+                          <th className="px-4 py-3 whitespace-nowrap">상태</th>
+                          <th className="px-4 py-3 whitespace-nowrap">대상 게시글</th>
+                          <th className="px-4 py-3 whitespace-nowrap">신고 사유</th>
+                          <th className="px-4 py-3 whitespace-nowrap">신고자</th>
+                          <th className="px-4 py-3 whitespace-nowrap">신고 일시</th>
+                          <th className="px-4 py-3 text-right whitespace-nowrap">관리</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {reports.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-slate-400">
+                              해당 상태의 신고 내역이 없습니다.
+                            </td>
+                          </tr>
+                        ) : (
+                          reports.map((rep) => {
+                            const statusBadge =
+                              rep.status === 'pending'
+                                ? { label: '검토 대기', cls: 'border-amber-200 bg-amber-50 text-amber-700' }
+                                : rep.status === 'blinded'
+                                  ? { label: '블라인드', cls: 'border-rose-200 bg-rose-50 text-rose-700' }
+                                  : rep.status === 'restored'
+                                    ? { label: '복구됨', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' }
+                                    : { label: '기각됨', cls: 'border-slate-200 bg-slate-100 text-slate-600' };
+
+                            return (
+                              <tr key={rep.id} className="hover:bg-slate-50/80 transition-colors duration-100">
+                                <td className="px-4 py-2.5 whitespace-nowrap">
+                                  <span
+                                    className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusBadge.cls}`}
+                                  >
+                                    {statusBadge.label}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <div className="font-semibold text-slate-900">
+                                    {rep.postTitle || rep.postId}
+                                  </div>
+                                  {rep.commentId && (
+                                    <div className="text-[11px] text-slate-400">댓글 신고</div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <div className="font-medium text-slate-800">{rep.reason}</div>
+                                  {rep.detail && (
+                                    <div className="text-[11px] text-slate-500">{rep.detail}</div>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                                  {rep.reporterName || rep.reporterId}
+                                </td>
+                                <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
+                                  {new Date(rep.createdAt).toLocaleString('ko-KR')}
+                                </td>
+                                <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    {rep.status !== 'blinded' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleResolveReport(rep.id, 'blind')}
+                                        className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 transition"
+                                      >
+                                        블라인드
+                                      </button>
+                                    )}
+                                    {rep.status === 'blinded' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleResolveReport(rep.id, 'restore')}
+                                        className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 transition"
+                                      >
+                                        숨김 해제
+                                      </button>
+                                    )}
+                                    {rep.status === 'pending' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleResolveReport(rep.id, 'dismiss')}
+                                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 transition"
+                                      >
+                                        기각
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="mt-auto shrink-0 px-5 py-3 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between text-xs text-slate-500">
+                    <span>
+                      총 <span className="font-semibold text-slate-800">{reports.length}</span>건
+                    </span>
+                  </div>
                 </div>
               )}
               </div>

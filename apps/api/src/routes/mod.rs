@@ -20,6 +20,9 @@ pub mod push;
 pub mod settings;
 pub mod spam;
 pub mod users;
+pub mod visitor;
+pub mod visitor_admin;
+pub mod visitor_public;
 
 use crate::state::AppState;
 use axum::routing::{get, post, put};
@@ -74,6 +77,9 @@ impl Modify for SecurityAddon {
         (name = "AdminBoard", description = "관리자 사내 게시판·권한(전사/부서/사용자)·신고 관리"),
         (name = "AdminFacility", description = "관리자 시설·자원 및 예약 관리"),
         (name = "DeskFacility", description = "사용자/담당자 시설·자원 조회 및 예약"),
+        (name = "AdminVisitor", description = "관리자 방문관리(사업장·구역·정책·약관·출입대장·블랙리스트)"),
+        (name = "DeskVisitor", description = "임직원·안내데스크 방문관리(초청·승인·입퇴실)"),
+        (name = "PublicVisitor", description = "외부 방문객 경량 토큰 사전등록·약관동의·QR 확인"),
         (name = "Holidays", description = "시스템 공휴일 관리"),
         (name = "MailBackup", description = "메일 ZIP 백업 및 다운로드"),
         (name = "Push", description = "웹 푸시 알림 구독 및 설정"),
@@ -372,6 +378,39 @@ impl Modify for SecurityAddon {
         facility::desk_approve_facility_booking,
         facility::desk_reject_facility_booking,
         facility::desk_manager_cancel_facility_booking,
+        visitor_admin::admin_list_visitor_sites,
+        visitor_admin::admin_list_visitor_zones,
+        visitor_admin::admin_list_visitor_policies,
+        visitor_admin::admin_upsert_visitor_policy,
+        visitor_admin::admin_list_visitor_terms,
+        visitor_admin::admin_create_visitor_term,
+        visitor_admin::admin_activate_visitor_term,
+        visitor_admin::admin_list_visitor_blacklist,
+        visitor_admin::admin_create_visitor_blacklist,
+        visitor_admin::admin_toggle_visitor_blacklist,
+        visitor_admin::admin_delete_visitor_blacklist,
+        visitor_admin::admin_list_visitor_staff_roles,
+        visitor_admin::admin_create_visitor_staff_role,
+        visitor_admin::admin_delete_visitor_staff_role,
+        visitor_admin::admin_list_visitor_requests,
+        visitor_admin::admin_export_visitor_requests_csv,
+        visitor_admin::admin_get_visitor_audit_logs,
+        visitor_admin::admin_force_cancel_visitor_request,
+        visitor::desk_get_visitor_meta,
+        visitor::desk_list_my_visitors,
+        visitor::desk_create_visitor_request,
+        visitor::desk_get_visitor_request,
+        visitor::desk_update_visitor_request,
+        visitor::desk_cancel_visitor_request,
+        visitor::desk_list_pending_visitor_approvals,
+        visitor::desk_approve_visitor_request,
+        visitor::desk_reject_visitor_request,
+        visitor::reception_dashboard,
+        visitor::reception_check_in,
+        visitor::reception_check_out,
+        visitor::reception_create_walk_in,
+        visitor_public::public_get_visitor_pass,
+        visitor_public::public_submit_visitor_pass,
         desk::list_modules,
         desk::create_module,
         desk::list_cycles,
@@ -538,6 +577,7 @@ impl Modify for SecurityAddon {
         facility::FacilityBookingHistoryDto,
         facility::FacilityBookingDetailDto,
         facility::FacilityBookingListResponse,
+        facility::ExternalAttendeeInput,
         facility::CreateFacilityBookingRequest,
         facility::CreateFacilityBookingResponse,
         facility::ApproveFacilityBookingRequest,
@@ -546,6 +586,36 @@ impl Modify for SecurityAddon {
         facility::FacilityTimelineSlotDto,
         facility::FacilityTimelineItemDto,
         facility::FacilityTimelineResponse,
+        visitor_admin::VisitorSiteDto,
+        visitor_admin::VisitorZoneDto,
+        visitor_admin::VisitorPolicyDto,
+        visitor_admin::UpsertVisitorPolicyRequest,
+        visitor_admin::VisitorTermDto,
+        visitor_admin::CreateVisitorTermRequest,
+        visitor_admin::VisitorBlacklistDto,
+        visitor_admin::CreateVisitorBlacklistRequest,
+        visitor_admin::ToggleBlacklistRequest,
+        visitor_admin::VisitorStaffRoleDto,
+        visitor_admin::CreateVisitorStaffRoleRequest,
+        visitor_admin::VisitorLedgerItemDto,
+        visitor_admin::VisitorLedgerListResponse,
+        visitor_admin::VisitorAuditLogDto,
+        visitor_admin::VisitorForceCancelRequest,
+        visitor::VisitorDeviceItem,
+        visitor::VisitorMetaResponse,
+        visitor::VisitorRequestDto,
+        visitor::VisitorConsentDto,
+        visitor::VisitorRequestDetailDto,
+        visitor::CreateVisitorInviteRequest,
+        visitor::UpdateVisitorInviteRequest,
+        visitor::VisitorReasonBody,
+        visitor::ReceptionDashboardSummaryDto,
+        visitor::ReceptionDashboardResponse,
+        visitor::VisitorCheckInBody,
+        visitor::WalkInCreateBody,
+        visitor_public::PublicVisitorPassDto,
+        visitor_public::PublicConsentInput,
+        visitor_public::PublicVisitorPreRegisterRequest,
     ))
 )]
 pub struct ApiDoc;
@@ -1219,6 +1289,109 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/facility-bookings/{id}/manager-cancel",
             post(facility::desk_manager_cancel_facility_booking),
+        )
+        .route(
+            "/admin/visitors/sites",
+            get(visitor_admin::admin_list_visitor_sites),
+        )
+        .route(
+            "/admin/visitors/zones",
+            get(visitor_admin::admin_list_visitor_zones),
+        )
+        .route(
+            "/admin/visitors/policies",
+            get(visitor_admin::admin_list_visitor_policies)
+                .put(visitor_admin::admin_upsert_visitor_policy),
+        )
+        .route(
+            "/admin/visitors/terms",
+            get(visitor_admin::admin_list_visitor_terms)
+                .post(visitor_admin::admin_create_visitor_term),
+        )
+        .route(
+            "/admin/visitors/terms/{id}/activate",
+            post(visitor_admin::admin_activate_visitor_term),
+        )
+        .route(
+            "/admin/visitors/blacklist",
+            get(visitor_admin::admin_list_visitor_blacklist)
+                .post(visitor_admin::admin_create_visitor_blacklist),
+        )
+        .route(
+            "/admin/visitors/blacklist/{id}",
+            axum::routing::patch(visitor_admin::admin_toggle_visitor_blacklist)
+                .delete(visitor_admin::admin_delete_visitor_blacklist),
+        )
+        .route(
+            "/admin/visitors/staff-roles",
+            get(visitor_admin::admin_list_visitor_staff_roles)
+                .post(visitor_admin::admin_create_visitor_staff_role),
+        )
+        .route(
+            "/admin/visitors/staff-roles/{id}",
+            axum::routing::delete(visitor_admin::admin_delete_visitor_staff_role),
+        )
+        .route(
+            "/admin/visitors/requests",
+            get(visitor_admin::admin_list_visitor_requests),
+        )
+        .route(
+            "/admin/visitors/requests/export.csv",
+            get(visitor_admin::admin_export_visitor_requests_csv),
+        )
+        .route(
+            "/admin/visitors/requests/{id}/audit-logs",
+            get(visitor_admin::admin_get_visitor_audit_logs),
+        )
+        .route(
+            "/admin/visitors/requests/{id}/cancel",
+            post(visitor_admin::admin_force_cancel_visitor_request),
+        )
+        .route("/desk/visitors/meta", get(visitor::desk_get_visitor_meta))
+        .route(
+            "/desk/visitors/requests",
+            get(visitor::desk_list_my_visitors).post(visitor::desk_create_visitor_request),
+        )
+        .route(
+            "/desk/visitors/requests/{id}",
+            get(visitor::desk_get_visitor_request).patch(visitor::desk_update_visitor_request),
+        )
+        .route(
+            "/desk/visitors/requests/{id}/cancel",
+            post(visitor::desk_cancel_visitor_request),
+        )
+        .route(
+            "/desk/visitors/approvals",
+            get(visitor::desk_list_pending_visitor_approvals),
+        )
+        .route(
+            "/desk/visitors/requests/{id}/approve",
+            post(visitor::desk_approve_visitor_request),
+        )
+        .route(
+            "/desk/visitors/requests/{id}/reject",
+            post(visitor::desk_reject_visitor_request),
+        )
+        .route(
+            "/desk/visitors/reception/dashboard",
+            get(visitor::reception_dashboard),
+        )
+        .route(
+            "/desk/visitors/reception/{id}/check-in",
+            post(visitor::reception_check_in),
+        )
+        .route(
+            "/desk/visitors/reception/{id}/check-out",
+            post(visitor::reception_check_out),
+        )
+        .route(
+            "/desk/visitors/reception/walk-in",
+            post(visitor::reception_create_walk_in),
+        )
+        .route(
+            "/public/visitors/pass/{token}",
+            get(visitor_public::public_get_visitor_pass)
+                .post(visitor_public::public_submit_visitor_pass),
         )
 }
 

@@ -292,7 +292,6 @@ pub async fn search_contacts(
 
     let visible_tenants =
         crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
-    let is_multi_tenant_shared = visible_tenants.len() > 1;
     let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
     let user_sql = format!(
         "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, d.`name` AS department_name
@@ -325,11 +324,7 @@ pub async fn search_contacts(
             .ok()
             .flatten()
             .or_else(|| r.try_get::<Option<String>, _>("phone").ok().flatten());
-        let company: Option<String> = if is_multi_tenant_shared {
-            r.try_get::<Option<String>, _>("tenant_name").ok().flatten()
-        } else {
-            None
-        };
+        let company: Option<String> = r.try_get::<Option<String>, _>("tenant_name").ok().flatten();
         results.push(serde_json::json!({
             "id": r.try_get::<String, _>("id").unwrap_or_default(),
             "name": r.try_get::<String, _>("name").unwrap_or_default(),

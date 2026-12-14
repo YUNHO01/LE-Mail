@@ -411,6 +411,8 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `reminder_channel` VARCHAR(20) NOT NULL DEFAULT 'BOTH',
     `reminder_sent_at` DATETIME NULL,
     `source_mail_id` VARCHAR(36) NULL,
+    `facility_id` VARCHAR(36) NULL,
+    `facility_booking_id` VARCHAR(36) NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_ce_calendar` (`calendar_id`),
@@ -879,6 +881,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `color` VARCHAR(32) NOT NULL DEFAULT '#0071e3',
     `sort_order` INT NOT NULL DEFAULT 0,
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `allow_visitor_management` BOOLEAN NOT NULL DEFAULT FALSE,
     `created_by` VARCHAR(36) NULL,
     `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -946,6 +949,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `status` ENUM('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
     `recurrence_group_id` VARCHAR(36) NULL,
     `recurrence_rule` VARCHAR(255) NULL,
+    `calendar_event_id` VARCHAR(36) NULL,
     `approved_by` VARCHAR(36) NULL,
     `approved_at` DATETIME(6) NULL,
     `rejected_by` VARCHAR(36) NULL,
@@ -986,9 +990,196 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     CONSTRAINT `fk_fbh_booking` FOREIGN KEY (`booking_id`) REFERENCES `facility_bookings`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_fbh_actor` FOREIGN KEY (`actor_id`) REFERENCES `user`(`id`) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    // =========================================================================
+    // 방문관리 서비스 (VIS) 테이블
+    // =========================================================================
+    r#"CREATE TABLE IF NOT EXISTS `visitor_sites` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `name` VARCHAR(120) NOT NULL,
+    `code` VARCHAR(60) NULL,
+    `address` VARCHAR(255) NULL,
+    `description` TEXT NULL,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `sort_order` INT NOT NULL DEFAULT 0,
+    `created_by` VARCHAR(36) NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vs_tenant_code` (`tenant_id`, `code`),
+    INDEX `idx_vs_tenant_active` (`tenant_id`, `is_active`, `sort_order`),
+    CONSTRAINT `fk_vs_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vs_creator` FOREIGN KEY (`created_by`) REFERENCES `user`(`id`) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_zones` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `site_id` VARCHAR(36) NOT NULL,
+    `name` VARCHAR(120) NOT NULL,
+    `code` VARCHAR(60) NULL,
+    `security_level` ENUM('GENERAL', 'RESTRICTED', 'HIGH_SECURITY') NOT NULL DEFAULT 'GENERAL',
+    `description` TEXT NULL,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vz_site_code` (`tenant_id`, `site_id`, `code`),
+    INDEX `idx_vz_site_active` (`tenant_id`, `site_id`, `is_active`, `sort_order`),
+    CONSTRAINT `fk_vz_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vz_site` FOREIGN KEY (`site_id`) REFERENCES `visitor_sites`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_policies` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `zone_id` VARCHAR(36) NULL,
+    `visit_purpose_type` VARCHAR(60) NOT NULL DEFAULT 'DEFAULT',
+    `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'AUTO') NOT NULL DEFAULT 'HOST_ONLY',
+    `require_device_declaration` BOOLEAN NOT NULL DEFAULT FALSE,
+    `allow_vehicle_registration` BOOLEAN NOT NULL DEFAULT TRUE,
+    `retention_days` INT UNSIGNED NOT NULL DEFAULT 180,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vp_tenant_zone_type` (`tenant_id`, `zone_id`, `visit_purpose_type`),
+    CONSTRAINT `fk_vp_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vp_zone` FOREIGN KEY (`zone_id`) REFERENCES `facilities`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_terms` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `term_type` ENUM('PRIVACY', 'NDA') NOT NULL,
+    `version` VARCHAR(32) NOT NULL,
+    `title` VARCHAR(200) NOT NULL,
+    `content_html` MEDIUMTEXT NOT NULL,
+    `is_required` BOOLEAN NOT NULL DEFAULT TRUE,
+    `is_active` BOOLEAN NOT NULL DEFAULT FALSE,
+    `published_at` DATETIME(6) NULL,
+    `created_by` VARCHAR(36) NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vt_tenant_type_ver` (`tenant_id`, `term_type`, `version`),
+    INDEX `idx_vt_tenant_active` (`tenant_id`, `term_type`, `is_active`),
+    CONSTRAINT `fk_vt_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vt_creator` FOREIGN KEY (`created_by`) REFERENCES `user`(`id`) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_requests` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `site_id` VARCHAR(36) NOT NULL,
+    `zone_id` VARCHAR(36) NOT NULL,
+    `host_user_id` VARCHAR(36) NOT NULL,
+    `created_by` VARCHAR(36) NULL,
+    `reservation_code` VARCHAR(32) NOT NULL,
+    `visit_type` ENUM('INVITED', 'WALK_IN') NOT NULL DEFAULT 'INVITED',
+    `status` ENUM('REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED', 'CHECKED_IN', 'CHECKED_OUT', 'NO_SHOW') NOT NULL DEFAULT 'REQUESTED',
+    `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'AUTO') NOT NULL DEFAULT 'HOST_ONLY',
+    `host_approved_by` VARCHAR(36) NULL,
+    `host_approved_at` DATETIME(6) NULL,
+    `security_approved_by` VARCHAR(36) NULL,
+    `security_approved_at` DATETIME(6) NULL,
+    `visitor_name` VARCHAR(120) NOT NULL,
+    `visitor_company` VARCHAR(120) NULL,
+    `visitor_email` VARCHAR(255) NOT NULL,
+    `visitor_phone` VARCHAR(64) NOT NULL,
+    `purpose` VARCHAR(500) NOT NULL,
+    `vehicle_number` VARCHAR(32) NULL,
+    `devices_json` TEXT NULL,
+    `planned_start_at` DATETIME(6) NOT NULL,
+    `planned_end_at` DATETIME(6) NOT NULL,
+    `qr_token_id` VARCHAR(64) NULL,
+    `calendar_event_id` VARCHAR(36) NULL,
+    `facility_booking_id` VARCHAR(36) NULL,
+    `pass_badge_number` VARCHAR(64) NULL,
+    `id_verified` BOOLEAN NOT NULL DEFAULT FALSE,
+    `devices_verified` BOOLEAN NOT NULL DEFAULT FALSE,
+    `checked_in_at` DATETIME(6) NULL,
+    `checked_in_by` VARCHAR(36) NULL,
+    `checked_out_at` DATETIME(6) NULL,
+    `checked_out_by` VARCHAR(36) NULL,
+    `terminated_reason` VARCHAR(500) NULL,
+    `pii_masked_at` DATETIME(6) NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vr_code` (`tenant_id`, `reservation_code`),
+    INDEX `idx_vr_status_date` (`tenant_id`, `status`, `planned_start_at`),
+    INDEX `idx_vr_host` (`tenant_id`, `host_user_id`, `planned_start_at`),
+    INDEX `idx_vr_pii_purge` (`tenant_id`, `status`, `pii_masked_at`, `planned_end_at`),
+    CONSTRAINT `fk_vr_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vr_site` FOREIGN KEY (`site_id`) REFERENCES `facility_groups`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vr_zone` FOREIGN KEY (`zone_id`) REFERENCES `facilities`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vr_host` FOREIGN KEY (`host_user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_consents` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `request_id` VARCHAR(36) NOT NULL,
+    `term_id` VARCHAR(36) NOT NULL,
+    `term_type` ENUM('PRIVACY', 'NDA') NOT NULL,
+    `term_version` VARCHAR(32) NOT NULL,
+    `agreed` BOOLEAN NOT NULL DEFAULT TRUE,
+    `signature_name` VARCHAR(120) NULL,
+    `ip_address` VARCHAR(64) NULL,
+    `agreed_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vc_req_term` (`request_id`, `term_id`),
+    CONSTRAINT `fk_vc_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vc_request` FOREIGN KEY (`request_id`) REFERENCES `visitor_requests`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vc_term` FOREIGN KEY (`term_id`) REFERENCES `visitor_terms`(`id`) ON DELETE RESTRICT
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_audit_logs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `request_id` VARCHAR(36) NOT NULL,
+    `actor_id` VARCHAR(36) NULL,
+    `actor_role` ENUM('HOST', 'SECURITY', 'RECEPTION', 'ADMIN', 'VISITOR', 'SYSTEM') NOT NULL,
+    `action` VARCHAR(64) NOT NULL,
+    `from_status` VARCHAR(32) NULL,
+    `to_status` VARCHAR(32) NULL,
+    `reason` VARCHAR(500) NULL,
+    `metadata_json` TEXT NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    INDEX `idx_val_request_time` (`tenant_id`, `request_id`, `created_at`),
+    INDEX `idx_val_actor` (`tenant_id`, `actor_id`, `created_at`),
+    CONSTRAINT `fk_val_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_val_request` FOREIGN KEY (`request_id`) REFERENCES `visitor_requests`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_val_actor` FOREIGN KEY (`actor_id`) REFERENCES `user`(`id`) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_blacklist` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `visitor_name` VARCHAR(120) NOT NULL,
+    `visitor_email` VARCHAR(255) NULL,
+    `visitor_phone` VARCHAR(64) NULL,
+    `reason` VARCHAR(500) NOT NULL,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `created_by` VARCHAR(36) NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    `updated_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    INDEX `idx_vbl_tenant_active` (`tenant_id`, `is_active`),
+    INDEX `idx_vbl_email` (`tenant_id`, `visitor_email`),
+    CONSTRAINT `fk_vbl_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vbl_creator` FOREIGN KEY (`created_by`) REFERENCES `user`(`id`) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `visitor_staff_roles` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `role_type` ENUM('SECURITY_APPROVER', 'RECEPTIONIST') NOT NULL,
+    `site_id` VARCHAR(36) NULL,
+    `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE INDEX `uq_vsr_unique` (`tenant_id`, `user_id`, `role_type`, `site_id`),
+    INDEX `idx_vsr_tenant_user` (`tenant_id`, `user_id`),
+    CONSTRAINT `fk_vsr_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vsr_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_vsr_site` FOREIGN KEY (`site_id`) REFERENCES `facility_groups`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
 ];
 
 const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
+    "ALTER TABLE `facility_groups` ADD COLUMN `allow_visitor_management` BOOLEAN NOT NULL DEFAULT FALSE AFTER `is_active`;",
+    "ALTER TABLE `visitor_requests` ADD COLUMN `calendar_event_id` VARCHAR(36) NULL AFTER `qr_token_id`;",
+    "ALTER TABLE `visitor_requests` ADD COLUMN `facility_booking_id` VARCHAR(36) NULL AFTER `calendar_event_id`;",
+    "ALTER TABLE `facility_bookings` ADD COLUMN `calendar_event_id` VARCHAR(36) NULL AFTER `recurrence_rule`;",
+    "ALTER TABLE `calendar_event` ADD COLUMN `facility_id` VARCHAR(36) NULL AFTER `source_mail_id`;",
+    "ALTER TABLE `calendar_event` ADD COLUMN `facility_booking_id` VARCHAR(36) NULL AFTER `facility_id`;",
     // user table
     "ALTER TABLE `user` ADD COLUMN `mailbox_quota_mb` INT NOT NULL DEFAULT 512 AFTER `is_active`;",
     "ALTER TABLE `user` ADD COLUMN `preferred_language` VARCHAR(20) NOT NULL DEFAULT 'ko' AFTER `mailbox_quota_mb`;",
@@ -1220,6 +1411,9 @@ pub async fn sync_schema(pool: &MySqlPool) -> Result<(), sqlx::Error> {
     // Migrate single-tenant unique indexes to composite (tenant_id, ...) indexes
     migrate_tenant_composite_indexes(pool).await;
 
+    // Migrate visitor_sites/visitor_zones FKs to facility_groups/facilities
+    migrate_visitor_facility_fk(pool).await;
+
     tracing::info!("Database schema synchronization completed.");
     Ok(())
 }
@@ -1428,6 +1622,68 @@ pub async fn migrate_holiday_api_key_secret(
             .bind(&id)
             .execute(pool)
             .await;
+        }
+    }
+}
+
+/// 기존 visitor_sites/visitor_zones 외래키를 facility_groups/facilities로 이관합니다.
+async fn migrate_visitor_facility_fk(pool: &MySqlPool) {
+    let migrations = [
+        ("visitor_policies", "fk_vp_zone", "zone_id", "facilities"),
+        ("visitor_requests", "fk_vr_site", "site_id", "facility_groups"),
+        ("visitor_requests", "fk_vr_zone", "zone_id", "facilities"),
+        ("visitor_staff_roles", "fk_vsr_site", "site_id", "facility_groups"),
+    ];
+
+    let mut migrated_data = false;
+    for (table, fk_name, col_name, target_table) in migrations {
+        let ref_table: Option<String> = sqlx::query_scalar(
+            "SELECT `REFERENCED_TABLE_NAME`
+             FROM `information_schema`.`KEY_COLUMN_USAGE`
+             WHERE `TABLE_SCHEMA` = DATABASE()
+               AND `TABLE_NAME` = ?
+               AND `CONSTRAINT_NAME` = ?
+             LIMIT 1",
+        )
+        .bind(table)
+        .bind(fk_name)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+
+        if let Some(ref_tbl) = ref_table {
+            if ref_tbl != target_table {
+                if !migrated_data {
+                    let _ = sqlx::query(
+                        "INSERT IGNORE INTO `facility_groups` (`id`, `tenant_id`, `name`, `description`, `sort_order`, `is_active`, `allow_visitor_management`, `created_by`, `created_at`, `updated_at`)
+                         SELECT `id`, `tenant_id`, `name`, `description`, `sort_order`, `is_active`, TRUE, `created_by`, `created_at`, `updated_at`
+                         FROM `visitor_sites`",
+                    )
+                    .execute(pool)
+                    .await;
+                    let _ = sqlx::query(
+                        "INSERT IGNORE INTO `facilities` (`id`, `tenant_id`, `group_id`, `name`, `code`, `description`, `status`, `sort_order`, `created_at`, `updated_at`)
+                         SELECT `id`, `tenant_id`, `site_id`, `name`, `code`, `description`, IF(`is_active`, 'ACTIVE', 'INACTIVE'), `sort_order`, `created_at`, `updated_at`
+                         FROM `visitor_zones`",
+                    )
+                    .execute(pool)
+                    .await;
+                    migrated_data = true;
+                }
+
+                let _ = sqlx::query(&format!("ALTER TABLE `{table}` DROP FOREIGN KEY `{fk_name}`"))
+                    .execute(pool)
+                    .await;
+                if let Err(err) = sqlx::query(&format!(
+                    "ALTER TABLE `{table}` ADD CONSTRAINT `{fk_name}` FOREIGN KEY (`{col_name}`) REFERENCES `{target_table}`(`id`) ON DELETE CASCADE"
+                ))
+                .execute(pool)
+                .await
+                {
+                    tracing::warn!("Visitor FK migration note for `{table}.{fk_name}`: {err}");
+                }
+            }
         }
     }
 }

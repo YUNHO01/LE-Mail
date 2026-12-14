@@ -130,6 +130,7 @@ export default function ConsoleFacilitiesPage() {
   const [editGroupIcon, setEditGroupIcon] = useState('Building2');
   const [editGroupColor, setEditGroupColor] = useState('#0071e3');
   const [editGroupActive, setEditGroupActive] = useState(true);
+  const [editGroupAllowVisitor, setEditGroupAllowVisitor] = useState(false);
   const [savingGroup, setSavingGroup] = useState(false);
 
   // 선택된 시설 상세 및 인라인 편집 상태
@@ -314,6 +315,7 @@ export default function ConsoleFacilitiesPage() {
     setEditGroupIcon(selectedGroup.icon || 'Building2');
     setEditGroupColor(selectedGroup.color || '#0071e3');
     setEditGroupActive(selectedGroup.isActive);
+    setEditGroupAllowVisitor(Boolean(selectedGroup.allowVisitorManagement));
     setBanner(null);
   }, [selectedGroup]);
 
@@ -444,6 +446,7 @@ export default function ConsoleFacilitiesPage() {
         icon: editGroupIcon,
         color: editGroupColor,
         isActive: editGroupActive,
+        allowVisitorManagement: editGroupAllowVisitor,
       });
       setGroups((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
       setBanner({ type: 'ok', text: `그룹 "${updated.name}" 기본 설정이 저장되었습니다.` });
@@ -980,6 +983,11 @@ export default function ConsoleFacilitiesPage() {
                           <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 font-mono">
                             {childFacilities.length}
                           </span>
+                          {group.allowVisitorManagement && (
+                            <span className="shrink-0 rounded border border-emerald-200 bg-emerald-50 px-1 py-0.5 text-[10px] font-medium text-emerald-700">
+                              방문관리
+                            </span>
+                          )}
                           {!group.isActive && (
                             <span className="shrink-0 rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-500">
                               비활성
@@ -1225,13 +1233,21 @@ export default function ConsoleFacilitiesPage() {
                           <span className="font-mono text-xs text-[#6e6e73]">{editGroupColor}</span>
                         </div>
                       </div>
-                      <div className="flex items-center sm:justify-end">
+                      <div className="flex flex-wrap items-center gap-4 sm:justify-end">
                         <ToggleSwitch
                           size="sm"
                           checked={editGroupActive}
                           onChange={setEditGroupActive}
                           label="그룹 사용 여부"
-                          showStatusText={true}
+                          showStatusText={false}
+                        />
+                        <ToggleSwitch
+                          size="sm"
+                          color="indigo"
+                          checked={editGroupAllowVisitor}
+                          onChange={setEditGroupAllowVisitor}
+                          label="방문관리 사용 여부"
+                          showStatusText={false}
                         />
                       </div>
                     </div>
@@ -1250,8 +1266,8 @@ export default function ConsoleFacilitiesPage() {
                 )}
 
                 {groupTab === 'facilities' && (
-                  <div className="flex flex-1 flex-col rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="px-4 py-3 border-b border-slate-200 bg-white flex items-center justify-between gap-2">
+                  <div className="flex flex-1 flex-col rounded-xl border border-slate-200 bg-white">
+                    <div className="px-4 py-3 border-b border-slate-200 bg-white rounded-t-xl flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-800">
                         {selectedGroup.name} 소속 시설 ({selectedGroupFacilities.length})
                       </span>
@@ -1264,7 +1280,7 @@ export default function ConsoleFacilitiesPage() {
                       </button>
                     </div>
 
-                    <div className="flex-1 overflow-x-auto">
+                    <div className="flex-1 overflow-x-auto min-h-[240px]">
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-slate-200/80 bg-slate-50 text-slate-600 font-medium select-none">

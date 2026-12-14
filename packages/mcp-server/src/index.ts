@@ -1114,6 +1114,129 @@ async function main() {
     },
   );
 
+  server.registerTool(
+    'visitor_list_meta',
+    {
+      description: '방문관리가 활성화된 시설 그룹·시설 목록 및 내 권한(리셉션/보안) 정보를 조회합니다.',
+      inputSchema: {},
+    },
+    async () => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.request('GET', '/desk/visitors/meta'));
+    },
+  );
+
+  server.registerTool(
+    'visitor_list_requests',
+    {
+      description: '내 방문 초청 및 접견 일정 목록을 조회합니다.',
+      inputSchema: {
+        status: z.string().optional(),
+        search: z.string().optional(),
+      },
+    },
+    async ({ status, search }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const params = new URLSearchParams();
+      if (status) params.set('status', status);
+      if (search) params.set('search', search);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return jsonResult(await api.request('GET', `/desk/visitors/requests${qs}`));
+    },
+  );
+
+  server.registerTool(
+    'visitor_create_invite',
+    {
+      description: '방문객 사전 초청을 등록합니다 (내 캘린더에도 자동 등록).',
+      inputSchema: {
+        siteId: z.string().min(1),
+        zoneId: z.string().min(1),
+        visitorName: z.string().min(1),
+        visitorCompany: z.string().optional(),
+        visitorEmail: z.string().email(),
+        visitorPhone: z.string().min(1),
+        purpose: z.string().min(1),
+        vehicleNumber: z.string().optional(),
+        plannedStartAt: z.string().min(1),
+        plannedEndAt: z.string().min(1),
+      },
+    },
+    async (dto) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.request('POST', '/desk/visitors/requests', dto));
+    },
+  );
+
+  server.registerTool(
+    'visitor_approve_request',
+    {
+      description: '배정된 방문 요청을 승인합니다.',
+      inputSchema: { requestId: z.string().min(1) },
+    },
+    async ({ requestId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/visitors/requests/${encodeURIComponent(requestId)}/approve`),
+      );
+    },
+  );
+
+  server.registerTool(
+    'visitor_reject_request',
+    {
+      description: '방문 요청을 반려합니다 (반려 사유 필수).',
+      inputSchema: { requestId: z.string().min(1), reason: z.string().min(1) },
+    },
+    async ({ requestId, reason }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/visitors/requests/${encodeURIComponent(requestId)}/reject`, {
+          reason,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'visitor_cancel_request',
+    {
+      description: '방문 예약을 취소합니다 (취소 사유 필수).',
+      inputSchema: { requestId: z.string().min(1), reason: z.string().min(1) },
+    },
+    async ({ requestId, reason }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/visitors/requests/${encodeURIComponent(requestId)}/cancel`, {
+          reason,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'visitor_reception_dashboard',
+    {
+      description: '안내데스크 당일 방문객 현황 및 요약을 조회합니다 (리셉션 권한 필요).',
+      inputSchema: {
+        date: z.string().optional(),
+        siteId: z.string().optional(),
+        status: z.string().optional(),
+        search: z.string().optional(),
+      },
+    },
+    async ({ date, siteId, status, search }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const params = new URLSearchParams();
+      if (date) params.set('date', date);
+      if (siteId) params.set('siteId', siteId);
+      if (status) params.set('status', status);
+      if (search) params.set('search', search);
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return jsonResult(await api.request('GET', `/desk/visitors/reception/dashboard${qs}`));
+    },
+  );
+
   // ==========================================
   // 4. Prompts
   // ==========================================

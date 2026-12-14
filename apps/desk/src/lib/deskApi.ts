@@ -1,4 +1,5 @@
 import type {
+  ContactSearchResultDto,
   DeskCycleDto,
   DeskHomeResponse,
   DeskLabelDto,
@@ -238,7 +239,10 @@ export const deskApi = {
     request<void>(`/desk/attachments/${attachmentId}`, { method: 'DELETE' }),
 
   listUsers: () =>
-    request<{ id: string; name: string; email: string }[]>('/desk/users'),
+    request<{ id: string; name: string; email: string; company?: string | null; department?: string | null }[]>('/desk/users'),
+
+  searchContacts: (q: string) =>
+    request<ContactSearchResultDto[]>(`/contacts/search?q=${encodeURIComponent(q)}`),
 
   upsertMember: (projectId: string, body: { userId: string; role: 'owner' | 'member' | 'viewer' }) =>
     request<void>(`/desk/projects/${projectId}/members`, {

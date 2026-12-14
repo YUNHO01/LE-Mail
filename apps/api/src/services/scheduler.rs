@@ -185,7 +185,7 @@ pub fn start_background_schedulers(state: AppState) {
     });
 
     // 3. API error logs retention cleanup (keep 15 days max, run every 1 hour)
-    let st_err_logs = state;
+    let st_err_logs = state.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
@@ -204,6 +204,25 @@ pub fn start_background_schedulers(state: AppState) {
                         break;
                     }
                 }
+            }
+        }
+    });
+
+    // 4. Visitor PII retention purge & NO_SHOW ticker (every 1 hour)
+    let st_visitor = state;
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            let _ = sqlx::query(
+                "UPDATE `visitor_requests` SET `status` = 'NO_SHOW'
+                 WHERE `status` = 'APPROVED' AND `planned_end_at` < DATE_SUB(NOW(), INTERVAL 2 HOUR)",
+            )
+            .execute(&st_visitor.db)
+            .await;
+
+            if let Err(e) = crate::services::visitor_notifier::purge_expired_visitor_pii(&st_visitor.db).await {
+                tracing::debug!("Failed to purge expired visitor PII: {}", e);
             }
         }
     });

@@ -51,6 +51,7 @@ pub struct CreateEventDto {
     pub reminder_minutes_before: Option<i32>,
     pub reminder_channel: Option<String>,
     pub source_mail_id: Option<String>,
+    pub facility_id: Option<String>,
     pub attendees: Option<Vec<serde_json::Value>>,
 }
 
@@ -527,9 +528,32 @@ pub async fn create_event(
     };
 
     let id = uuid::Uuid::new_v4().to_string();
+    let facility_id = dto.facility_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let mut facility_booking_id: Option<String> = None;
+    let mut resolved_location = dto.location.clone();
+
+    if let Some(fid) = facility_id {
+        let (booking_id, fac_loc) = crate::services::cross_sync::create_facility_booking_linked(
+            &state.db,
+            &user.tenant_id,
+            fid,
+            &user.id,
+            dto.title.trim(),
+            dto.description.as_deref(),
+            start_at,
+            end_at,
+            Some(&id),
+        )
+        .await?;
+        facility_booking_id = Some(booking_id);
+        if resolved_location.as_deref().map(str::trim).unwrap_or("").is_empty() {
+            resolved_location = fac_loc;
+        }
+    }
+
     sqlx::query(
-        "INSERT INTO `calendar_event` (`id`, `tenant_id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `rrule`, `recurrence_end_at`, `reminder_minutes_before`, `reminder_channel`, `source_mail_id`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `calendar_event` (`id`, `tenant_id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `rrule`, `recurrence_end_at`, `reminder_minutes_before`, `reminder_channel`, `source_mail_id`, `facility_id`, `facility_booking_id`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&user.tenant_id)
@@ -537,7 +561,7 @@ pub async fn create_event(
     .bind(&user.id)
     .bind(dto.title.trim())
     .bind(&dto.description)
-    .bind(&dto.location)
+    .bind(&resolved_location)
     .bind(start_at)
     .bind(end_at)
     .bind(dto.is_all_day.unwrap_or(false))
@@ -547,9 +571,12 @@ pub async fn create_event(
     .bind(dto.reminder_minutes_before)
     .bind(&reminder_channel)
     .bind(&dto.source_mail_id)
+    .bind(facility_id)
+    .bind(&facility_booking_id)
     .execute(&state.db)
     .await?;
 
+    let mut external_seeds: Vec<crate::services::cross_sync::ExternalAttendeeSeed> = Vec::new();
     if let Some(attendees) = &dto.attendees {
         for att in attendees {
             let email = att
@@ -577,6 +604,31 @@ pub async fn create_event(
             .bind(name)
             .bind(rsvp)
             .execute(&state.db)
+            .await;
+
+            external_seeds.push(crate::services::cross_sync::ExternalAttendeeSeed {
+                name: name.unwrap_or("").to_string(),
+                email: email.to_string(),
+                phone: None,
+                company: None,
+            });
+        }
+    }
+
+    if let Some(fid) = facility_id {
+        if !external_seeds.is_empty() {
+            crate::services::cross_sync::create_visitor_invites_for_external_attendees(
+                &state.db,
+                &user.tenant_id,
+                &user.id,
+                fid,
+                dto.title.trim(),
+                start_at,
+                end_at,
+                Some(&id),
+                facility_booking_id.as_deref(),
+                &external_seeds,
+            )
             .await;
         }
     }
@@ -613,6 +665,7 @@ pub async fn delete_event(
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound("일정을 찾을 수 없습니다.".to_string()));
     }
+    crate::services::cross_sync::cancel_linked_from_calendar(&state.db, &user.tenant_id, &user.id, &id).await;
     Ok(Json(serde_json::json!({ "success": true, "id": id })))
 }
 
@@ -791,6 +844,7 @@ pub async fn update_event(
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound("일정을 찾을 수 없습니다.".to_string()));
     }
+    crate::services::cross_sync::cancel_linked_from_calendar(&state.db, &user.tenant_id, &user.id, &id).await;
     Ok(Json(serde_json::json!({ "success": true, "id": id })))
 }
 

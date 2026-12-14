@@ -19,12 +19,15 @@ import {
 import type {
   CreateFacilityBookingResponse,
   FacilityDto,
+  VisitorSiteDto,
+  VisitorZoneDto,
 } from '@lemail/shared-types';
 import { FacilityApiError, facilityApi } from '../../lib/facilityApi';
 import { deskApi } from '../../lib/deskApi';
 import { DatePicker } from '../common/DatePicker';
 import { SelectDropdown, type SelectDropdownOption } from '../common/SelectDropdown';
 import { ToggleSwitch } from '../common/ToggleSwitch';
+import { VisitorFacilityTreeSelect } from '../visitor/VisitorFacilityTreeSelect';
 import type { SlotRangeSelection } from './FacilityTimelineGrid';
 
 export interface BookingCreateModalProps {
@@ -40,6 +43,10 @@ interface DeskUserOption {
   id: string;
   name: string;
   email: string;
+  company?: string | null;
+  department?: string | null;
+  phone?: string | null;
+  source?: 'SYSTEM_USER' | 'CONTACT';
 }
 
 type RecurrenceFreq = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
@@ -124,6 +131,7 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
   const [attendeeSearch, setAttendeeSearch] = useState('');
   const [selectedAttendees, setSelectedAttendees] = useState<DeskUserOption[]>([]);
   const [attendeeDropdownOpen, setAttendeeDropdownOpen] = useState(false);
+  const [contactCandidates, setContactCandidates] = useState<DeskUserOption[]>([]);
 
   // Recurrence state
   const [isRecurring, setIsRecurring] = useState(false);
@@ -186,7 +194,14 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
     deskApi
       .listUsers()
       .then((list) => {
-        if (!cancelled) setUsers(list);
+        if (!cancelled) {
+          setUsers(
+            list.map((u) => ({
+              ...u,
+              source: 'SYSTEM_USER',
+            })),
+          );
+        }
       })
       .catch(() => {
         // Non-blocking: user can still input attendeeCount manually
@@ -223,6 +238,78 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
       })),
     [facilities],
   );
+
+  useEffect(() => {
+    const q = attendeeSearch.trim();
+    if (!open || !q) {
+      setContactCandidates([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await deskApi.searchContacts(q);
+        if (!cancelled) {
+          setContactCandidates(
+            res.map((c) => ({
+              id: c.source === 'SYSTEM_USER' ? c.id : `contact:${c.email}`,
+              name: c.name,
+              email: c.email,
+              company: c.company,
+              department: c.department,
+              phone: c.phone,
+              source: c.source,
+            })),
+          );
+        }
+      } catch {
+        if (!cancelled) setContactCandidates([]);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, attendeeSearch]);
+
+  const { facilityTreeSites, facilityTreeZones } = useMemo(() => {
+    const groupMap = new Map<string, VisitorSiteDto>();
+    const zones: VisitorZoneDto[] = [];
+    for (const f of facilities) {
+      if (f.status !== 'ACTIVE') continue;
+      const gid = f.groupId || 'ungrouped';
+      const gname = f.groupName || '기타 시설';
+      if (!groupMap.has(gid)) {
+        groupMap.set(gid, {
+          id: gid,
+          tenantId: f.tenantId,
+          name: gname,
+          code: null,
+          address: null,
+          description: null,
+          isActive: true,
+          sortOrder: 0,
+          createdAt: '',
+          updatedAt: '',
+        });
+      }
+      zones.push({
+        id: f.id,
+        tenantId: f.tenantId,
+        siteId: gid,
+        siteName: gname,
+        name: f.location ? `${f.name} (${f.location})` : f.name,
+        code: f.code,
+        securityLevel: 'GENERAL' as VisitorZoneDto['securityLevel'],
+        description: f.description,
+        isActive: true,
+        sortOrder: f.sortOrder,
+        createdAt: '',
+        updatedAt: '',
+      });
+    }
+    return { facilityTreeSites: Array.from(groupMap.values()), facilityTreeZones: zones };
+  }, [facilities]);
 
   const operatingStartMins = useMemo(() => {
     const parsed = parseHhmmToMinutes(selectedFacility?.operatingStartTime);
@@ -314,16 +401,19 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
   const filteredUsers = useMemo(() => {
     const q = attendeeSearch.trim().toLowerCase();
     const selectedIds = new Set(selectedAttendees.map((u) => u.id));
-    return users
-      .filter((u) => {
-        if (!q) return true;
-        return (
-          u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
-        );
-      })
+    const merged: DeskUserOption[] = [];
+    const seenEmails = new Set<string>();
+    for (const u of [...users, ...contactCandidates]) {
+      const emailKey = u.email.toLowerCase();
+      if (seenEmails.has(emailKey)) continue;
+      if (q && !u.name.toLowerCase().includes(q) && !emailKey.includes(q)) continue;
+      seenEmails.add(emailKey);
+      merged.push(u);
+    }
+    return merged
       .map((u) => ({ ...u, selected: selectedIds.has(u.id) }))
-      .slice(0, 12);
-  }, [users, attendeeSearch, selectedAttendees]);
+      .slice(0, 15);
+  }, [users, contactCandidates, attendeeSearch, selectedAttendees]);
 
   const toggleAttendee = useCallback((user: DeskUserOption) => {
     setSelectedAttendees((prev) => {
@@ -393,6 +483,10 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
         ? `FREQ=${recurrenceFreq};COUNT=${recurrenceCount}`
         : null;
 
+    const externalAttendees = selectedAttendees
+      .filter((u) => u.id.startsWith('contact:'))
+      .map((u) => ({ name: u.name, email: u.email }));
+
     setSubmitting(true);
     try {
       const res = await facilityApi.createBooking({
@@ -404,6 +498,7 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
         endAt: endAtIso,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul',
         recurrenceRule,
+        externalAttendees: externalAttendees.length > 0 ? externalAttendees : undefined,
       });
       onCreated(res, selectedFacility);
     } catch (err) {
@@ -540,17 +635,18 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
               </div>
             )}
 
-            {/* Facility Select */}
+            {/* Facility Select (그룹 펼침/접기 트리 선택) */}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
                 시설 선택 <span className="text-rose-500">*</span>
               </label>
-              <SelectDropdown
-                options={facilityOptions}
+              <VisitorFacilityTreeSelect
+                sites={facilityTreeSites}
+                zones={facilityTreeZones}
                 value={facilityId}
-                onChange={setFacilityId}
+                onChange={(selectedFacilityId) => setFacilityId(selectedFacilityId)}
+                headerLabel="시설 선택"
                 placeholder="시설을 선택하세요"
-                triggerIcon={<Building2 className="h-3.5 w-3.5 text-[#6e6e73]" />}
                 size="md"
                 fullWidth
               />
@@ -713,26 +809,50 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
                       일치하는 사용자가 없습니다.
                     </div>
                   ) : (
-                    filteredUsers.map((u) => (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => toggleAttendee(u)}
-                        className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs transition ${
-                          u.selected
-                            ? 'bg-[#0071e3]/8 text-[#0071e3] font-medium'
-                            : 'text-[#1d1d1f] hover:bg-black/[0.03]'
-                        }`}
-                      >
-                        <div className="min-w-0 truncate">
-                          <span>{u.name}</span>
-                          <span className="ml-1.5 text-[10px] text-[#86868b]">
-                            {u.email}
-                          </span>
-                        </div>
-                        {u.selected && <Check className="h-3.5 w-3.5 shrink-0" />}
-                      </button>
-                    ))
+                    filteredUsers.map((u) => {
+                      const subInfo = Array.from(
+                        new Set([u.company, u.department].filter(Boolean)),
+                      ).join(' · ');
+                      const isContact = u.source === 'CONTACT';
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => toggleAttendee(u)}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs transition ${
+                            u.selected
+                              ? 'bg-[#0071e3]/8 text-[#0071e3]'
+                              : 'text-[#1d1d1f] hover:bg-[#0071e3]/[0.05]'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate">
+                              <span className="font-semibold">{u.name}</span>
+                              <span className="ml-1.5 text-[11px] text-[#6e6e73]">
+                                {u.email}
+                              </span>
+                            </div>
+                            {(subInfo || u.phone) && (
+                              <div className="mt-0.5 truncate text-[10px] text-[#86868b]">
+                                {[subInfo, u.phone].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </div>
+                          <div className="ml-2 flex shrink-0 items-center gap-1.5">
+                            {u.selected && <Check className="h-3.5 w-3.5 text-[#0071e3]" />}
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                isContact
+                                  ? 'bg-black/[0.05] text-[#6e6e73]'
+                                  : 'border border-sky-200/70 bg-sky-50 text-[#0071e3]'
+                              }`}
+                            >
+                              {isContact ? '주소록' : '사내'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })
                   )}
                 </div>
               )}
@@ -740,22 +860,30 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
               {/* Selected chips */}
               {selectedAttendees.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  {selectedAttendees.map((u) => (
-                    <span
-                      key={u.id}
-                      className="inline-flex items-center gap-1 rounded-full border border-[#0071e3]/20 bg-[#0071e3]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#0071e3]"
-                    >
-                      <span>{u.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => toggleAttendee(u)}
-                        className="rounded-full p-0.5 hover:bg-[#0071e3]/15"
-                        title="제거"
+                  {selectedAttendees.map((u) => {
+                    const aff = u.company || u.department;
+                    return (
+                      <span
+                        key={u.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#0071e3]/20 bg-[#0071e3]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#0071e3]"
+                        title={`${u.name} (${u.email})${aff ? ` - ${aff}` : ''}`}
                       >
-                        <X className="h-2.5 w-2.5" />
-                      </button>
-                    </span>
-                  ))}
+                        <span className="rounded bg-white/80 px-1 py-px text-[9px] font-semibold text-[#0071e3]">
+                          {u.source === 'CONTACT' ? '주소록' : '사내'}
+                        </span>
+                        <span>{u.name}</span>
+                        {aff && <span className="text-[10px] opacity-80">({aff})</span>}
+                        <button
+                          type="button"
+                          onClick={() => toggleAttendee(u)}
+                          className="rounded-full p-0.5 hover:bg-[#0071e3]/15"
+                          title="제거"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </div>
