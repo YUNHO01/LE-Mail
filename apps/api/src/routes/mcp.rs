@@ -884,6 +884,7 @@ async fn execute_mcp_tool(
                 user.clone(),
                 State(state.clone()),
                 axum::extract::Path(req_id),
+                None,
             )
             .await?;
             Ok(res)

@@ -7614,6 +7614,52 @@
         ]
       }
     },
+    "/api/desk/visitors/reception/requests/{id}/dispatch": {
+      "post": {
+        "tags": [
+          "DeskVisitor"
+        ],
+        "operationId": "reception_dispatch_walk_in",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "방문 요청 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceptionDispatchWalkInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "안내데스크 담당자 지정 및 승인 요청 전송",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitorRequestDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/visitors/reception/walk-in": {
       "post": {
         "tags": [
@@ -7637,6 +7683,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VisitorRequestDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/visitors/reception/walk-in-qr/{siteId}": {
+      "get": {
+        "tags": [
+          "DeskVisitor"
+        ],
+        "operationId": "reception_get_walk_in_qr",
+        "parameters": [
+          {
+            "name": "siteId",
+            "in": "path",
+            "description": "사업장(시설 그룹) ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "안내데스크 현장 등록 QR 토큰 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalkInQrInfoDto"
                 }
               }
             }
@@ -7899,6 +7981,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VisitorApproveBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "방문 승인"
@@ -10545,6 +10643,69 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/public/visitors/walk-in/{siteToken}": {
+      "get": {
+        "tags": [
+          "PublicVisitor"
+        ],
+        "operationId": "public_get_walk_in_site",
+        "parameters": [
+          {
+            "name": "siteToken",
+            "in": "path",
+            "description": "사업장 현장 등록 QR 토큰",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "현장 방문 등록 사업장 정보 및 약관 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicWalkInSiteInfoDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "PublicVisitor"
+        ],
+        "operationId": "public_submit_walk_in",
+        "parameters": [
+          {
+            "name": "siteToken",
+            "in": "path",
+            "description": "사업장 현장 등록 QR 토큰",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicWalkInRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "외부 방문객 현장 직접 등록 완료"
           }
         }
       }
@@ -14096,6 +14257,12 @@
               "null"
             ]
           },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "plannedEndAt": {
             "type": "string"
           },
@@ -14109,6 +14276,12 @@
             "type": "string"
           },
           "vehicleNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitTitle": {
             "type": [
               "string",
               "null"
@@ -16557,6 +16730,100 @@
           }
         }
       },
+      "PublicWalkInRegisterRequest": {
+        "type": "object",
+        "required": [
+          "visitorName",
+          "visitorEmail",
+          "visitorPhone",
+          "requestedHostName",
+          "purpose",
+          "consents"
+        ],
+        "properties": {
+          "companionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "companions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/VisitorCompanionItem"
+            }
+          },
+          "consents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicConsentInput"
+            }
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "requestedHostName": {
+            "type": "string"
+          },
+          "vehicleNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorCompany": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorEmail": {
+            "type": "string"
+          },
+          "visitorName": {
+            "type": "string"
+          },
+          "visitorPhone": {
+            "type": "string"
+          },
+          "visitorPosition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PublicWalkInSiteInfoDto": {
+        "type": "object",
+        "required": [
+          "siteId",
+          "siteName",
+          "activeTerms",
+          "allowVehicleRegistration"
+        ],
+        "properties": {
+          "activeTerms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorTermDto"
+            }
+          },
+          "allowVehicleRegistration": {
+            "type": "boolean"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          }
+        }
+      },
       "PushKeysDto": {
         "type": "object",
         "required": [
@@ -16668,6 +16935,81 @@
           "noShowCount": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ReceptionDispatchWalkInBody": {
+        "type": "object",
+        "required": [
+          "hostUserId"
+        ],
+        "properties": {
+          "companionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "companions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/VisitorCompanionItem"
+            }
+          },
+          "hostUserId": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "siteId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorCompany": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitorPosition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zoneId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -18612,6 +18954,12 @@
               "$ref": "#/components/schemas/VisitorDeviceItem"
             }
           },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "plannedEndAt": {
             "type": [
               "string",
@@ -18631,6 +18979,12 @@
             ]
           },
           "vehicleNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitTitle": {
             "type": [
               "string",
               "null"
@@ -18966,6 +19320,23 @@
           }
         }
       },
+      "VisitorApproveBody": {
+        "type": "object",
+        "properties": {
+          "siteId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zoneId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "VisitorAuditLogDto": {
         "type": "object",
         "required": [
@@ -19084,6 +19455,35 @@
             "type": "boolean"
           },
           "passBadgeNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "VisitorCompanionItem": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "company": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
             "type": [
               "string",
               "null"
@@ -19472,6 +19872,8 @@
           "visitorEmail",
           "visitorPhone",
           "purpose",
+          "companionCount",
+          "companions",
           "devices",
           "plannedStartAt",
           "plannedEndAt",
@@ -19495,6 +19897,16 @@
               "string",
               "null"
             ]
+          },
+          "companionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "companions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorCompanionItem"
+            }
           },
           "createdAt": {
             "type": "string"
@@ -19529,6 +19941,12 @@
           "idVerified": {
             "type": "boolean"
           },
+          "memo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "passBadgeNumber": {
             "type": [
               "string",
@@ -19549,6 +19967,12 @@
           },
           "purpose": {
             "type": "string"
+          },
+          "requestedHostName": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reservationCode": {
             "type": "string"
@@ -19586,6 +20010,12 @@
               "null"
             ]
           },
+          "visitTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "visitType": {
             "type": "string"
           },
@@ -19603,6 +20033,12 @@
           },
           "visitorPhone": {
             "type": "string"
+          },
+          "visitorPosition": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "zoneId": {
             "type": "string"
@@ -19898,6 +20334,29 @@
             "type": "string"
           },
           "zoneId": {
+            "type": "string"
+          }
+        }
+      },
+      "WalkInQrInfoDto": {
+        "type": "object",
+        "required": [
+          "siteId",
+          "siteName",
+          "token",
+          "walkInUrl"
+        ],
+        "properties": {
+          "siteId": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "walkInUrl": {
             "type": "string"
           }
         }

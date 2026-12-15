@@ -2105,6 +2105,7 @@ export interface FacilityTimelineQuery {
 // =============================================================================
 
 export enum VisitorStatus {
+  RECEPTION_PENDING = 'RECEPTION_PENDING',
   REQUESTED = 'REQUESTED',
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
@@ -2286,6 +2287,13 @@ export interface VisitorDeviceItem {
   quantity?: number;
 }
 
+export interface VisitorCompanionItem {
+  name: string;
+  company?: string | null;
+  position?: string | null;
+  phone?: string | null;
+}
+
 export interface VisitorRequestDto {
   id: string;
   tenantId: string;
@@ -2296,6 +2304,7 @@ export interface VisitorRequestDto {
   hostUserId: string;
   hostName?: string;
   hostEmail?: string;
+  requestedHostName?: string | null;
   reservationCode: string;
   visitType: VisitorVisitType;
   status: VisitorStatus;
@@ -2304,9 +2313,14 @@ export interface VisitorRequestDto {
   securityApprovedAt: string | null;
   visitorName: string;
   visitorCompany: string | null;
+  visitorPosition?: string | null;
   visitorEmail: string;
   visitorPhone: string;
   purpose: string;
+  visitTitle?: string | null;
+  memo?: string | null;
+  companionCount?: number;
+  companions?: VisitorCompanionItem[];
   vehicleNumber: string | null;
   devices: VisitorDeviceItem[];
   plannedStartAt: string;
@@ -2360,6 +2374,8 @@ export interface CreateVisitorRequest {
   visitorEmail: string;
   visitorPhone: string;
   purpose: string;
+  visitTitle?: string | null;
+  memo?: string | null;
   vehicleNumber?: string | null;
   devices?: VisitorDeviceItem[];
   plannedStartAt: string;
@@ -2398,6 +2414,7 @@ export interface PublicVisitorPassDto {
   visitorEmailMasked: string;
   visitorPhoneMasked: string;
   purpose: string;
+  visitTitle?: string | null;
   vehicleNumber: string | null;
   devices: VisitorDeviceItem[];
   plannedStartAt: string;
@@ -2420,4 +2437,48 @@ export interface PublicVisitorPreRegisterRequest {
     agreed: boolean;
     signatureName?: string | null;
   }[];
+}
+
+export interface PublicWalkInSiteInfoDto {
+  siteId: string;
+  siteName: string;
+  activeTerms: VisitorTermDto[];
+  allowVehicleRegistration: boolean;
+}
+
+export interface PublicWalkInRegisterRequest {
+  visitorName: string;
+  visitorCompany?: string | null;
+  visitorPosition?: string | null;
+  visitorEmail: string;
+  visitorPhone: string;
+  requestedHostName: string;
+  purpose: string;
+  companionCount?: number;
+  companions?: VisitorCompanionItem[];
+  vehicleNumber?: string | null;
+  consents: {
+    termId: string;
+    agreed: boolean;
+    signatureName?: string | null;
+  }[];
+}
+
+export interface ReceptionDispatchWalkInRequest {
+  hostUserId: string;
+  visitorName?: string;
+  visitorCompany?: string | null;
+  visitorPosition?: string | null;
+  visitorEmail?: string;
+  visitorPhone?: string;
+  purpose?: string;
+  companionCount?: number;
+  companions?: VisitorCompanionItem[];
+  siteId?: string;
+  zoneId?: string | null;
+}
+
+export interface VisitorApproveRequest {
+  siteId?: string;
+  zoneId?: string;
 }

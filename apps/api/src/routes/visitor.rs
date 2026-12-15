@@ -80,6 +80,58 @@ pub struct VisitorDeviceItem {
     pub quantity: Option<u32>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VisitorCompanionItem {
+    pub name: String,
+    pub company: Option<String>,
+    pub position: Option<String>,
+    pub phone: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WalkInSiteClaims {
+    pub sid: String,
+    pub tid: String,
+    pub purpose: String,
+    pub exp: usize,
+}
+
+pub fn issue_walk_in_site_token(
+    jwt_secret: &str,
+    tenant_id: &str,
+    site_id: &str,
+) -> Result<String, AppError> {
+    let exp_dt = Utc::now() + Duration::days(365 * 5);
+    let claims = WalkInSiteClaims {
+        sid: site_id.to_string(),
+        tid: tenant_id.to_string(),
+        purpose: "visitor_walk_in".to_string(),
+        exp: exp_dt.timestamp().max(0) as usize,
+    };
+    let key = visitor_pass_signing_key(jwt_secret);
+    encode(&Header::default(), &claims, &EncodingKey::from_secret(&key))
+        .map_err(|e| AppError::Internal(format!("현장 방문 QR 토큰 발급 실패: {e}")))
+}
+
+pub fn verify_walk_in_site_token(
+    jwt_secret: &str,
+    token: &str,
+) -> Result<WalkInSiteClaims, AppError> {
+    let key = visitor_pass_signing_key(jwt_secret);
+    let decoded = decode::<WalkInSiteClaims>(
+        token,
+        &DecodingKey::from_secret(&key),
+        &Validation::default(),
+    )
+    .map_err(|_| AppError::Unauthorized("유효하지 않은 현장 방문 등록 QR 링크입니다.".to_string()))?;
+
+    if decoded.claims.purpose != "visitor_walk_in" {
+        return Err(AppError::Unauthorized("잘못된 현장 방문 등록 토큰입니다.".to_string()));
+    }
+    Ok(decoded.claims)
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VisitorMetaResponse {
@@ -102,6 +154,7 @@ pub struct VisitorRequestDto {
     pub host_user_id: String,
     pub host_name: String,
     pub host_email: String,
+    pub requested_host_name: Option<String>,
     pub reservation_code: String,
     pub visit_type: String,
     pub status: String,
@@ -110,9 +163,14 @@ pub struct VisitorRequestDto {
     pub security_approved_at: Option<String>,
     pub visitor_name: String,
     pub visitor_company: Option<String>,
+    pub visitor_position: Option<String>,
     pub visitor_email: String,
     pub visitor_phone: String,
     pub purpose: String,
+    pub visit_title: Option<String>,
+    pub memo: Option<String>,
+    pub companion_count: i32,
+    pub companions: Vec<VisitorCompanionItem>,
     pub vehicle_number: Option<String>,
     pub devices: Vec<VisitorDeviceItem>,
     pub planned_start_at: String,
@@ -161,6 +219,8 @@ pub struct CreateVisitorInviteRequest {
     pub visitor_email: String,
     pub visitor_phone: String,
     pub purpose: String,
+    pub visit_title: Option<String>,
+    pub memo: Option<String>,
     pub vehicle_number: Option<String>,
     pub devices: Option<Vec<VisitorDeviceItem>>,
     pub planned_start_at: String,
@@ -176,6 +236,8 @@ pub struct UpdateVisitorInviteRequest {
     pub visitor_email: Option<String>,
     pub visitor_phone: Option<String>,
     pub purpose: Option<String>,
+    pub visit_title: Option<String>,
+    pub memo: Option<String>,
     pub vehicle_number: Option<String>,
     pub devices: Option<Vec<VisitorDeviceItem>>,
     pub planned_start_at: Option<String>,
@@ -220,17 +282,23 @@ fn map_request_row(r: &sqlx::mysql::MySqlRow) -> VisitorRequestDto {
         .as_deref()
         .and_then(|s| serde_json::from_str::<Vec<VisitorDeviceItem>>(s).ok())
         .unwrap_or_default();
+    let companions_json: Option<String> = r.try_get("companions_json").ok().flatten();
+    let companions = companions_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Vec<VisitorCompanionItem>>(s).ok())
+        .unwrap_or_default();
 
     VisitorRequestDto {
         id: r.try_get("id").unwrap_or_default(),
         tenant_id: r.try_get("tenant_id").unwrap_or_default(),
         site_id: r.try_get("site_id").unwrap_or_default(),
         site_name: r.try_get("site_name").unwrap_or_default(),
-        zone_id: r.try_get("zone_id").unwrap_or_default(),
-        zone_name: r.try_get("zone_name").unwrap_or_default(),
-        host_user_id: r.try_get("host_user_id").unwrap_or_default(),
+        zone_id: r.try_get::<Option<String>, _>("zone_id").ok().flatten().unwrap_or_default(),
+        zone_name: r.try_get::<Option<String>, _>("zone_name").ok().flatten().unwrap_or_default(),
+        host_user_id: r.try_get::<Option<String>, _>("host_user_id").ok().flatten().unwrap_or_default(),
         host_name: r.try_get("host_name").unwrap_or_default(),
         host_email: r.try_get("host_email").unwrap_or_default(),
+        requested_host_name: r.try_get("requested_host_name").ok().flatten(),
         reservation_code: r.try_get("reservation_code").unwrap_or_default(),
         visit_type: r.try_get("visit_type").unwrap_or_default(),
         status: r.try_get("status").unwrap_or_default(),
@@ -239,9 +307,14 @@ fn map_request_row(r: &sqlx::mysql::MySqlRow) -> VisitorRequestDto {
         security_approved_at: fmt_opt_dt(r, "security_approved_at"),
         visitor_name: r.try_get("visitor_name").unwrap_or_default(),
         visitor_company: r.try_get("visitor_company").ok().flatten(),
+        visitor_position: r.try_get("visitor_position").ok().flatten(),
         visitor_email: r.try_get("visitor_email").unwrap_or_default(),
         visitor_phone: r.try_get("visitor_phone").unwrap_or_default(),
         purpose: r.try_get("purpose").unwrap_or_default(),
+        visit_title: r.try_get("visit_title").ok().flatten(),
+        memo: r.try_get("memo").ok().flatten(),
+        companion_count: r.try_get("companion_count").unwrap_or(0),
+        companions,
         vehicle_number: r.try_get("vehicle_number").ok().flatten(),
         devices,
         planned_start_at: fmt_dt(r, "planned_start_at"),
@@ -296,6 +369,7 @@ async fn ensure_default_calendar_id(pool: &sqlx::MySqlPool, user_id: &str) -> Re
 
 async fn sync_visitor_calendar_event(
     pool: &sqlx::MySqlPool,
+    tenant_id: &str,
     request_id: &str,
     host_user_id: &str,
     site_id: &str,
@@ -303,6 +377,7 @@ async fn sync_visitor_calendar_event(
     reservation_code: &str,
     visitor_name: &str,
     visitor_company: Option<&str>,
+    visit_title: Option<&str>,
     purpose: &str,
     start_at: NaiveDateTime,
     end_at: NaiveDateTime,
@@ -330,10 +405,14 @@ async fn sync_visitor_calendar_event(
         })
         .unwrap_or_default();
 
-    let title = match visitor_company.filter(|c| !c.trim().is_empty()) {
-        Some(c) => format!("[방문] {visitor_name} ({c})"),
-        None => format!("[방문] {visitor_name}"),
-    };
+    let title = visit_title
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| match visitor_company.filter(|c| !c.trim().is_empty()) {
+            Some(c) => format!("[방문] {visitor_name} ({c})"),
+            None => format!("[방문] {visitor_name}"),
+        });
     let description = format!("예약번호: {reservation_code}\n방문목적: {purpose}");
 
     let existing_ev: Option<String> = sqlx::query(
@@ -361,10 +440,11 @@ async fn sync_visitor_calendar_event(
     } else {
         let ev_id = uuid::Uuid::new_v4().to_string();
         if sqlx::query(
-            "INSERT INTO `calendar_event` (`id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `reminder_minutes_before`, `reminder_channel`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'Asia/Seoul', 30, 'BOTH')",
+            "INSERT INTO `calendar_event` (`id`, `tenant_id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `reminder_minutes_before`, `reminder_channel`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'Asia/Seoul', 30, 'BOTH')",
         )
         .bind(&ev_id)
+        .bind(tenant_id)
         .bind(&cal_id)
         .bind(host_user_id)
         .bind(&title)
@@ -527,7 +607,7 @@ pub async fn desk_list_my_visitors(
                 COALESCE(u.`name`, '') AS `host_name`, COALESCE(u.`email`, '') AS `host_email`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         INNER JOIN `facilities` z ON z.`id` = r.`zone_id`
+         LEFT JOIN `facilities` z ON z.`id` = r.`zone_id`
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`
          WHERE r.`tenant_id` = ",
     );
@@ -620,9 +700,6 @@ pub async fn desk_create_visitor_request(
 
     let policy = resolve_effective_policy(&state.db, &user.tenant_id, &body.zone_id, "DEFAULT").await?;
     let devices = body.devices.unwrap_or_default();
-    if policy.require_device_declaration && devices.is_empty() {
-        return Err(AppError::BadRequest("해당 출입구역 정책상 반입 물품 신고가 필수입니다.".to_string()));
-    }
 
     let initial_status = compute_initial_status(policy.approval_policy);
     let host_user_id = body
@@ -663,14 +740,36 @@ pub async fn desk_create_visitor_request(
         None
     };
 
+    let visit_title = body
+        .visit_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let linked_booking_title = visit_title
+        .map(str::to_string)
+        .unwrap_or_else(|| match body.visitor_company.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            Some(c) => format!("[방문] {} ({c})", body.visitor_name.trim()),
+            None => format!("[방문] {}", body.visitor_name.trim()),
+        });
+
+    let memo = body
+        .memo
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let linked_booking_purpose = match memo {
+        Some(m) => format!("{}\n{}", body.purpose.trim(), m),
+        None => body.purpose.trim().to_string(),
+    };
+
     let facility_booking_id = if body.book_facility.unwrap_or(false) {
         let (bid, _) = crate::services::cross_sync::create_facility_booking_linked(
             &state.db,
             &user.tenant_id,
             &body.zone_id,
             host_user_id,
-            &format!("[방문] {} - {}", body.visitor_name.trim(), body.purpose.trim()),
-            Some(body.purpose.trim()),
+            &linked_booking_title,
+            Some(&linked_booking_purpose),
             start_at,
             end_at,
             None,
@@ -687,8 +786,8 @@ pub async fn desk_create_visitor_request(
             `id`, `tenant_id`, `site_id`, `zone_id`, `host_user_id`, `created_by`,
             `reservation_code`, `visit_type`, `status`, `approval_policy_snapshot`,
             `visitor_name`, `visitor_company`, `visitor_email`, `visitor_phone`,
-            `purpose`, `vehicle_number`, `devices_json`, `planned_start_at`, `planned_end_at`, `qr_token_id`, `facility_booking_id`
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'INVITED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            `purpose`, `visit_title`, `memo`, `vehicle_number`, `devices_json`, `planned_start_at`, `planned_end_at`, `qr_token_id`, `facility_booking_id`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'INVITED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&user.tenant_id)
@@ -704,6 +803,8 @@ pub async fn desk_create_visitor_request(
     .bind(body.visitor_email.trim())
     .bind(body.visitor_phone.trim())
     .bind(body.purpose.trim())
+    .bind(visit_title)
+    .bind(memo)
     .bind(vehicle)
     .bind(&devices_json)
     .bind(start_at)
@@ -729,6 +830,7 @@ pub async fn desk_create_visitor_request(
 
     sync_visitor_calendar_event(
         &state.db,
+        &user.tenant_id,
         &id,
         host_user_id,
         &body.site_id,
@@ -736,6 +838,7 @@ pub async fn desk_create_visitor_request(
         &reservation_code,
         body.visitor_name.trim(),
         body.visitor_company.as_deref(),
+        visit_title,
         body.purpose.trim(),
         start_at,
         end_at,
@@ -766,7 +869,7 @@ async fn fetch_visitor_detail(
                 COALESCE(u.`name`, '') AS `host_name`, COALESCE(u.`email`, '') AS `host_email`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         INNER JOIN `facilities` z ON z.`id` = r.`zone_id`
+         LEFT JOIN `facilities` z ON z.`id` = r.`zone_id`
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`
          WHERE r.`id` = ? AND r.`tenant_id` = ? LIMIT 1",
     )
@@ -850,6 +953,11 @@ pub async fn desk_get_visitor_request(
     Path(id): Path<String>,
 ) -> Result<Json<VisitorRequestDetailDto>, AppError> {
     let detail = fetch_visitor_detail(&state, &user.tenant_id, &id).await?;
+    let st_notif = state.clone();
+    let req_id_notif = id.clone();
+    tokio::spawn(async move {
+        crate::services::visitor_notifier::notify_host_walk_in_request(st_notif, req_id_notif).await;
+    });
     Ok(Json(detail))
 }
 
@@ -900,6 +1008,8 @@ pub async fn desk_update_visitor_request(
              `visitor_email` = COALESCE(?, `visitor_email`),
              `visitor_phone` = COALESCE(?, `visitor_phone`),
              `purpose` = COALESCE(?, `purpose`),
+             `visit_title` = COALESCE(?, `visit_title`),
+             `memo` = COALESCE(?, `memo`),
              `vehicle_number` = COALESCE(?, `vehicle_number`),
              `devices_json` = COALESCE(?, `devices_json`),
              `planned_start_at` = COALESCE(?, `planned_start_at`),
@@ -911,6 +1021,8 @@ pub async fn desk_update_visitor_request(
     .bind(body.visitor_email.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(body.visitor_phone.as_deref().map(str::trim).filter(|s| !s.is_empty()))
     .bind(body.purpose.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.visit_title.as_deref().map(str::trim))
+    .bind(body.memo.as_deref().map(str::trim))
     .bind(body.vehicle_number.as_deref().map(str::trim))
     .bind(devices_json)
     .bind(start_at)
@@ -926,6 +1038,7 @@ pub async fn desk_update_visitor_request(
     ) {
         sync_visitor_calendar_event(
             &state.db,
+            &user.tenant_id,
             &id,
             &detail.request.host_user_id,
             &detail.request.site_id,
@@ -933,6 +1046,7 @@ pub async fn desk_update_visitor_request(
             &detail.request.reservation_code,
             &detail.request.visitor_name,
             detail.request.visitor_company.as_deref(),
+            detail.request.visit_title.as_deref(),
             &detail.request.purpose,
             s_dt,
             e_dt,
@@ -1045,7 +1159,7 @@ pub async fn desk_list_pending_visitor_approvals(
                 COALESCE(u.`name`, '') AS `host_name`, COALESCE(u.`email`, '') AS `host_email`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         INNER JOIN `facilities` z ON z.`id` = r.`zone_id`
+         LEFT JOIN `facilities` z ON z.`id` = r.`zone_id`
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`
          WHERE r.`tenant_id` = ? AND r.`status` = 'REQUESTED'
            AND (
@@ -1063,11 +1177,19 @@ pub async fn desk_list_pending_visitor_approvals(
     Ok(Json(rows.iter().map(map_request_row).collect()))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VisitorApproveBody {
+    pub site_id: Option<String>,
+    pub zone_id: Option<String>,
+}
+
 #[utoipa::path(
     post,
     path = "/api/desk/visitors/requests/{id}/approve",
     tag = "DeskVisitor",
     params(("id" = String, Path, description = "방문 예약 ID")),
+    request_body = Option<VisitorApproveBody>,
     responses((status = 200, description = "방문 승인")),
     security(("bearerAuth" = []))
 )]
@@ -1075,9 +1197,10 @@ pub async fn desk_approve_visitor_request(
     user: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
+    body: Option<Json<VisitorApproveBody>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let row = sqlx::query(
-        "SELECT `status`, `host_user_id`, `approval_policy_snapshot`, `host_approved_at`, `security_approved_at`
+        "SELECT `status`, `host_user_id`, `site_id`, `zone_id`, `approval_policy_snapshot`, `host_approved_at`, `security_approved_at`
          FROM `visitor_requests` WHERE `id` = ? AND `tenant_id` = ?",
     )
     .bind(&id)
@@ -1093,7 +1216,46 @@ pub async fn desk_approve_visitor_request(
         return Err(AppError::Conflict("승인 대기(REQUESTED) 상태의 방문만 승인할 수 있습니다.".to_string()));
     }
 
-    let host_user_id: String = row.try_get("host_user_id").unwrap_or_default();
+    let host_user_id: String = row
+        .try_get::<Option<String>, _>("host_user_id")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let current_site_id: String = row.try_get("site_id").unwrap_or_default();
+    let mut assigned_site_id = current_site_id.clone();
+    let mut assigned_zone_id: Option<String> = row.try_get("zone_id").ok().flatten();
+    let mut zone_updated = false;
+
+    if let Some(Json(ref approve_body)) = body {
+        if let Some(z_id) = approve_body.zone_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let fac_site_id: Option<String> = sqlx::query_scalar(
+                "SELECT f.`group_id`
+                 FROM `facilities` f
+                 INNER JOIN `facility_groups` fg ON fg.`id` = f.`group_id`
+                 WHERE f.`id` = ? AND f.`tenant_id` = ?
+                   AND f.`status` = 'ACTIVE' AND fg.`is_active` = TRUE AND fg.`allow_visitor_management` = TRUE
+                 LIMIT 1",
+            )
+            .bind(z_id)
+            .bind(&user.tenant_id)
+            .fetch_optional(&state.db)
+            .await?;
+
+            let Some(resolved_site_id) = fac_site_id else {
+                return Err(AppError::BadRequest(
+                    "방문관리가 활성화된 그룹 및 운영 중인 접견 시설만 지정할 수 있습니다.".to_string(),
+                ));
+            };
+            if let Some(req_site_id) = approve_body.site_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if req_site_id != resolved_site_id {
+                    return Err(AppError::BadRequest("선택한 사업장과 접견 시설이 일치하지 않습니다.".to_string()));
+                }
+            }
+            assigned_site_id = resolved_site_id;
+            assigned_zone_id = Some(z_id.to_string());
+            zone_updated = true;
+        }
+    }
     let policy_str: String = row.try_get("approval_policy_snapshot").unwrap_or_default();
     let policy = VisitorApprovalPolicy::parse(&policy_str).unwrap_or(VisitorApprovalPolicy::HostOnly);
     let mut host_approved = row.try_get::<Option<NaiveDateTime>, _>("host_approved_at").ok().flatten().is_some();
@@ -1123,6 +1285,14 @@ pub async fn desk_approve_visitor_request(
     let next_status = compute_approval_next_status(policy, host_approved, sec_approved);
 
     let mut tx = state.db.begin().await?;
+    if zone_updated {
+        sqlx::query("UPDATE `visitor_requests` SET `site_id` = ?, `zone_id` = ? WHERE `id` = ?")
+            .bind(&assigned_site_id)
+            .bind(&assigned_zone_id)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
     if set_host {
         sqlx::query(
             "UPDATE `visitor_requests` SET `host_approved_by` = ?, `host_approved_at` = NOW(6), `status` = ? WHERE `id` = ?",
@@ -1162,11 +1332,37 @@ pub async fn desk_approve_visitor_request(
 
     if next_status == VisitorStatus::Approved {
         if let Ok(detail) = fetch_visitor_detail(&state, &user.tenant_id, &id).await {
+            if let (Some(z_id), Ok(s_dt), Ok(e_dt)) = (
+                assigned_zone_id.as_deref().filter(|s| !s.is_empty()),
+                parse_rfc3339_naive(&detail.request.planned_start_at),
+                parse_rfc3339_naive(&detail.request.planned_end_at),
+            ) {
+                sync_visitor_calendar_event(
+                    &state.db,
+                    &user.tenant_id,
+                    &id,
+                    &detail.request.host_user_id,
+                    &assigned_site_id,
+                    z_id,
+                    &detail.request.reservation_code,
+                    &detail.request.visitor_name,
+                    detail.request.visitor_company.as_deref(),
+                    detail.request.visit_title.as_deref(),
+                    &detail.request.purpose,
+                    s_dt,
+                    e_dt,
+                )
+                .await;
+            }
             let st_notif = state.clone();
             let req_id_notif = id.clone();
             let pass_url = detail.qr_pass_url;
+            let is_walk_in = detail.request.visit_type == "WALK_IN";
             tokio::spawn(async move {
-                crate::services::visitor_notifier::notify_visitor_approved(st_notif, req_id_notif, pass_url).await;
+                crate::services::visitor_notifier::notify_visitor_approved(st_notif.clone(), req_id_notif.clone(), pass_url).await;
+                if is_walk_in {
+                    crate::services::visitor_notifier::notify_reception_decision(st_notif, req_id_notif, true, None).await;
+                }
             });
         }
     }
@@ -1203,7 +1399,11 @@ pub async fn desk_reject_visitor_request(
     .await?
     .ok_or_else(|| AppError::NotFound("방문 예약을 찾을 수 없습니다.".to_string()))?;
 
-    let host_user_id: String = row.try_get("host_user_id").unwrap_or_default();
+    let host_user_id: String = row
+        .try_get::<Option<String>, _>("host_user_id")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let is_sec = is_tenant_admin_role(&user.role)
         || has_staff_role(&state.db, &user.tenant_id, &user.id, "SECURITY_APPROVER").await;
     if host_user_id != user.id && !is_sec {
@@ -1255,7 +1455,8 @@ pub async fn desk_reject_visitor_request(
     let req_id_notif = id.clone();
     let reason_notif = reason.to_string();
     tokio::spawn(async move {
-        crate::services::visitor_notifier::notify_visitor_terminated(st_notif, req_id_notif, "반려", reason_notif).await;
+        crate::services::visitor_notifier::notify_visitor_terminated(st_notif.clone(), req_id_notif.clone(), "반려", reason_notif.clone()).await;
+        crate::services::visitor_notifier::notify_reception_decision(st_notif, req_id_notif, false, Some(reason_notif)).await;
     });
 
     Ok(Json(serde_json::json!({ "ok": true, "status": "REJECTED" })))
@@ -1372,7 +1573,7 @@ pub async fn reception_dashboard(
                 COALESCE(u.`name`, '') AS `host_name`, COALESCE(u.`email`, '') AS `host_email`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         INNER JOIN `facilities` z ON z.`id` = r.`zone_id`
+         LEFT JOIN `facilities` z ON z.`id` = r.`zone_id`
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`
          WHERE r.`tenant_id` = ",
     );
@@ -1633,6 +1834,7 @@ pub async fn reception_create_walk_in(
 
     sync_visitor_calendar_event(
         &state.db,
+        &user.tenant_id,
         &id,
         &body.host_user_id,
         &body.site_id,
@@ -1640,6 +1842,7 @@ pub async fn reception_create_walk_in(
         &reservation_code,
         body.visitor_name.trim(),
         body.visitor_company.as_deref(),
+        None,
         body.purpose.trim(),
         now,
         end,
@@ -1653,4 +1856,193 @@ pub async fn reception_create_walk_in(
         crate::services::visitor_notifier::notify_host_visitor_arrived(st_notif, req_id_notif).await;
     });
     Ok((StatusCode::CREATED, Json(detail)))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WalkInQrInfoDto {
+    pub site_id: String,
+    pub site_name: String,
+    pub token: String,
+    pub walk_in_url: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceptionDispatchWalkInBody {
+    pub host_user_id: String,
+    pub visitor_name: Option<String>,
+    pub visitor_company: Option<String>,
+    pub visitor_position: Option<String>,
+    pub visitor_email: Option<String>,
+    pub visitor_phone: Option<String>,
+    pub purpose: Option<String>,
+    pub companion_count: Option<i32>,
+    pub companions: Option<Vec<VisitorCompanionItem>>,
+    pub site_id: Option<String>,
+    pub zone_id: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/visitors/reception/walk-in-qr/{siteId}",
+    tag = "DeskVisitor",
+    params(("siteId" = String, Path, description = "사업장(시설 그룹) ID")),
+    responses((status = 200, description = "안내데스크 현장 등록 QR 토큰 조회", body = WalkInQrInfoDto)),
+    security(("bearerAuth" = []))
+)]
+pub async fn reception_get_walk_in_qr(
+    crate::middleware::auth::VisitorReceptionUser(user): crate::middleware::auth::VisitorReceptionUser,
+    State(state): State<AppState>,
+    Path(site_id): Path<String>,
+) -> Result<Json<WalkInQrInfoDto>, AppError> {
+    let site_name: String = sqlx::query_scalar(
+        "SELECT `name` FROM `facility_groups`
+         WHERE `id` = ? AND `tenant_id` = ? AND `is_active` = TRUE AND `allow_visitor_management` = TRUE
+         LIMIT 1",
+    )
+    .bind(&site_id)
+    .bind(&user.tenant_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("방문관리가 활성화된 사업장을 찾을 수 없습니다.".to_string()))?;
+
+    let token = issue_walk_in_site_token(&state.config.auth.jwt_secret, &user.tenant_id, &site_id)?;
+    let walk_in_url = format!("/visitor/walk-in/{token}");
+    Ok(Json(WalkInQrInfoDto {
+        site_id,
+        site_name,
+        token,
+        walk_in_url,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/visitors/reception/requests/{id}/dispatch",
+    tag = "DeskVisitor",
+    params(("id" = String, Path, description = "방문 요청 ID")),
+    request_body = ReceptionDispatchWalkInBody,
+    responses((status = 200, description = "안내데스크 담당자 지정 및 승인 요청 전송", body = VisitorRequestDetailDto)),
+    security(("bearerAuth" = []))
+)]
+pub async fn reception_dispatch_walk_in(
+    crate::middleware::auth::VisitorReceptionUser(user): crate::middleware::auth::VisitorReceptionUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ReceptionDispatchWalkInBody>,
+) -> Result<Json<VisitorRequestDetailDto>, AppError> {
+    if body.host_user_id.trim().is_empty() {
+        return Err(AppError::BadRequest("사내 담당자를 선택해 주세요.".to_string()));
+    }
+
+    let row = sqlx::query(
+        "SELECT `status`, `site_id`, `zone_id` FROM `visitor_requests` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+    )
+    .bind(&id)
+    .bind(&user.tenant_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("방문 요청을 찾을 수 없습니다.".to_string()))?;
+
+    let current_str: String = row.try_get("status").unwrap_or_default();
+    let current = VisitorStatus::parse(&current_str)
+        .ok_or_else(|| AppError::Internal("알 수 없는 방문 상태입니다.".to_string()))?;
+    if current != VisitorStatus::ReceptionPending && current != VisitorStatus::Requested {
+        return Err(AppError::Conflict(
+            "확인 대기 또는 승인 대기 상태의 요청만 담당자에게 전송할 수 있습니다.".to_string(),
+        ));
+    }
+
+    let host_exists: Option<String> = sqlx::query_scalar(
+        "SELECT `id` FROM `user` WHERE `id` = ? AND `tenant_id` = ? AND `is_active` = TRUE LIMIT 1",
+    )
+    .bind(body.host_user_id.trim())
+    .bind(&user.tenant_id)
+    .fetch_optional(&state.db)
+    .await?;
+    if host_exists.is_none() {
+        return Err(AppError::BadRequest("선택한 담당자를 찾을 수 없습니다.".to_string()));
+    }
+
+    let mut target_site_id: String = row.try_get("site_id").unwrap_or_default();
+    let mut target_zone_id: Option<String> = row.try_get("zone_id").ok().flatten();
+    if let Some(z_id) = body.zone_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let resolved_site: Option<String> = sqlx::query_scalar(
+            "SELECT f.`group_id`
+             FROM `facilities` f
+             INNER JOIN `facility_groups` fg ON fg.`id` = f.`group_id`
+             WHERE f.`id` = ? AND f.`tenant_id` = ? AND f.`status` = 'ACTIVE' AND fg.`is_active` = TRUE AND fg.`allow_visitor_management` = TRUE
+             LIMIT 1",
+        )
+        .bind(z_id)
+        .bind(&user.tenant_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let Some(s_id) = resolved_site else {
+            return Err(AppError::BadRequest("유효한 접견 시설만 선택할 수 있습니다.".to_string()));
+        };
+        target_site_id = s_id;
+        target_zone_id = Some(z_id.to_string());
+    } else if let Some(s_id) = body.site_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        target_site_id = s_id.to_string();
+    }
+
+    let companions_json = body.companions.as_ref().map(|list| {
+        let filtered: Vec<&VisitorCompanionItem> = list.iter().filter(|c| !c.name.trim().is_empty()).collect();
+        serde_json::to_string(&filtered).unwrap_or_default()
+    });
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "UPDATE `visitor_requests`
+         SET `host_user_id` = ?,
+             `site_id` = ?,
+             `zone_id` = ?,
+             `visitor_name` = COALESCE(?, `visitor_name`),
+             `visitor_company` = COALESCE(?, `visitor_company`),
+             `visitor_position` = COALESCE(?, `visitor_position`),
+             `visitor_email` = COALESCE(?, `visitor_email`),
+             `visitor_phone` = COALESCE(?, `visitor_phone`),
+             `purpose` = COALESCE(?, `purpose`),
+             `companion_count` = COALESCE(?, `companion_count`),
+             `companions_json` = COALESCE(?, `companions_json`),
+             `status` = 'REQUESTED'
+         WHERE `id` = ?",
+    )
+    .bind(body.host_user_id.trim())
+    .bind(&target_site_id)
+    .bind(&target_zone_id)
+    .bind(body.visitor_name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.visitor_company.as_deref().map(str::trim))
+    .bind(body.visitor_position.as_deref().map(str::trim))
+    .bind(body.visitor_email.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.visitor_phone.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.purpose.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.companion_count)
+    .bind(&companions_json)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO `visitor_audit_logs` (`id`, `tenant_id`, `request_id`, `actor_id`, `actor_role`, `action`, `from_status`, `to_status`)
+         VALUES (?, ?, ?, ?, 'RECEPTION', 'DISPATCHED_TO_HOST', ?, 'REQUESTED')",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(&user.tenant_id)
+    .bind(&id)
+    .bind(&user.id)
+    .bind(current.as_str())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let detail = fetch_visitor_detail(&state, &user.tenant_id, &id).await?;
+    let st_notif = state.clone();
+    let req_id_notif = id.clone();
+    tokio::spawn(async move {
+        crate::services::visitor_notifier::notify_host_walk_in_request(st_notif, req_id_notif).await;
+    });
+    Ok(Json(detail))
 }

@@ -12,10 +12,16 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import type { VisitorRequestDetailDto, VisitorRequestDto } from '@lemail/shared-types';
+import type {
+  VisitorRequestDetailDto,
+  VisitorRequestDto,
+  VisitorSiteDto,
+  VisitorZoneDto,
+} from '@lemail/shared-types';
 import { visitorApi } from '../../../lib/visitorApi';
 import { VisitorDetailPane } from '../../../components/visitor/VisitorDetailPane';
 import { VisitorCancelReasonModal } from '../../../components/visitor/VisitorCancelReasonModal';
+import { VisitorFacilityTreeSelect } from '../../../components/visitor/VisitorFacilityTreeSelect';
 
 export default function VisitorApprovalsPage() {
   const [items, setItems] = useState<VisitorRequestDto[]>([]);
@@ -26,6 +32,14 @@ export default function VisitorApprovalsPage() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
 
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [approveTarget, setApproveTarget] = useState<{
+    detail: VisitorRequestDetailDto;
+    refresh: () => Promise<void>;
+  } | null>(null);
+  const [approveSiteId, setApproveSiteId] = useState('');
+  const [approveZoneId, setApproveZoneId] = useState('');
+  const [sites, setSites] = useState<VisitorSiteDto[]>([]);
+  const [zones, setZones] = useState<VisitorZoneDto[]>([]);
   const [rejectTarget, setRejectTarget] = useState<VisitorRequestDetailDto | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -62,15 +76,36 @@ export default function VisitorApprovalsPage() {
 
   useEffect(() => {
     void loadApprovals();
+    visitorApi
+      .getMeta()
+      .then((meta) => {
+        setSites(meta.sites);
+        setZones(meta.zones);
+      })
+      .catch(() => {});
   }, [loadApprovals]);
 
-  const handleApprove = async (
+  const openApproveModal = (
     detail: VisitorRequestDetailDto,
     refresh: () => Promise<void>,
   ) => {
+    setApproveTarget({ detail, refresh });
+    setApproveSiteId(detail.siteId || sites[0]?.id || '');
+    setApproveZoneId(detail.zoneId || '');
+  };
+
+  const handleConfirmApprove = async () => {
+    if (!approveTarget) return;
+    const { detail, refresh } = approveTarget;
     setApprovingId(detail.id);
     try {
-      const res = await visitorApi.approveRequest(detail.id);
+      const res = await visitorApi.approveRequest(
+        detail.id,
+        approveZoneId
+          ? { siteId: approveSiteId || undefined, zoneId: approveZoneId }
+          : undefined,
+      );
+      setApproveTarget(null);
       setToast({
         type: 'success',
         message:
@@ -122,7 +157,7 @@ export default function VisitorApprovalsPage() {
         <button
           type="button"
           disabled={approvingId === detail.id}
-          onClick={() => void handleApprove(detail, refresh)}
+          onClick={() => openApproveModal(detail, refresh)}
           className="inline-flex h-7 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] transition hover:bg-[#0071e3]/10 hover:text-[#0071e3] disabled:opacity-40"
         >
           {approvingId === detail.id ? (
@@ -278,6 +313,63 @@ export default function VisitorApprovalsPage() {
         onClose={() => setRejectTarget(null)}
         onConfirm={handleConfirmReject}
       />
+
+      {approveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#1d1d1f]">방문 승인 및 접견 장소 지정</h3>
+              <button
+                type="button"
+                onClick={() => !approvingId && setApproveTarget(null)}
+                className="rounded-lg p-1 text-[#6e6e73] hover:bg-black/[0.05]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#6e6e73]">
+              <strong className="text-[#1d1d1f]">{approveTarget.detail.visitorName}</strong>님의 방문을
+              승인합니다. 방문을 접견할 시설(회의실/접견실)을 지정할 수 있습니다.
+            </p>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
+                접견 장소 (시설)
+              </label>
+              <VisitorFacilityTreeSelect
+                sites={sites}
+                zones={zones}
+                value={approveZoneId}
+                onChange={(zId, sId) => {
+                  setApproveZoneId(zId);
+                  setApproveSiteId(sId);
+                }}
+                headerLabel="접견 장소 선택"
+                placeholder="접견할 시설을 선택하세요 (선택)"
+                size="md"
+                fullWidth
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={Boolean(approvingId)}
+                onClick={() => setApproveTarget(null)}
+                className="h-8 rounded-lg border border-black/[0.1] px-3.5 text-xs font-medium text-[#424245] hover:bg-black/[0.03]"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(approvingId)}
+                onClick={() => void handleConfirmApprove()}
+                className="h-8 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white hover:bg-[#0077ed] disabled:opacity-50"
+              >
+                {approvingId ? '승인 처리 중...' : '승인 확정'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

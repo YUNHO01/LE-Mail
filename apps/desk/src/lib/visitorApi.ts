@@ -2,8 +2,12 @@ import type {
   CreateVisitorRequest,
   PublicVisitorPassDto,
   PublicVisitorPreRegisterRequest,
+  PublicWalkInRegisterRequest,
+  PublicWalkInSiteInfoDto,
   ReceptionDashboardSummaryDto,
+  ReceptionDispatchWalkInRequest,
   UpdateVisitorRequest,
+  VisitorApproveRequest,
   VisitorCheckInRequest,
   VisitorRequestDetailDto,
   VisitorRequestDto,
@@ -111,9 +115,10 @@ export const visitorApi = {
 
   listPendingApprovals: () => request<VisitorRequestDto[]>('/desk/visitors/approvals'),
 
-  approveRequest: (id: string) =>
+  approveRequest: (id: string, dto?: VisitorApproveRequest) =>
     request<{ ok: boolean; status: string }>(`/desk/visitors/requests/${id}/approve`, {
       method: 'POST',
+      ...(dto ? { body: JSON.stringify(dto) } : {}),
     }),
 
   rejectRequest: (id: string, reason: string) =>
@@ -156,6 +161,32 @@ export const visitorApi = {
       body: JSON.stringify(dto),
     }),
 
+  getReceptionWalkInQr: (siteId: string) =>
+    request<{ siteId: string; siteName: string; token: string; walkInUrl: string }>(
+      `/desk/visitors/reception/walk-in-qr/${encodeURIComponent(siteId)}`,
+    ),
+
+  dispatchWalkIn: (id: string, dto: ReceptionDispatchWalkInRequest) =>
+    request<VisitorRequestDetailDto>(
+      `/desk/visitors/reception/requests/${encodeURIComponent(id)}/dispatch`,
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      },
+    ),
+
+  addVisitorToContacts: (dto: {
+    name: string;
+    company?: string | null;
+    position?: string | null;
+    email?: string;
+    phone?: string;
+  }) =>
+    request<{ id: string }>('/contacts', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
   // Public token endpoints (no login required)
   getPublicPass: (token: string) =>
     request<PublicVisitorPassDto>(`/public/visitors/pass/${encodeURIComponent(token)}`, undefined, false),
@@ -163,6 +194,23 @@ export const visitorApi = {
   submitPublicPass: (token: string, dto: PublicVisitorPreRegisterRequest) =>
     request<PublicVisitorPassDto>(
       `/public/visitors/pass/${encodeURIComponent(token)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      },
+      false,
+    ),
+
+  getPublicWalkInSite: (siteToken: string) =>
+    request<PublicWalkInSiteInfoDto>(
+      `/public/visitors/walk-in/${encodeURIComponent(siteToken)}`,
+      undefined,
+      false,
+    ),
+
+  submitPublicWalkIn: (siteToken: string, dto: PublicWalkInRegisterRequest) =>
+    request<{ ok: boolean; id: string; reservationCode: string; status: string }>(
+      `/public/visitors/walk-in/${encodeURIComponent(siteToken)}`,
       {
         method: 'POST',
         body: JSON.stringify(dto),

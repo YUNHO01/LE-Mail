@@ -617,11 +617,12 @@ pub async fn create_event(
 
     if let Some(fid) = facility_id {
         if !external_seeds.is_empty() {
-            crate::services::cross_sync::create_visitor_invites_for_external_attendees(
+            let created_invites = crate::services::cross_sync::create_visitor_invites_for_external_attendees(
                 &state.db,
                 &user.tenant_id,
                 &user.id,
                 fid,
+                Some(dto.title.trim()),
                 dto.title.trim(),
                 start_at,
                 end_at,
@@ -630,6 +631,25 @@ pub async fn create_event(
                 &external_seeds,
             )
             .await;
+            for (req_id, init_status, qr_token_id) in created_invites {
+                let pass_url = crate::routes::visitor::issue_visitor_pass_token(
+                    &state.config.auth.jwt_secret,
+                    &req_id,
+                    &user.tenant_id,
+                    &qr_token_id,
+                    end_at,
+                )
+                .ok()
+                .map(|t| format!("/visitor/pass/{t}"));
+                let st_notif = state.clone();
+                tokio::spawn(async move {
+                    if init_status == "APPROVED" {
+                        crate::services::visitor_notifier::notify_visitor_approved(st_notif, req_id, pass_url).await;
+                    } else {
+                        crate::services::visitor_notifier::notify_visitor_invited(st_notif, req_id, pass_url).await;
+                    }
+                });
+            }
         }
     }
 

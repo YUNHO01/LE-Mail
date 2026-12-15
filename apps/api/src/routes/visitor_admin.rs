@@ -1124,7 +1124,7 @@ pub async fn admin_list_visitor_requests(
         "SELECT r.*, s.`name` AS `site_name`, z.`name` AS `zone_name`, COALESCE(u.`name`, '') AS `host_name`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         INNER JOIN `facilities` z ON z.`id` = r.`zone_id`
+         LEFT JOIN `facilities` z ON z.`id` = r.`zone_id`
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`",
     );
     push_ledger_filters(&mut list_qb, &admin.tenant_id, &q);
@@ -1170,7 +1170,7 @@ pub async fn admin_export_visitor_requests_csv(
         "SELECT r.*, s.`name` AS `site_name`, z.`name` AS `zone_name`, COALESCE(u.`name`, '') AS `host_name`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         INNER JOIN `facilities` z ON z.`id` = r.`zone_id`
+         LEFT JOIN `facilities` z ON z.`id` = r.`zone_id`
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`",
     );
     push_ledger_filters(&mut qb, &admin.tenant_id, &q);

@@ -1,5 +1,8 @@
 use crate::error::AppError;
-use crate::routes::visitor::{verify_visitor_pass_token, VisitorConsentDto, VisitorDeviceItem};
+use crate::routes::visitor::{
+    verify_visitor_pass_token, verify_walk_in_site_token, VisitorCompanionItem, VisitorConsentDto,
+    VisitorDeviceItem,
+};
 use crate::routes::visitor_admin::VisitorTermDto;
 use crate::services::visitor_policy::{
     mask_email, mask_phone, mask_vehicle_number, resolve_effective_policy,
@@ -7,10 +10,10 @@ use crate::services::visitor_policy::{
 use crate::state::AppState;
 use axum::{
     extract::{Path, State},
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
     Json,
 };
-use chrono::NaiveDateTime;
+use chrono::{Duration, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use std::collections::HashSet;
@@ -355,6 +358,276 @@ pub async fn public_submit_visitor_pass(
     tx.commit().await?;
 
     public_get_visitor_pass(State(state), Path(token)).await
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicWalkInSiteInfoDto {
+    pub site_id: String,
+    pub site_name: String,
+    pub active_terms: Vec<VisitorTermDto>,
+    pub allow_vehicle_registration: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicWalkInRegisterRequest {
+    pub visitor_name: String,
+    pub visitor_company: Option<String>,
+    pub visitor_position: Option<String>,
+    pub visitor_email: String,
+    pub visitor_phone: String,
+    pub requested_host_name: String,
+    pub purpose: String,
+    pub companion_count: Option<i32>,
+    pub companions: Option<Vec<VisitorCompanionItem>>,
+    pub vehicle_number: Option<String>,
+    pub consents: Vec<PublicConsentInput>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/public/visitors/walk-in/{siteToken}",
+    tag = "PublicVisitor",
+    params(("siteToken" = String, Path, description = "사업장 현장 등록 QR 토큰")),
+    responses((status = 200, description = "현장 방문 등록 사업장 정보 및 약관 조회", body = PublicWalkInSiteInfoDto))
+)]
+pub async fn public_get_walk_in_site(
+    State(state): State<AppState>,
+    Path(site_token): Path<String>,
+) -> Result<Json<PublicWalkInSiteInfoDto>, AppError> {
+    let claims = verify_walk_in_site_token(&state.config.auth.jwt_secret, &site_token)?;
+
+    let site_name: String = sqlx::query_scalar(
+        "SELECT `name` FROM `facility_groups`
+         WHERE `id` = ? AND `tenant_id` = ? AND `is_active` = TRUE AND `allow_visitor_management` = TRUE
+         LIMIT 1",
+    )
+    .bind(&claims.sid)
+    .bind(&claims.tid)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("유효한 방문관리 사업장을 찾을 수 없습니다.".to_string()))?;
+
+    let policy = resolve_effective_policy(&state.db, &claims.tid, "", "DEFAULT")
+        .await
+        .unwrap_or_default();
+
+    let term_rows = sqlx::query(
+        "SELECT * FROM `visitor_terms` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `term_type` ASC",
+    )
+    .bind(&claims.tid)
+    .fetch_all(&state.db)
+    .await?;
+
+    let active_terms = term_rows
+        .iter()
+        .map(|t| VisitorTermDto {
+            id: t.try_get("id").unwrap_or_default(),
+            tenant_id: t.try_get("tenant_id").unwrap_or_default(),
+            term_type: t.try_get("term_type").unwrap_or_default(),
+            version: t.try_get("version").unwrap_or_default(),
+            title: t.try_get("title").unwrap_or_default(),
+            content_html: t.try_get("content_html").unwrap_or_default(),
+            is_required: t.try_get("is_required").unwrap_or(true),
+            is_active: t.try_get("is_active").unwrap_or(true),
+            published_at: fmt_opt_dt(t, "published_at"),
+            created_at: fmt_dt(t, "created_at"),
+            updated_at: fmt_dt(t, "updated_at"),
+        })
+        .collect();
+
+    Ok(Json(PublicWalkInSiteInfoDto {
+        site_id: claims.sid,
+        site_name,
+        active_terms,
+        allow_vehicle_registration: policy.allow_vehicle_registration,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/public/visitors/walk-in/{siteToken}",
+    tag = "PublicVisitor",
+    params(("siteToken" = String, Path, description = "사업장 현장 등록 QR 토큰")),
+    request_body = PublicWalkInRegisterRequest,
+    responses((status = 201, description = "외부 방문객 현장 직접 등록 완료"))
+)]
+pub async fn public_submit_walk_in(
+    State(state): State<AppState>,
+    Path(site_token): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<PublicWalkInRegisterRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let claims = verify_walk_in_site_token(&state.config.auth.jwt_secret, &site_token)?;
+
+    if body.visitor_name.trim().is_empty()
+        || body.visitor_email.trim().is_empty()
+        || body.visitor_phone.trim().is_empty()
+        || body.requested_host_name.trim().is_empty()
+        || body.purpose.trim().is_empty()
+    {
+        return Err(AppError::BadRequest(
+            "방문자 이름, 이메일, 연락처, 담당자, 방문 목적은 필수입니다.".to_string(),
+        ));
+    }
+
+    let valid_site: Option<String> = sqlx::query_scalar(
+        "SELECT `id` FROM `facility_groups`
+         WHERE `id` = ? AND `tenant_id` = ? AND `is_active` = TRUE AND `allow_visitor_management` = TRUE
+         LIMIT 1",
+    )
+    .bind(&claims.sid)
+    .bind(&claims.tid)
+    .fetch_optional(&state.db)
+    .await?;
+    if valid_site.is_none() {
+        return Err(AppError::NotFound("유효한 방문관리 사업장을 찾을 수 없습니다.".to_string()));
+    }
+
+    let blacklisted: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM `visitor_blacklist`
+         WHERE `tenant_id` = ? AND `is_active` = TRUE
+           AND (`visitor_email` = ? OR `visitor_phone` = ?)
+         LIMIT 1",
+    )
+    .bind(&claims.tid)
+    .bind(body.visitor_email.trim())
+    .bind(body.visitor_phone.trim())
+    .fetch_optional(&state.db)
+    .await?;
+    if blacklisted.is_some() {
+        return Err(AppError::Forbidden(
+            "방문 제한 대상자(블랙리스트)로 등록되어 방문을 신청할 수 없습니다.".to_string(),
+        ));
+    }
+
+    let term_rows = sqlx::query(
+        "SELECT `id`, `term_type`, `version`, `is_required` FROM `visitor_terms`
+         WHERE `tenant_id` = ? AND `is_active` = TRUE",
+    )
+    .bind(&claims.tid)
+    .fetch_all(&state.db)
+    .await?;
+
+    let agreed_map: std::collections::HashMap<&str, &PublicConsentInput> = body
+        .consents
+        .iter()
+        .filter(|c| c.agreed)
+        .map(|c| (c.term_id.as_str(), c))
+        .collect();
+
+    for t in &term_rows {
+        let tid: String = t.try_get("id").unwrap_or_default();
+        let req: bool = t.try_get("is_required").unwrap_or(true);
+        if req && !agreed_map.contains_key(tid.as_str()) {
+            return Err(AppError::BadRequest(
+                "필수 개인정보 수집·이용 및 보안서약서 동의가 필요합니다.".to_string(),
+            ));
+        }
+    }
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let qr_token_id = uuid::Uuid::new_v4().simple().to_string();
+    let short = &uuid::Uuid::new_v4().simple().to_string()[..6].to_uppercase();
+    let reservation_code = format!("VIS-{}-{short}", Utc::now().format("%Y%m%d"));
+    let now = Utc::now().naive_utc();
+    let end = now + Duration::hours(4);
+
+    let companions: Vec<VisitorCompanionItem> = body
+        .companions
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| !c.name.trim().is_empty())
+        .collect();
+    let companion_count = body
+        .companion_count
+        .unwrap_or(companions.len() as i32)
+        .max(companions.len() as i32)
+        .max(0);
+    let companions_json = if companions.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&companions).unwrap_or_default())
+    };
+    let client_ip = headers
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "INSERT INTO `visitor_requests` (
+            `id`, `tenant_id`, `site_id`, `zone_id`, `host_user_id`, `requested_host_name`,
+            `reservation_code`, `visit_type`, `status`, `approval_policy_snapshot`,
+            `visitor_name`, `visitor_company`, `visitor_position`, `visitor_email`, `visitor_phone`,
+            `purpose`, `companion_count`, `companions_json`, `vehicle_number`,
+            `planned_start_at`, `planned_end_at`, `qr_token_id`
+         ) VALUES (?, ?, ?, NULL, NULL, ?, ?, 'WALK_IN', 'RECEPTION_PENDING', 'HOST_ONLY', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&claims.tid)
+    .bind(&claims.sid)
+    .bind(body.requested_host_name.trim())
+    .bind(&reservation_code)
+    .bind(body.visitor_name.trim())
+    .bind(body.visitor_company.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.visitor_position.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(body.visitor_email.trim())
+    .bind(body.visitor_phone.trim())
+    .bind(body.purpose.trim())
+    .bind(companion_count)
+    .bind(&companions_json)
+    .bind(body.vehicle_number.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(now)
+    .bind(end)
+    .bind(&qr_token_id)
+    .execute(&mut *tx)
+    .await?;
+
+    for t in &term_rows {
+        let tid: String = t.try_get("id").unwrap_or_default();
+        if let Some(c) = agreed_map.get(tid.as_str()) {
+            let term_type: String = t.try_get("term_type").unwrap_or_default();
+            let term_version: String = t.try_get("version").unwrap_or_default();
+            sqlx::query(
+                "INSERT INTO `visitor_consents` (`id`, `tenant_id`, `request_id`, `term_id`, `term_type`, `term_version`, `agreed`, `signature_name`, `ip_address`)
+                 VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?)",
+            )
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(&claims.tid)
+            .bind(&id)
+            .bind(&tid)
+            .bind(&term_type)
+            .bind(&term_version)
+            .bind(c.signature_name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+            .bind(&client_ip)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+
+    sqlx::query(
+        "INSERT INTO `visitor_audit_logs` (`id`, `tenant_id`, `request_id`, `actor_role`, `action`, `to_status`)
+         VALUES (?, ?, ?, 'VISITOR', 'WALK_IN_REGISTERED', 'RECEPTION_PENDING')",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(&claims.tid)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "ok": true,
+            "id": id,
+            "reservationCode": reservation_code,
+            "status": "RECEPTION_PENDING",
+        })),
+    ))
 }
 
 #[cfg(test)]

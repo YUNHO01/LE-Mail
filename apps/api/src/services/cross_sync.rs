@@ -200,15 +200,17 @@ pub async fn create_visitor_invites_for_external_attendees(
     tenant_id: &str,
     host_user_id: &str,
     facility_id: &str,
+    visit_title: Option<&str>,
     purpose: &str,
     start_at: NaiveDateTime,
     end_at: NaiveDateTime,
     calendar_event_id: Option<&str>,
     facility_booking_id: Option<&str>,
     attendees: &[ExternalAttendeeSeed],
-) {
+) -> Vec<(String, String, String)> {
+    let mut created = Vec::new();
     if attendees.is_empty() {
-        return;
+        return created;
     }
 
     // 방문관리가 활성화된 시설 그룹의 시설인지 확인
@@ -228,11 +230,11 @@ pub async fn create_visitor_invites_for_external_attendees(
     .flatten();
 
     let Some(fac_row) = fac_row else {
-        return;
+        return created;
     };
     let site_id: String = fac_row.try_get("group_id").unwrap_or_default();
     if site_id.is_empty() {
-        return;
+        return created;
     }
 
     let policy = resolve_effective_policy(pool, tenant_id, facility_id, "DEFAULT")
@@ -311,14 +313,17 @@ pub async fn create_visitor_invites_for_external_attendees(
         let short = &uuid::Uuid::new_v4().simple().to_string()[..6].to_uppercase();
         let res_code = format!("VIS-{}-{short}", Utc::now().format("%Y%m%d"));
 
+        let resolved_title = visit_title
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let ins = sqlx::query(
             "INSERT INTO `visitor_requests` (
                 `id`, `tenant_id`, `site_id`, `zone_id`, `host_user_id`, `created_by`,
                 `reservation_code`, `visit_type`, `status`, `approval_policy_snapshot`,
                 `visitor_name`, `visitor_company`, `visitor_email`, `visitor_phone`,
-                `purpose`, `planned_start_at`, `planned_end_at`, `qr_token_id`,
+                `purpose`, `visit_title`, `planned_start_at`, `planned_end_at`, `qr_token_id`,
                 `calendar_event_id`, `facility_booking_id`
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'INVITED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'INVITED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&req_id)
         .bind(tenant_id)
@@ -334,6 +339,7 @@ pub async fn create_visitor_invites_for_external_attendees(
         .bind(email)
         .bind(&resolved_phone)
         .bind(purpose)
+        .bind(resolved_title)
         .bind(start_at)
         .bind(end_at)
         .bind(&qr_token_id)
@@ -355,8 +361,10 @@ pub async fn create_visitor_invites_for_external_attendees(
             .bind(initial_status.as_str())
             .execute(pool)
             .await;
+            created.push((req_id, initial_status.as_str().to_string(), qr_token_id));
         }
     }
+    created
 }
 
 /// 캘린더 일정 삭제 시 연동된 시설예약 및 방문 초대를 취소합니다.

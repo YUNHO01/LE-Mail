@@ -32,13 +32,14 @@ import { adminVisitorsApi } from '@/lib/visitorApi';
 import { VisitorTermsTab } from '@/components/visitors/VisitorTermsTab';
 import { VisitorLedgerTab } from '@/components/visitors/VisitorLedgerTab';
 import { VisitorBlacklistTab } from '@/components/visitors/VisitorBlacklistTab';
+import { VisitorStaffRolesTab } from '@/components/visitors/VisitorStaffRolesTab';
 
 type Selection =
   | { type: 'site'; id: string }
   | { type: 'zone'; id: string }
   | null;
 
-type DetailTab = 'settings' | 'ledger' | 'terms' | 'blacklist';
+type DetailTab = 'settings' | 'ledger' | 'terms' | 'blacklist' | 'staffRoles';
 
 const RETENTION_OPTIONS: SelectDropdownOption<string>[] = [
   { value: '90', label: '90일 (3개월)' },
@@ -405,6 +406,7 @@ export default function ConsoleVisitorsPage() {
               { id: 'ledger', label: '방문 출입 대장', icon: ClipboardList },
               { id: 'terms', label: '약관 · 보안서약서', icon: FileText },
               { id: 'blacklist', label: '방문 제한자', icon: ShieldAlert },
+              { id: 'staffRoles', label: '담당자 권한', icon: UserCheck },
             ].map((t) => {
               const Icon = t.icon;
               const active = detailTab === t.id;
@@ -630,6 +632,7 @@ export default function ConsoleVisitorsPage() {
             {detailTab === 'ledger' && <VisitorLedgerTab sites={sites} onBanner={setBanner} />}
             {detailTab === 'terms' && <VisitorTermsTab onBanner={setBanner} />}
             {detailTab === 'blacklist' && <VisitorBlacklistTab onBanner={setBanner} />}
+            {detailTab === 'staffRoles' && <VisitorStaffRolesTab sites={sites} onBanner={setBanner} />}
           </div>
         </div>
       </div>

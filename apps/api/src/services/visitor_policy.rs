@@ -3,6 +3,7 @@ use sqlx::{MySqlPool, Row};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisitorStatus {
+    ReceptionPending,
     Requested,
     Approved,
     Rejected,
@@ -15,6 +16,7 @@ pub enum VisitorStatus {
 impl VisitorStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Self::ReceptionPending => "RECEPTION_PENDING",
             Self::Requested => "REQUESTED",
             Self::Approved => "APPROVED",
             Self::Rejected => "REJECTED",
@@ -27,6 +29,7 @@ impl VisitorStatus {
 
     pub fn parse(s: &str) -> Option<Self> {
         match s.trim().to_uppercase().as_str() {
+            "RECEPTION_PENDING" => Some(Self::ReceptionPending),
             "REQUESTED" => Some(Self::Requested),
             "APPROVED" => Some(Self::Approved),
             "REJECTED" => Some(Self::Rejected),
@@ -88,7 +91,10 @@ impl Default for EffectiveVisitorPolicy {
 pub fn validate_transition(from: VisitorStatus, to: VisitorStatus) -> Result<(), AppError> {
     let allowed = matches!(
         (from, to),
-        (VisitorStatus::Requested, VisitorStatus::Approved)
+        (VisitorStatus::ReceptionPending, VisitorStatus::Requested)
+            | (VisitorStatus::ReceptionPending, VisitorStatus::Rejected)
+            | (VisitorStatus::ReceptionPending, VisitorStatus::Cancelled)
+            | (VisitorStatus::Requested, VisitorStatus::Approved)
             | (VisitorStatus::Requested, VisitorStatus::Rejected)
             | (VisitorStatus::Requested, VisitorStatus::Cancelled)
             | (VisitorStatus::Approved, VisitorStatus::Cancelled)

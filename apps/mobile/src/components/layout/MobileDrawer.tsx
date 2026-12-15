@@ -16,8 +16,6 @@ import {
   PenSquare,
   ChevronDown,
   Download,
-  Kanban,
-  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigation } from '../../contexts/NavigationContext';
@@ -28,8 +26,6 @@ interface MobileDrawerProps {
   open: boolean;
   onClose: () => void;
 }
-
-const DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
 
 export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => {
   const pathname = usePathname();
@@ -72,16 +68,6 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => 
     (quotaMb > 0 ? Math.min(100, Math.round((usedMb / quotaMb) * 100)) : 100);
   const messageCount = user?.messageCount ?? 0;
   const freeMb = Math.max(0, Math.round((quotaMb - usedMb) * 10) / 10);
-  const tenantUsedBytes = user?.tenantStorageUsedBytes ?? 0;
-  const tenantLimitBytes = user?.tenantStorageLimitBytes ?? null;
-  const tenantUsagePercent = user?.tenantStorageUsagePercent ?? null;
-
-  const formatBytesShort = (bytes: number) => {
-    if (!bytes || bytes <= 0) return '0 MB';
-    const gb = bytes / (1024 ** 3);
-    if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
-    return `${(bytes / (1024 ** 2)).toFixed(1)} MB`;
-  };
   const avatarInitial = (user?.name || user?.email || 'U').trim().charAt(0).toUpperCase();
 
   const handleToggleMail = () => {
@@ -374,29 +360,6 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => 
               <span>{freeMb} MB 남음</span>
             </div>
 
-            {user?.tenantStorageUsedBytes !== undefined && (
-              <div className="mt-1.5 flex items-center justify-between text-[10px] tabular-nums">
-                <span className="text-[#86868b]">조직 전체</span>
-                <span
-                  className={
-                    tenantUsagePercent !== null && tenantUsagePercent >= 100
-                      ? 'font-semibold text-[#ff3b30]'
-                      : tenantUsagePercent !== null && tenantUsagePercent >= 80
-                      ? 'font-semibold text-[#ff9500]'
-                      : 'text-[#6e6e73]'
-                  }
-                >
-                  {formatBytesShort(tenantUsedBytes)} /{' '}
-                  {tenantLimitBytes ? formatBytesShort(tenantLimitBytes) : '무제한'}
-                  {tenantUsagePercent !== null && tenantUsagePercent >= 100
-                    ? ' (한도 초과)'
-                    : tenantUsagePercent !== null && tenantUsagePercent >= 80
-                    ? ' (임박)'
-                    : ''}
-                </span>
-              </div>
-            )}
-
             <div className="mt-2 pt-2 border-t border-black/[0.06] flex items-center justify-between text-[10px] text-[#86868b]">
               <span>메일 {messageCount.toLocaleString()}통 보관 중</span>
               <button
@@ -410,20 +373,6 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({ open, onClose }) => 
               </button>
             </div>
           </div>
-
-          <a
-            href={`${DESK_URL}/kanban`}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={onClose}
-            className="flex w-full items-center justify-between rounded-xl border border-black/[0.08] bg-white px-3 py-2.5 text-xs font-semibold text-[#1d1d1f] hover:bg-black/[0.03] active:scale-[0.98] transition"
-          >
-            <span className="flex items-center gap-2">
-              <Kanban className="h-3.5 w-3.5 text-[#0071e3]" />
-              <span>데스크로 이동</span>
-            </span>
-            <ExternalLink className="h-3.5 w-3.5 text-[#86868b]" />
-          </a>
 
           {canInstall && !isStandalone && (
             <button

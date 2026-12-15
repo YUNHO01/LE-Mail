@@ -409,8 +409,12 @@ impl Modify for SecurityAddon {
         visitor::reception_check_in,
         visitor::reception_check_out,
         visitor::reception_create_walk_in,
+        visitor::reception_get_walk_in_qr,
+        visitor::reception_dispatch_walk_in,
         visitor_public::public_get_visitor_pass,
         visitor_public::public_submit_visitor_pass,
+        visitor_public::public_get_walk_in_site,
+        visitor_public::public_submit_walk_in,
         desk::list_modules,
         desk::create_module,
         desk::list_cycles,
@@ -1389,9 +1393,22 @@ pub fn api_router() -> Router<AppState> {
             post(visitor::reception_create_walk_in),
         )
         .route(
+            "/desk/visitors/reception/walk-in-qr/{siteId}",
+            get(visitor::reception_get_walk_in_qr),
+        )
+        .route(
+            "/desk/visitors/reception/requests/{id}/dispatch",
+            post(visitor::reception_dispatch_walk_in),
+        )
+        .route(
             "/public/visitors/pass/{token}",
             get(visitor_public::public_get_visitor_pass)
                 .post(visitor_public::public_submit_visitor_pass),
+        )
+        .route(
+            "/public/visitors/walk-in/{siteToken}",
+            get(visitor_public::public_get_walk_in_site)
+                .post(visitor_public::public_submit_walk_in),
         )
 }
 

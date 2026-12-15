@@ -279,66 +279,65 @@ export const BookingDetailDrawer: React.FC<BookingDetailDrawerProps> = ({
             </div>
           ) : detail ? (
             <>
-              {/* Detail Card */}
-              <section className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/50 p-4 space-y-3 text-xs">
-                <div className="flex items-start gap-2.5">
-                  <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#6e6e73]" />
-                  <div>
-                    <div className="font-semibold text-[#1d1d1f]">
-                      {detail.facilityName}
+              {/* Grouped Info Cards */}
+              <div className="space-y-3 text-xs">
+                <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-hidden">
+                  <div className="px-4 py-2 border-b border-black/[0.06] text-[11px] font-semibold text-[#86868b]">
+                    일정 · 시설 정보
+                  </div>
+                  <div className="divide-y divide-black/[0.06]">
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-[#86868b] w-16 shrink-0">일정</span>
+                      <span className="text-[#1d1d1f] font-medium text-right">
+                        {formatDateTimeRange(detail.startAt, detail.endAt)}
+                      </span>
                     </div>
-                    {(detail.groupName || detail.facilityLocation) && (
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#6e6e73]">
-                        {detail.groupName && <span>{detail.groupName}</span>}
-                        {detail.groupName && detail.facilityLocation && <span>·</span>}
-                        {detail.facilityLocation && (
-                          <span className="inline-flex items-center gap-0.5">
-                            <MapPin className="h-3 w-3" />
-                            {detail.facilityLocation}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-[#86868b] w-16 shrink-0">시설</span>
+                      <span className="text-[#1d1d1f] font-medium text-right">
+                        {detail.groupName ? `${detail.groupName} · ` : ''}
+                        {detail.facilityName}
+                        {detail.facilityLocation ? ` (${detail.facilityLocation})` : ''}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
-                  <Calendar className="h-4 w-4 shrink-0 text-[#6e6e73]" />
-                  <span className="font-medium text-[#1d1d1f]">
-                    {formatDateTimeRange(detail.startAt, detail.endAt)}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <User className="h-4 w-4 shrink-0 text-[#6e6e73]" />
-                  <span className="text-[#424245]">
-                    신청자: <strong className="text-[#1d1d1f]">{detail.requesterName}</strong>
-                    {detail.requesterDepartment && (
-                      <span className="ml-1 text-[#6e6e73]">
-                        ({detail.requesterDepartment})
+                <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-hidden">
+                  <div className="px-4 py-2 border-b border-black/[0.06] text-[11px] font-semibold text-[#86868b]">
+                    참석자 정보
+                  </div>
+                  <div className="divide-y divide-black/[0.06]">
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-[#86868b] w-16 shrink-0">신청자</span>
+                      <span className="text-[#1d1d1f] text-right">
+                        {detail.requesterName}
+                        {detail.requesterDepartment ? ` (${detail.requesterDepartment})` : ''}
                       </span>
-                    )}
-                  </span>
+                    </div>
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <span className="text-[#86868b] w-16 shrink-0">참석 인원</span>
+                      <span className="text-[#1d1d1f] tabular-nums text-right">
+                        {detail.attendeeCount !== null && detail.attendeeCount !== undefined
+                          ? `${detail.attendeeCount}명`
+                          : '-'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                {detail.attendeeCount !== null && detail.attendeeCount !== undefined && (
-                  <div className="flex items-center gap-2.5">
-                    <Users className="h-4 w-4 shrink-0 text-[#6e6e73]" />
-                    <span className="text-[#424245]">
-                      참석 인원: <strong className="text-[#1d1d1f]">{detail.attendeeCount}명</strong>
+                <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-hidden">
+                  <div className="px-4 py-2 border-b border-black/[0.06] text-[11px] font-semibold text-[#86868b]">
+                    메모 · 기타
+                  </div>
+                  <div className="px-4 py-2.5 flex items-start justify-between gap-3">
+                    <span className="text-[#86868b] w-16 shrink-0">메모</span>
+                    <span className="text-[#1d1d1f] whitespace-pre-wrap text-right leading-relaxed">
+                      {detail.purpose || '작성된 메모가 없습니다.'}
                     </span>
                   </div>
-                )}
-
-                {detail.purpose && (
-                  <div className="flex items-start gap-2.5 border-t border-black/[0.06] pt-2.5">
-                    <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#6e6e73]" />
-                    <div className="whitespace-pre-wrap leading-relaxed text-[#424245]">
-                      {detail.purpose}
-                    </div>
-                  </div>
-                )}
-              </section>
+                </div>
+              </div>
 
               {/* Status Reason Banner (Approved / Rejected / Cancelled) */}
               {detail.status === 'APPROVED' && detail.approvedAt && (

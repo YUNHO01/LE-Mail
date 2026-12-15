@@ -3,21 +3,22 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Building2,
+  Calendar,
   CalendarPlus,
   Clock,
-  Laptop,
+  FileText,
   Loader2,
   MapPin,
   Plus,
   Search,
-  Trash2,
+  Settings2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import type {
   ContactSearchResultDto,
-  VisitorDeviceItem,
   VisitorSiteDto,
   VisitorZoneDto,
 } from '@lemail/shared-types';
@@ -86,12 +87,13 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
   const [manualEmail, setManualEmail] = useState('');
   const [manualPhone, setManualPhone] = useState('');
 
+  const [visitTitle, setVisitTitle] = useState('');
   const [purpose, setPurpose] = useState('');
+  const [memo, setMemo] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [visitDate, setVisitDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('11:00');
-  const [devices, setDevices] = useState<VisitorDeviceItem[]>([]);
   const [bookFacility, setBookFacility] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,12 +112,13 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
     setManualCompany('');
     setManualEmail('');
     setManualPhone('');
+    setVisitTitle('');
     setPurpose('');
+    setMemo('');
     setVehicleNumber('');
     setVisitDate(new Date().toISOString().slice(0, 10));
     setStartTime('10:00');
     setEndTime('11:00');
-    setDevices([]);
     setBookFacility(false);
     setError(null);
   }, [open, sites, zones]);
@@ -234,7 +237,6 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
     try {
       const plannedStartAt = new Date(`${visitDate}T${startTime}:00`).toISOString();
       const plannedEndAt = new Date(`${visitDate}T${endTime}:00`).toISOString();
-      const validDevices = devices.filter((d) => d.name.trim());
 
       for (let i = 0; i < visitors.length; i += 1) {
         const v = visitors[i];
@@ -246,8 +248,9 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
           visitorEmail: v.email.trim(),
           visitorPhone: v.phone.trim(),
           purpose: purpose.trim(),
+          visitTitle: visitTitle.trim() || null,
+          memo: memo.trim() || null,
           vehicleNumber: vehicleNumber.trim() || null,
-          devices: validDevices,
           plannedStartAt,
           plannedEndAt,
           bookFacility: i === 0 ? bookFacility : false,
@@ -324,100 +327,128 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
               </p>
             </div>
 
-            {/* Facility Tree Select */}
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                방문 시설 <span className="text-[#ff3b30]">*</span>
-              </label>
-              <VisitorFacilityTreeSelect
-                sites={sites}
-                zones={zones}
-                value={zoneId}
-                onChange={(selectedZoneId, selectedSiteId) => {
-                  setZoneId(selectedZoneId);
-                  setSiteId(selectedSiteId);
-                }}
-                headerLabel="방문 시설 선택"
-                placeholder="방문 시설을 선택하세요"
-                size="md"
-                fullWidth
-              />
-              <div className="mt-2 flex items-center justify-between rounded-xl border border-black/[0.06] bg-[#f5f5f7]/50 px-3 py-2">
-                <div>
-                  <div className="text-[11px] font-semibold text-[#1d1d1f]">선택한 시설 동시 예약</div>
-                  <div className="text-[10px] text-[#86868b]">
-                    ON 시 방문 시간에 맞춰 해당 시설(회의실) 예약도 함께 등록합니다.
-                  </div>
-                </div>
-                <ToggleSwitch
-                  size="sm"
-                  checked={bookFacility}
-                  onChange={setBookFacility}
-                  showStatusText={false}
+            {/* 1. 제목 카드 */}
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>제목</span>
+                </span>
+                <span className="text-[11px] font-normal text-[#86868b]">선택</span>
+              </div>
+              <div className="p-3.5">
+                <input
+                  type="text"
+                  value={visitTitle}
+                  onChange={(e) => setVisitTitle(e.target.value)}
+                  maxLength={200}
+                  placeholder="예: 협력사 보안 미팅 (미입력 시 방문자명 기반 자동 생성)"
+                  className="h-[38px] w-full rounded-xl border border-black/[0.12] bg-white px-3 text-sm text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/15"
                 />
               </div>
             </div>
 
-            {/* Date & Time Row */}
-            <div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                    방문 날짜 <span className="text-[#ff3b30]">*</span>
-                  </label>
-                  <DatePicker
-                    size="sm"
-                    value={visitDate}
-                    onChange={setVisitDate}
-                    placeholder="방문 날짜"
-                  />
+            {/* 2. 일정 카드 */}
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>일정 <span className="text-[#ff3b30]">*</span></span>
+                </span>
+                {durationLabel && (
+                  <span className="text-[11px] font-medium text-[#6e6e73]">
+                    방문 시간: <strong className="text-[#1d1d1f]">{durationLabel}</strong>
+                  </span>
+                )}
+              </div>
+              <div className="p-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <span className="mb-1 block text-[11px] font-medium text-[#6e6e73]">방문 날짜</span>
+                    <DatePicker
+                      size="sm"
+                      value={visitDate}
+                      onChange={setVisitDate}
+                      placeholder="방문 날짜"
+                    />
+                  </div>
+                  <div>
+                    <span className="mb-1 block text-[11px] font-medium text-[#6e6e73]">시작 시각</span>
+                    <SelectDropdown
+                      size="sm"
+                      fullWidth
+                      value={startTime}
+                      options={TIME_OPTIONS}
+                      onChange={setStartTime}
+                      triggerIcon={<Clock className="h-3.5 w-3.5 text-[#6e6e73]" />}
+                    />
+                  </div>
+                  <div>
+                    <span className="mb-1 block text-[11px] font-medium text-[#6e6e73]">종료 시각</span>
+                    <SelectDropdown
+                      size="sm"
+                      fullWidth
+                      value={endTime}
+                      options={TIME_OPTIONS}
+                      onChange={setEndTime}
+                      triggerIcon={<Clock className="h-3.5 w-3.5 text-[#6e6e73]" />}
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                    시작 시각 <span className="text-[#ff3b30]">*</span>
-                  </label>
-                  <SelectDropdown
+              </div>
+            </div>
+
+            {/* 3. 시설 카드 */}
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                <span className="flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>시설 <span className="text-[#ff3b30]">*</span></span>
+                </span>
+              </div>
+              <div className="p-3.5 space-y-2.5">
+                <VisitorFacilityTreeSelect
+                  sites={sites}
+                  zones={zones}
+                  value={zoneId}
+                  onChange={(selectedZoneId, selectedSiteId) => {
+                    setZoneId(selectedZoneId);
+                    setSiteId(selectedSiteId);
+                  }}
+                  headerLabel="방문 시설 선택"
+                  placeholder="방문 시설을 선택하세요"
+                  size="md"
+                  fullWidth
+                />
+                <div className="flex items-center justify-between rounded-xl border border-black/[0.06] bg-white/70 px-3 py-2">
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#1d1d1f]">선택한 시설 동시 예약</div>
+                    <div className="text-[10px] text-[#86868b]">
+                      ON 시 방문 시간에 맞춰 해당 시설(회의실) 예약도 함께 등록합니다.
+                    </div>
+                  </div>
+                  <ToggleSwitch
                     size="sm"
-                    fullWidth
-                    value={startTime}
-                    options={TIME_OPTIONS}
-                    onChange={setStartTime}
-                    triggerIcon={<Clock className="h-3.5 w-3.5 text-[#6e6e73]" />}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                    종료 시각 <span className="text-[#ff3b30]">*</span>
-                  </label>
-                  <SelectDropdown
-                    size="sm"
-                    fullWidth
-                    value={endTime}
-                    options={TIME_OPTIONS}
-                    onChange={setEndTime}
-                    triggerIcon={<Clock className="h-3.5 w-3.5 text-[#6e6e73]" />}
+                    checked={bookFacility}
+                    onChange={setBookFacility}
+                    showStatusText={false}
                   />
                 </div>
               </div>
-              {durationLabel && (
-                <p className="mt-1.5 text-[11px] text-[#6e6e73]">
-                  방문 시간: <span className="font-semibold text-[#1d1d1f]">{durationLabel}</span>
-                </p>
-              )}
             </div>
 
-            {/* Visitors Multi-Select (주소록 검색 + 다중 추가 + 직접 입력) */}
-            <div className="space-y-2.5 rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-[#1d1d1f]">
-                  <Users className="h-3.5 w-3.5 text-[#6e6e73]" />
+            {/* 4. 참석자 (초청 방문객) 카드 */}
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                <span className="flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-[#0071e3]" />
                   <span>
-                    초청 방문객 <span className="text-[#ff3b30]">*</span>
+                    참석자 (초청 방문객) <span className="text-[#ff3b30]">*</span>
                   </span>
                   <span className="rounded-full bg-[#0071e3]/10 px-2 py-0.5 text-[10px] font-bold text-[#0071e3]">
                     {visitors.length}명
                   </span>
-                </label>
+                </span>
                 <button
                   type="button"
                   onClick={() => setManualOpen((prev) => !prev)}
@@ -427,6 +458,7 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
                   <span>{manualOpen ? '직접 입력 닫기' : '직접 입력 추가'}</span>
                 </button>
               </div>
+              <div className="p-3.5 space-y-2.5">
 
               {/* 주소록 검색 */}
               <div>
@@ -592,94 +624,63 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
                   ))}
                 </div>
               )}
+              </div>
             </div>
 
-            {/* Purpose & Vehicle */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                  방문 목적 <span className="text-[#ff3b30]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
-                  placeholder="예: 프로젝트 미팅"
-                  className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
-                />
+            {/* 5. 메모 카드 (선택 입력) */}
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                <span className="flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>메모</span>
+                </span>
+                <span className="text-[11px] font-normal text-[#86868b]">선택</span>
               </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                  차량번호
-                </label>
-                <input
-                  type="text"
-                  value={vehicleNumber}
-                  onChange={(e) => setVehicleNumber(e.target.value)}
-                  placeholder="예: 12가3456 (선택)"
-                  className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+              <div className="p-3.5">
+                <textarea
+                  rows={3}
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                  placeholder="방문 안내 및 참고 사항을 입력하세요 (선택)"
+                  className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none resize-none"
                 />
               </div>
             </div>
 
-            {/* Devices Section Card */}
-            <div className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/40 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1d1d1f]">
-                  <Laptop className="h-3.5 w-3.5 text-[#6e6e73]" />
-                  <span>반입 물품 (노트북/저장매체 등)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDevices([...devices, { name: '', serialNumber: '' }])}
-                  className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03] transition"
-                >
-                  <Plus className="h-3 w-3" />
-                  <span>물품 추가</span>
-                </button>
+            {/* 6. 기타 카드 (방문 목적 · 차량번호) */}
+            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                <span className="flex items-center gap-1.5">
+                  <Settings2 className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>기타</span>
+                </span>
               </div>
-              {devices.length === 0 ? (
-                <p className="text-[11px] text-[#86868b]">
-                  노트북·저장매체 등 반입 물품이 있는 경우 추가해 주세요.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {devices.map((d, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={d.name}
-                        onChange={(e) => {
-                          const next = [...devices];
-                          next[idx] = { ...next[idx], name: e.target.value };
-                          setDevices(next);
-                        }}
-                        placeholder="품명 (예: 노트북)"
-                        className="flex-1 rounded-xl border border-black/[0.12] bg-white px-3 py-1.5 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        value={d.serialNumber || ''}
-                        onChange={(e) => {
-                          const next = [...devices];
-                          next[idx] = { ...next[idx], serialNumber: e.target.value };
-                          setDevices(next);
-                        }}
-                        placeholder="시리얼번호 (선택)"
-                        className="flex-1 rounded-xl border border-black/[0.12] bg-white px-3 py-1.5 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setDevices(devices.filter((_, i) => i !== idx))}
-                        className="rounded-lg p-1.5 text-[#86868b] hover:bg-rose-50 hover:text-rose-600 transition"
-                        aria-label="물품 삭제"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+              <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
+                    방문 목적 <span className="text-[#ff3b30]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={purpose}
+                    onChange={(e) => setPurpose(e.target.value)}
+                    placeholder="예: 프로젝트 미팅"
+                    className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                  />
                 </div>
-              )}
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
+                    차량번호
+                  </label>
+                  <input
+                    type="text"
+                    value={vehicleNumber}
+                    onChange={(e) => setVehicleNumber(e.target.value)}
+                    placeholder="예: 12가3456 (선택)"
+                    className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
           </div>
 

@@ -8,9 +8,12 @@ import {
   Calendar,
   CheckCircle2,
   FileCheck2,
+  Laptop,
   Loader2,
+  Plus,
   QrCode,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import type { PublicVisitorPassDto, VisitorDeviceItem } from '@lemail/shared-types';
 import { visitorApi } from '../../../../lib/visitorApi';
@@ -80,6 +83,17 @@ export default function PublicVisitorPassPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!data) return;
+    const validDevices = devices
+      .map((d) => ({
+        name: d.name.trim(),
+        serialNumber: d.serialNumber?.trim() || undefined,
+        quantity: d.quantity || 1,
+      }))
+      .filter((d) => d.name.length > 0);
+    if (data.requireDeviceDeclaration && validDevices.length === 0) {
+      setError('해당 방문 구역은 반입 물품 신고가 필수입니다. 1개 이상의 반입 물품을 입력해 주세요.');
+      return;
+    }
     setSubmitting(true);
     setSubmitMsg(null);
     setError(null);
@@ -88,7 +102,7 @@ export default function PublicVisitorPassPage() {
         visitorName: visitorName.trim() || undefined,
         visitorCompany: visitorCompany.trim() || null,
         vehicleNumber: data.allowVehicleRegistration ? vehicleNumber.trim() || null : undefined,
-        devices,
+        devices: validDevices,
         consents: data.activeTerms.map((t) => ({
           termId: t.id,
           agreed: Boolean(agreedMap[t.id]),
@@ -245,6 +259,75 @@ export default function PublicVisitorPassPage() {
               />
             </div>
           )}
+
+          {/* 반입 물품 신고 */}
+          <div className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/50 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-[#1d1d1f]">
+                <Laptop className="h-3.5 w-3.5 text-[#0071e3]" />
+                <span>반입 물품 (노트북/저장매체 등)</span>
+                {data.requireDeviceDeclaration ? (
+                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                    필수
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-normal text-[#86868b]">(선택)</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDevices((prev) => [...prev, { name: '', serialNumber: '', quantity: 1 }])}
+                className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
+              >
+                <Plus className="h-3 w-3" />
+                <span>물품 추가</span>
+              </button>
+            </div>
+            {devices.length === 0 ? (
+              <p className="text-[11px] text-[#86868b]">
+                {data.requireDeviceDeclaration
+                  ? '반입할 노트북·태블릿·저장매체 등을 반드시 1개 이상 추가해 주세요.'
+                  : '노트북·저장매체 등 반입 물품이 있는 경우 추가해 주세요.'}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {devices.map((d, idx) => (
+                  <div key={idx} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <input
+                      type="text"
+                      value={d.name}
+                      onChange={(e) => {
+                        const next = [...devices];
+                        next[idx] = { ...next[idx], name: e.target.value };
+                        setDevices(next);
+                      }}
+                      placeholder="품명 (예: 노트북)"
+                      className="flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={d.serialNumber || ''}
+                      onChange={(e) => {
+                        const next = [...devices];
+                        next[idx] = { ...next[idx], serialNumber: e.target.value };
+                        setDevices(next);
+                      }}
+                      placeholder="시리얼번호 (선택)"
+                      className="flex-1 rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDevices((prev) => prev.filter((_, i) => i !== idx))}
+                      className="self-end sm:self-auto rounded-lg p-1.5 text-[#86868b] hover:bg-rose-50 hover:text-rose-600"
+                      aria-label="물품 삭제"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* 약관 / NDA 목록 */}
           <div className="space-y-3 pt-2">

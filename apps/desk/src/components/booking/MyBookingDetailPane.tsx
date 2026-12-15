@@ -303,7 +303,7 @@ export const MyBookingDetailPane: React.FC<MyBookingDetailPaneProps> = ({
           </div>
         ) : detail ? (
           <>
-            {/* 제목 & 메타 헤더 (게시물 읽기 헤더 스타일) */}
+            {/* 제목 & 메타 헤더 */}
             <div className="border-b border-black/[0.07] pb-4">
               <h2 className="text-lg font-bold text-[#1d1d1f] leading-snug">
                 {detail.title}
@@ -318,48 +318,82 @@ export const MyBookingDetailPane: React.FC<MyBookingDetailPaneProps> = ({
                   )}
                   <span>· 신청 {formatTimestamp(detail.createdAt)}</span>
                 </div>
-                <div className="flex items-center gap-3">
-                  {detail.attendeeCount !== null && detail.attendeeCount !== undefined && (
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5" />
-                      참석 {detail.attendeeCount}명
+              </div>
+            </div>
+
+            {/* 2-Column Structured Info Cards (주소록 상세보기 그룹핑 규격) */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {/* Card 1: 일정 · 시설 정보 */}
+              <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-hidden">
+                <div className="px-5 py-2.5 border-b border-black/[0.06] text-[11px] font-semibold text-[#86868b]">
+                  일정 · 시설 정보
+                </div>
+                <div className="divide-y divide-black/[0.06] text-xs">
+                  <div className="px-5 py-3 flex items-center justify-between gap-4">
+                    <span className="text-[#86868b] w-20 shrink-0">일정</span>
+                    <span className="text-[#1d1d1f] font-medium text-right">
+                      {formatDateTimeRange(detail.startAt, detail.endAt)}
                     </span>
-                  )}
+                  </div>
+                  <div className="px-5 py-3 flex items-center justify-between gap-4">
+                    <span className="text-[#86868b] w-20 shrink-0">시설</span>
+                    <span className="text-[#1d1d1f] font-medium text-right">
+                      {detail.facilityName}
+                      {detail.facilityLocation ? ` (${detail.facilityLocation})` : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: 참석자 · 승인 정보 */}
+              <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-hidden">
+                <div className="px-5 py-2.5 border-b border-black/[0.06] text-[11px] font-semibold text-[#86868b]">
+                  참석자 · 승인 정보
+                </div>
+                <div className="divide-y divide-black/[0.06] text-xs">
+                  <div className="px-5 py-3 flex items-center justify-between gap-4">
+                    <span className="text-[#86868b] w-20 shrink-0">신청자</span>
+                    <span className="text-[#1d1d1f] text-right">
+                      {detail.requesterName}
+                      {detail.requesterDepartment ? ` (${detail.requesterDepartment})` : ''}
+                    </span>
+                  </div>
+                  <div className="px-5 py-3 flex items-center justify-between gap-4">
+                    <span className="text-[#86868b] w-20 shrink-0">참석 인원</span>
+                    <span className="text-[#1d1d1f] tabular-nums text-right">
+                      {detail.attendeeCount !== null && detail.attendeeCount !== undefined
+                        ? `${detail.attendeeCount}명`
+                        : '-'}
+                    </span>
+                  </div>
+                  <div className="px-5 py-3 flex items-center justify-between gap-4">
+                    <span className="text-[#86868b] w-20 shrink-0">승인 처리</span>
+                    <span className="text-[#1d1d1f] text-right">
+                      {detail.approvedAt
+                        ? `${detail.approvedByName ? `${detail.approvedByName} · ` : ''}${formatTimestamp(detail.approvedAt)}`
+                        : detail.status === 'PENDING'
+                          ? '승인 대기 중'
+                          : '-'}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* 예약 일시 & 시설 요약 바 (게시물 상단 안내 바 스타일) */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#0071e3]/20 bg-[#0071e3]/[0.04] px-3.5 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1d1d1f]">
-                  <Calendar className="h-3.5 w-3.5 shrink-0 text-[#0071e3]" />
-                  {formatDateTimeRange(detail.startAt, detail.endAt)}
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[#424245]">
-                  <Building2 className="h-3.5 w-3.5 shrink-0 text-[#6e6e73]" />
-                  <span>{detail.facilityName}</span>
-                  {detail.facilityLocation && (
-                    <span className="inline-flex items-center gap-0.5 text-[#86868b]">
-                      (<MapPin className="h-3 w-3" />
-                      {detail.facilityLocation})
-                    </span>
-                  )}
-                </span>
+            {/* Card 3: 메모 · 기타 */}
+            <div className="rounded-2xl bg-[#f5f5f7] border border-black/[0.06] overflow-hidden">
+              <div className="px-5 py-2.5 border-b border-black/[0.06] text-[11px] font-semibold text-[#86868b]">
+                메모 · 기타
+              </div>
+              <div className="divide-y divide-black/[0.06] text-xs">
+                <div className="px-5 py-3 flex items-start justify-between gap-4">
+                  <span className="text-[#86868b] w-20 shrink-0">메모</span>
+                  <span className="text-[#1d1d1f] whitespace-pre-wrap text-right leading-relaxed">
+                    {detail.purpose || '작성된 메모가 없습니다.'}
+                  </span>
+                </div>
               </div>
             </div>
-
-            {/* 본문 (사용 목적 / 메모) */}
-            {detail.purpose ? (
-              <div className="text-[13px] leading-relaxed text-[#1d1d1f] whitespace-pre-wrap">
-                {detail.purpose}
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 text-xs text-[#86868b]">
-                <FileText className="h-3.5 w-3.5" />
-                <span>작성된 사용 목적이나 메모가 없습니다.</span>
-              </div>
-            )}
 
             {/* Status Reason Banners */}
             {detail.status === 'APPROVED' && detail.approvedAt && (

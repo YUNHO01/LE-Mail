@@ -373,59 +373,41 @@ export const EventModal: React.FC<EventModalProps> = ({
                             />
                         )}
 
-                        <div>
-                            <label className="block text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                제목 *
-                            </label>
-                            <input
-                                type="text"
-                                value={title}
-                                onChange={(e) => setTitle(e.target.value)}
-                                placeholder="일정 제목을 입력하세요"
-                                autoFocus
-                                className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label className="block text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                    캘린더
-                                </label>
-                                <SelectDropdown
-                                    options={(isReadOnly ? calendars : writableCalendars).map((c) => ({
-                                        value: c.id,
-                                        label: c.name,
-                                        icon: (
-                                            <span
-                                                className="h-2.5 w-2.5 rounded-full shrink-0"
-                                                style={{ backgroundColor: c.color }}
-                                            />
-                                        ),
-                                    }))}
-                                    value={calendarId}
-                                    onChange={setCalendarId}
-                                    disabled={isReadOnly}
-                                    size="md"
-                                    fullWidth
+                        {/* 1. 제목 카드 */}
+                        <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                                <span className="flex items-center gap-1.5">
+                                    <CalendarIcon className="h-3.5 w-3.5 text-[#0071e3]" />
+                                    <span>제목 *</span>
+                                </span>
+                            </div>
+                            <div className="p-3.5">
+                                <input
+                                    type="text"
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    placeholder="일정 제목을 입력하세요"
+                                    autoFocus
+                                    className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
                                 />
                             </div>
+                        </div>
 
-                            <div className="flex items-end pb-2">
+                        {/* 2. 일정 카드 */}
+                        <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                                <span className="flex items-center gap-1.5">
+                                    <Clock className="h-3.5 w-3.5 text-[#0071e3]" />
+                                    <span>일정 *</span>
+                                </span>
                                 <ToggleSwitch
                                     checked={isAllDay}
                                     onChange={setIsAllDay}
                                     disabled={isReadOnly}
                                     label="종일 일정"
+                                    showStatusText={false}
                                     color="sky"
                                 />
-                            </div>
-                        </div>
-
-                        <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
-                            <div className="flex items-center gap-1.5 px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
-                                <Clock className="h-3.5 w-3.5 text-[#0071e3]" />
-                                <span>일시</span>
                             </div>
                             <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
@@ -479,107 +461,57 @@ export const EventModal: React.FC<EventModalProps> = ({
                             </div>
                         </div>
 
-                        {/* 반복 및 이메일 알림 */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                    <Repeat className="h-3.5 w-3.5 text-[#86868b]" />
-                                    <span>반복</span>
-                                </label>
-                                <SelectDropdown
-                                    options={RECURRENCE_OPTIONS}
-                                    value={rrule}
-                                    onChange={setRrule}
-                                    disabled={isReadOnly}
-                                    size="md"
-                                    fullWidth
-                                />
-                                {rrule && (
-                                    <div className="mt-1.5 flex items-center gap-2">
-                                        <span className="text-[11px] text-[#6e6e73] shrink-0">종료일:</span>
-                                        <DatePicker
-                                            value={recurrenceEndDate}
-                                            onChange={setRecurrenceEndDate}
-                                            minDate={startDate}
-                                            allowClear
-                                            disabled={isReadOnly}
-                                            size="xs"
-                                            className="flex-1"
-                                        />
-                                    </div>
-                                )}
+                        {/* 3. 시설 / 장소 카드 */}
+                        <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                                <span className="flex items-center gap-1.5">
+                                    <MapPin className="h-3.5 w-3.5 text-[#0071e3]" />
+                                    <span>시설 / 장소</span>
+                                </span>
+                                <span className="text-[11px] font-normal text-[#86868b]">선택</span>
                             </div>
-
-                            <div>
-                                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                    <Bell className="h-3.5 w-3.5 text-[#86868b]" />
-                                    <span>일정 알림</span>
-                                </label>
-                                <SelectDropdown
-                                    options={REMINDER_OPTIONS}
-                                    value={reminderMinutes}
-                                    onChange={setReminderMinutes}
-                                    disabled={isReadOnly}
-                                    size="md"
-                                    fullWidth
-                                />
-                                {reminderMinutes !== '' && (
-                                    <div className="mt-1.5">
-                                        <SelectDropdown
-                                            options={REMINDER_CHANNEL_OPTIONS}
-                                            value={reminderChannel}
-                                            onChange={(val) =>
-                                                setReminderChannel((val as 'EMAIL' | 'PUSH' | 'BOTH') || 'BOTH')
+                            <div className="p-3.5 space-y-2">
+                                {facilities.length > 0 && (
+                                    <FacilityTreeSelect
+                                        facilities={facilities}
+                                        value={selectedFacilityId}
+                                        onChange={(fac) => {
+                                            if (fac) {
+                                                setSelectedFacilityId(fac.id);
+                                                setLocation(
+                                                    fac.location
+                                                        ? `${fac.name} (${fac.location})`
+                                                        : fac.name,
+                                                );
                                             }
-                                            disabled={isReadOnly}
-                                            size="sm"
-                                            fullWidth
-                                        />
-                                    </div>
+                                        }}
+                                    />
                                 )}
+                                <input
+                                    type="text"
+                                    value={location}
+                                    onChange={(e) => {
+                                        setLocation(e.target.value);
+                                        if (!e.target.value) setSelectedFacilityId('');
+                                    }}
+                                    placeholder="회의실 직접 입력 또는 화상회의 링크"
+                                    className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
+                                />
                             </div>
                         </div>
 
-                        {/* 장소 / 시설(회의실) */}
-                        <div className="space-y-2">
-                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73]">
-                                <MapPin className="h-3.5 w-3.5 text-[#86868b]" />
-                                <span>장소 / 시설(회의실)</span>
-                            </label>
-                            {facilities.length > 0 && (
-                                <FacilityTreeSelect
-                                    facilities={facilities}
-                                    value={selectedFacilityId}
-                                    onChange={(fac) => {
-                                        if (fac) {
-                                            setSelectedFacilityId(fac.id);
-                                            setLocation(
-                                                fac.location
-                                                    ? `${fac.name} (${fac.location})`
-                                                    : fac.name,
-                                            );
-                                        }
-                                    }}
-                                />
-                            )}
-                            <input
-                                type="text"
-                                value={location}
-                                onChange={(e) => {
-                                    setLocation(e.target.value);
-                                    if (!e.target.value) setSelectedFacilityId('');
-                                }}
-                                placeholder="회의실 직접 입력 또는 화상회의 링크"
-                                className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
-                            />
-                        </div>
-
-                        {/* 참석자 (주소록 자동완성 연동) */}
-                        <div>
-                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                <Users className="h-3.5 w-3.5 text-[#86868b]" />
-                                <span>참석자</span>
-                            </label>
+                        {/* 4. 참석자 카드 */}
+                        <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                                <span className="flex items-center gap-1.5">
+                                    <Users className="h-3.5 w-3.5 text-[#0071e3]" />
+                                    <span>참석자</span>
+                                </span>
+                                <span className="rounded-full bg-[#0071e3]/10 px-2 py-0.5 text-[10px] font-bold text-[#0071e3]">
+                                    {attendees.length}명
+                                </span>
+                            </div>
+                            <div className="p-3.5">
                             <div className="relative">
                                 <div className="flex gap-1.5">
                                     <input
@@ -685,20 +617,117 @@ export const EventModal: React.FC<EventModalProps> = ({
                                     })}
                                 </div>
                             )}
+                            </div>
                         </div>
 
-                        <div>
-                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
-                                <AlignLeft className="h-3.5 w-3.5 text-[#86868b]" />
-                                <span>메모</span>
-                            </label>
-                            <textarea
-                                rows={3}
-                                value={description}
-                                onChange={(e) => setDescription(e.target.value)}
-                                placeholder="일정에 대한 상세 내용을 입력하세요"
-                                className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20 resize-none"
-                            />
+                        {/* 5. 메모 카드 */}
+                        <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                                <span className="flex items-center gap-1.5">
+                                    <AlignLeft className="h-3.5 w-3.5 text-[#0071e3]" />
+                                    <span>메모</span>
+                                </span>
+                                <span className="text-[11px] font-normal text-[#86868b]">선택</span>
+                            </div>
+                            <div className="p-3.5">
+                                <textarea
+                                    rows={3}
+                                    value={description}
+                                    onChange={(e) => setDescription(e.target.value)}
+                                    placeholder="일정에 대한 상세 내용을 입력하세요"
+                                    className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2 text-[13px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20 resize-none"
+                                />
+                            </div>
+                        </div>
+
+                        {/* 6. 기타 카드 (캘린더, 반복, 알림) */}
+                        <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                            <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                                <span className="flex items-center gap-1.5">
+                                    <Repeat className="h-3.5 w-3.5 text-[#0071e3]" />
+                                    <span>기타</span>
+                                </span>
+                            </div>
+                            <div className="p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label className="block text-[11px] font-semibold text-[#6e6e73] mb-1.5">
+                                        캘린더
+                                    </label>
+                                    <SelectDropdown
+                                        options={(isReadOnly ? calendars : writableCalendars).map((c) => ({
+                                            value: c.id,
+                                            label: c.name,
+                                            icon: (
+                                                <span
+                                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: c.color }}
+                                                />
+                                            ),
+                                        }))}
+                                        value={calendarId}
+                                        onChange={setCalendarId}
+                                        disabled={isReadOnly}
+                                        size="md"
+                                        fullWidth
+                                    />
+                                </div>
+                                <div>
+                                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
+                                        <Repeat className="h-3.5 w-3.5 text-[#86868b]" />
+                                        <span>반복</span>
+                                    </label>
+                                    <SelectDropdown
+                                        options={RECURRENCE_OPTIONS}
+                                        value={rrule}
+                                        onChange={setRrule}
+                                        disabled={isReadOnly}
+                                        size="md"
+                                        fullWidth
+                                    />
+                                    {rrule && (
+                                        <div className="mt-1.5 flex items-center gap-2">
+                                            <span className="text-[11px] text-[#6e6e73] shrink-0">종료일:</span>
+                                            <DatePicker
+                                                value={recurrenceEndDate}
+                                                onChange={setRecurrenceEndDate}
+                                                minDate={startDate}
+                                                allowClear
+                                                disabled={isReadOnly}
+                                                size="xs"
+                                                className="flex-1"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                                <div>
+                                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6e6e73] mb-1.5">
+                                        <Bell className="h-3.5 w-3.5 text-[#86868b]" />
+                                        <span>일정 알림</span>
+                                    </label>
+                                    <SelectDropdown
+                                        options={REMINDER_OPTIONS}
+                                        value={reminderMinutes}
+                                        onChange={setReminderMinutes}
+                                        disabled={isReadOnly}
+                                        size="md"
+                                        fullWidth
+                                    />
+                                    {reminderMinutes !== '' && (
+                                        <div className="mt-1.5">
+                                            <SelectDropdown
+                                                options={REMINDER_CHANNEL_OPTIONS}
+                                                value={reminderChannel}
+                                                onChange={(val) =>
+                                                    setReminderChannel((val as 'EMAIL' | 'PUSH' | 'BOTH') || 'BOTH')
+                                                }
+                                                disabled={isReadOnly}
+                                                size="sm"
+                                                fullWidth
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
                         </div>
                     </div>
 
