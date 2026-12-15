@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.6](https://github.com/YUNHO01/LE-Mail/compare/v1.7.5...v1.7.6) (2026-12-15)
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 방문 관리 UI 수정 ([2b2c17c](https://github.com/YUNHO01/LE-Mail/commit/2b2c17c39c4c74e3e9b5185050792853d7c903d3))
+
+
+### ✨ Features (기능 추가)
+
+* add ConsoleModal component and visitor blacklist/staff roles management tabs ([a0dc45f](https://github.com/YUNHO01/LE-Mail/commit/a0dc45fa36382d5f3549afb0f6141ca61c712c73))
+* add visitor reception page and API integration ([4b9dc2d](https://github.com/YUNHO01/LE-Mail/commit/4b9dc2d910fed35cee8cbcdc3df8719b30e42eea))
+* UI 개선 및 정보 내용 수정 ([b3ab68c](https://github.com/YUNHO01/LE-Mail/commit/b3ab68cbf83c2b7492236e718e54cf787a16a151))
+
 ### [1.7.5](https://github.com/YUNHO01/LE-Mail/compare/v1.7.4...v1.7.5) (2026-12-14)
 
 
