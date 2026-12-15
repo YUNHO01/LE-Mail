@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  Laptop,
   Loader2,
   LogIn,
   LogOut,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Trash2,
   User,
   UserCheck,
   UserPlus,
@@ -24,6 +26,7 @@ import {
 import type {
   ContactSearchResultDto,
   ReceptionDashboardSummaryDto,
+  VisitorDeviceItem,
   VisitorRequestDetailDto,
   VisitorRequestDto,
   VisitorSiteDto,
@@ -53,6 +56,8 @@ export default function VisitorReceptionPage() {
 
   const [sites, setSites] = useState<VisitorSiteDto[]>([]);
   const [zones, setZones] = useState<VisitorZoneDto[]>([]);
+  const [allowVehicleRegistration, setAllowVehicleRegistration] = useState(true);
+  const [requireDeviceDeclaration, setRequireDeviceDeclaration] = useState(false);
   const [summary, setSummary] = useState<ReceptionDashboardSummaryDto>({
     date: getTodayKst(),
     expectedCount: 0,
@@ -95,6 +100,11 @@ export default function VisitorReceptionPage() {
   const [wiPhone, setWiPhone] = useState('');
   const [wiPurpose, setWiPurpose] = useState('');
   const [wiBadge, setWiBadge] = useState('');
+  const [wiVehicleNumber, setWiVehicleNumber] = useState('');
+  const [wiDevices, setWiDevices] = useState<VisitorDeviceItem[]>([]);
+  const [wiNoDevicesConfirmed, setWiNoDevicesConfirmed] = useState(false);
+  const [wiIdVerified, setWiIdVerified] = useState(false);
+  const [wiDevicesVerified, setWiDevicesVerified] = useState(false);
 
   // Walk-in QR modal state
   const [qrModalOpen, setQrModalOpen] = useState(false);
@@ -142,6 +152,8 @@ export default function VisitorReceptionPage() {
         ]);
         setSites(meta.sites);
         setZones(meta.zones);
+        setAllowVehicleRegistration(meta.allowVehicleRegistration ?? true);
+        setRequireDeviceDeclaration(meta.requireDeviceDeclaration ?? false);
         setSummary(res.summary);
         setItems(res.items);
         setSelectedId((prev) => {
@@ -239,8 +251,23 @@ export default function VisitorReceptionPage() {
 
   const handleCreateWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!wiIdVerified || !wiDevicesVerified) return;
     if (!wiSiteId || !wiZoneId || !wiHostUserId.trim() || !wiName.trim() || !wiPhone.trim() || !wiPurpose.trim()) {
       setToast({ type: 'error', message: '필수 항목을 모두 입력해 주세요.' });
+      return;
+    }
+    const validDevices = wiDevices
+      .map((d) => ({
+        name: d.name.trim(),
+        serialNumber: d.serialNumber?.trim() || undefined,
+        quantity: d.quantity || 1,
+      }))
+      .filter((d) => d.name.length > 0);
+    if (requireDeviceDeclaration && validDevices.length === 0 && !wiNoDevicesConfirmed) {
+      setToast({
+        type: 'error',
+        message: '반입 물품을 1개 이상 추가하거나 "반입 물품이 없습니다"를 체크해 주세요.',
+      });
       return;
     }
     setSubmitting(true);
@@ -254,11 +281,19 @@ export default function VisitorReceptionPage() {
         visitorEmail: wiEmail.trim() || 'walkin@local',
         visitorPhone: wiPhone.trim(),
         purpose: wiPurpose.trim(),
+        vehicleNumber: allowVehicleRegistration ? wiVehicleNumber.trim() || null : null,
+        devices: validDevices,
+        noDevices: validDevices.length === 0 ? wiNoDevicesConfirmed : false,
         passBadgeNumber: wiBadge.trim() || null,
-        idVerified: true,
-        devicesVerified: true,
+        idVerified: wiIdVerified,
+        devicesVerified: wiDevicesVerified,
       });
       setWalkInOpen(false);
+      setWiIdVerified(false);
+      setWiDevicesVerified(false);
+      setWiVehicleNumber('');
+      setWiDevices([]);
+      setWiNoDevicesConfirmed(false);
       setWiHostQuery('');
       setWiHostResults([]);
       setWiHostUserId('');
@@ -538,7 +573,14 @@ export default function VisitorReceptionPage() {
             </button>
             <button
               type="button"
-              onClick={() => setWalkInOpen(true)}
+              onClick={() => {
+                setWiVehicleNumber('');
+                setWiDevices([]);
+                setWiNoDevicesConfirmed(false);
+                setWiIdVerified(false);
+                setWiDevicesVerified(false);
+                setWalkInOpen(true);
+              }}
               className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#0071e3] hover:bg-[#0071e3]/10 transition"
               title="현장 방문 등록"
             >
@@ -1328,6 +1370,138 @@ export default function VisitorReceptionPage() {
                         className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
                       />
                     </div>
+                    {allowVehicleRegistration && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                          차량번호 (선택)
+                        </label>
+                        <input
+                          type="text"
+                          value={wiVehicleNumber}
+                          onChange={(e) => setWiVehicleNumber(e.target.value)}
+                          placeholder="예: 12가3456"
+                          className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4. 반입 물품 신고 카드 */}
+                <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                    <span className="flex items-center gap-1.5">
+                      <Laptop className="h-3.5 w-3.5 text-[#0071e3]" />
+                      <span>반입 물품 (노트북/저장매체 등)</span>
+                      {requireDeviceDeclaration ? (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                          필수
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-normal text-[#86868b]">선택</span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWiNoDevicesConfirmed(false);
+                        setWiDevices((prev) => [...prev, { name: '', serialNumber: '', quantity: 1 }]);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>물품 추가</span>
+                    </button>
+                  </div>
+                  <div className="p-3.5">
+                    {wiDevices.length === 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-[11px] text-[#86868b]">
+                          {requireDeviceDeclaration
+                            ? '반입할 노트북·태블릿·저장매체 등을 추가하거나, 반입 물품이 없는 경우 아래 확인란을 체크해 주세요.'
+                            : '노트북·저장매체 등 반입 물품이 있는 경우 추가해 주세요.'}
+                        </p>
+                        {requireDeviceDeclaration && (
+                          <label className="flex items-center gap-2 text-xs text-[#1d1d1f] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={wiNoDevicesConfirmed}
+                              onChange={(e) => setWiNoDevicesConfirmed(e.target.checked)}
+                            />
+                            <span>반입 물품이 없습니다 (휴대품 미반입 확인)</span>
+                          </label>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {wiDevices.map((d, idx) => (
+                          <div key={idx} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <input
+                              type="text"
+                              value={d.name}
+                              onChange={(e) =>
+                                setWiDevices((prev) =>
+                                  prev.map((it, i) => (i === idx ? { ...it, name: e.target.value } : it)),
+                                )
+                              }
+                              placeholder="물품명 (예: 노트북)"
+                              className="flex-1 rounded-xl border border-black/[0.12] bg-white px-2.5 py-1.5"
+                            />
+                            <input
+                              type="text"
+                              value={d.serialNumber || ''}
+                              onChange={(e) =>
+                                setWiDevices((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx ? { ...it, serialNumber: e.target.value } : it,
+                                  ),
+                                )
+                              }
+                              placeholder="시리얼/자산번호 (선택)"
+                              className="sm:w-40 rounded-xl border border-black/[0.12] bg-white px-2.5 py-1.5"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setWiDevices((prev) => prev.filter((_, i) => i !== idx))}
+                              className="self-end sm:self-auto rounded-lg p-1.5 text-[#86868b] hover:bg-rose-50 hover:text-rose-600"
+                              aria-label="물품 삭제"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 5. 체크인 확인 사항 카드 */}
+                <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                    <span className="flex items-center gap-1.5">
+                      <UserCheck className="h-3.5 w-3.5 text-[#0071e3]" />
+                      <span>
+                        체크인 확인 <span className="text-[#ff3b30]">*</span>
+                      </span>
+                    </span>
+                  </div>
+                  <div className="p-3.5 space-y-2.5">
+                    <label className="flex items-center gap-2 text-xs text-[#1d1d1f] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={wiIdVerified}
+                        onChange={(e) => setWiIdVerified(e.target.checked)}
+                      />
+                      <span>신분증 본인 확인 완료</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-[#1d1d1f] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={wiDevicesVerified}
+                        onChange={(e) => setWiDevicesVerified(e.target.checked)}
+                      />
+                      <span>반입 물품 확인 및 보안 스티커 부착 완료</span>
+                    </label>
                   </div>
                 </div>
               </div>
@@ -1344,8 +1518,8 @@ export default function VisitorReceptionPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0077ed] disabled:opacity-50"
+                  disabled={submitting || !wiIdVerified || !wiDevicesVerified}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0077ed] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>{submitting ? '등록 중...' : '등록 및 체크인'}</span>

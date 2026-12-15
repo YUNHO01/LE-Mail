@@ -79,6 +79,8 @@ export interface WalkInCreatePayload {
   visitorPhone: string;
   purpose: string;
   vehicleNumber?: string | null;
+  devices?: { name: string; serialNumber?: string; quantity?: number }[];
+  noDevices?: boolean;
   passBadgeNumber?: string | null;
   idVerified: boolean;
   devicesVerified: boolean;
