@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, ShieldCheck, Trash2, UserCheck } from 'lucide-react';
+import { Plus, Search, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
 import {
   VisitorStaffRoleType,
   type VisitorSiteDto,
@@ -50,6 +50,7 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
 
   const [modalOpen, setModalOpen] = useState(false);
   const [userSearch, setUserSearch] = useState('');
+  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [roleType, setRoleType] = useState<string>(VisitorStaffRoleType.RECEPTIONIST);
   const [siteId, setSiteId] = useState<string>('');
@@ -76,8 +77,22 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
 
   useEffect(() => {
     if (!modalOpen || users.length > 0) return;
-    fetchApi<ConsoleUserItem[]>('/users?limit=500')
-      .then((res) => setUsers(Array.isArray(res) ? res : []))
+    fetchApi<
+      | ConsoleUserItem[]
+      | { items?: ConsoleUserItem[]; data?: ConsoleUserItem[]; users?: ConsoleUserItem[] }
+    >('/users?limit=500')
+      .then((res) => {
+        const list = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.items)
+            ? res.items
+            : Array.isArray(res?.data)
+              ? res.data
+              : Array.isArray(res?.users)
+                ? res.users
+                : [];
+        setUsers(list);
+      })
       .catch(() => setUsers([]));
   }, [modalOpen, users.length]);
 
@@ -96,22 +111,26 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
+    if (!q) return [];
     return users
       .filter((u) => u.isActive !== false)
-      .filter((u) => {
-        if (!q) return true;
-        return (
+      .filter(
+        (u) =>
           (u.name || '').toLowerCase().includes(q) ||
           (u.email || '').toLowerCase().includes(q) ||
-          (u.departmentName || '').toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 50);
+          (u.departmentName || '').toLowerCase().includes(q),
+      )
+      .slice(0, 15);
   }, [users, userSearch]);
+
+  const selectedUser = useMemo(
+    () => users.find((u) => u.id === selectedUserId) ?? null,
+    [users, selectedUserId],
+  );
 
   const siteOptions = useMemo<SelectDropdownOption<string>[]>(
     () => [
-      { value: '', label: '전체 사업장' },
+      { value: '', label: '전체 그룹' },
       ...sites.map((s) => ({ value: s.id, label: s.name })),
     ],
     [sites],
@@ -171,7 +190,7 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="이름, 이메일, 사업장 검색"
+              placeholder="이름, 이메일, 그룹 검색"
               className="h-8 w-52 rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-[#0071e3] focus:outline-none"
             />
           </div>
@@ -203,7 +222,7 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
             <tr>
               <th className="px-4 py-2.5">담당자</th>
               <th className="px-4 py-2.5">역할</th>
-              <th className="px-4 py-2.5">적용 사업장</th>
+              <th className="px-4 py-2.5">적용 그룹</th>
               <th className="px-4 py-2.5">등록일</th>
               <th className="px-4 py-2.5 text-right">관리</th>
             </tr>
@@ -246,7 +265,7 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-700">
-                      {item.siteName || '전체 사업장'}
+                      {item.siteName || '전체 그룹'}
                     </td>
                     <td className="px-4 py-3 text-slate-500 tabular-nums">
                       {item.createdAt ? item.createdAt.slice(0, 10) : '-'}
@@ -274,85 +293,135 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
         open={modalOpen}
         onClose={() => !saving && setModalOpen(false)}
         title="방문관리 담당자 권한 등록"
-      >
-        <form onSubmit={handleCreate} className="space-y-4 text-xs">
-          <div>
-            <label className="mb-1.5 block font-semibold text-slate-700">역할 *</label>
-            <SelectDropdown
-              size="md"
-              fullWidth
-              value={roleType}
-              onChange={setRoleType}
-              options={ROLE_OPTIONS}
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block font-semibold text-slate-700">적용 사업장</label>
-            <SelectDropdown
-              size="md"
-              fullWidth
-              value={siteId}
-              onChange={setSiteId}
-              options={siteOptions}
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block font-semibold text-slate-700">사용자 선택 *</label>
-            <input
-              type="text"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-              placeholder="이름, 이메일, 부서로 검색..."
-              className="mb-2 h-8 w-full rounded-lg border border-slate-200 px-3 text-xs focus:border-[#0071e3] focus:outline-none"
-            />
-            <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
-              {filteredUsers.length === 0 ? (
-                <div className="px-3 py-4 text-center text-slate-400">검색 결과가 없습니다.</div>
-              ) : (
-                filteredUsers.map((u) => {
-                  const selected = selectedUserId === u.id;
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => setSelectedUserId(u.id)}
-                      className={`flex w-full items-center justify-between px-3 py-2 text-left transition ${
-                        selected ? 'bg-sky-50 text-[#0071e3]' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold truncate">{u.name}</div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {u.email}
-                          {u.departmentName ? ` · ${u.departmentName}` : ''}
-                        </div>
-                      </div>
-                      {selected && <span className="text-[11px] font-bold">선택됨</span>}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
+        subtitle="보안 승인자 또는 안내데스크(리셉션) 담당자 권한을 부여합니다."
+        icon={<UserCheck className="h-4 w-4" />}
+        maxWidthClass="max-w-lg"
+        closeDisabled={saving}
+        closeOnBackdrop={false}
+        footer={
+          <>
             <button
               type="button"
               disabled={saving}
               onClick={() => setModalOpen(false)}
-              className="h-8 rounded-lg border border-slate-200 px-3.5 font-medium text-slate-600 hover:bg-slate-50"
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
             >
               취소
             </button>
             <button
               type="submit"
+              form="staff-role-form"
               disabled={saving || !selectedUserId}
-              className="h-8 rounded-lg bg-[#0071e3] px-4 font-semibold text-white hover:bg-[#0077ed] disabled:opacity-50"
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-60"
             >
               {saving ? '등록 중...' : '권한 등록'}
             </button>
+          </>
+        }
+      >
+        <form id="staff-role-form" onSubmit={handleCreate} className="p-6 space-y-4">
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-[#1d1d1f]">
+              사용자 선택 <span className="text-[#ff3b30]">*</span>
+            </label>
+            {selectedUser ? (
+              <div className="flex items-center justify-between rounded-xl border border-[#0071e3]/25 bg-sky-50/70 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#1d1d1f] truncate">{selectedUser.name}</div>
+                  <div className="text-[11px] text-[#6e6e73] truncate">
+                    {selectedUser.email}
+                    {selectedUser.departmentName ? ` · ${selectedUser.departmentName}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedUserId('');
+                    setUserSearch('');
+                    setUserDropdownOpen(false);
+                  }}
+                  className="ml-2 rounded-lg p-1 text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+                  aria-label="선택 해제"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#86868b]" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onFocus={() => setUserDropdownOpen(true)}
+                  onChange={(e) => {
+                    setUserSearch(e.target.value);
+                    setUserDropdownOpen(true);
+                  }}
+                  placeholder="이름, 이메일, 부서를 입력해 검색..."
+                  className="w-full rounded-lg border border-black/[0.12] bg-white pl-8 pr-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                />
+                {userDropdownOpen && userSearch.trim().length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-40 overflow-y-auto rounded-xl border border-black/[0.1] bg-white shadow-lg divide-y divide-black/[0.05]">
+                    {filteredUsers.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-xs text-[#86868b]">
+                        일치하는 사용자가 없습니다.
+                      </div>
+                    ) : (
+                      filteredUsers.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUserId(u.id);
+                            setUserSearch(u.name);
+                            setUserDropdownOpen(false);
+                          }}
+                          className="flex w-full items-center justify-between px-3.5 py-2 text-left text-xs hover:bg-sky-50/70 transition"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#1d1d1f] truncate">{u.name}</div>
+                            <div className="text-[11px] text-[#86868b] truncate">
+                              {u.email}
+                              {u.departmentName ? ` · ${u.departmentName}` : ''}
+                            </div>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-white border border-black/[0.08] divide-y divide-black/[0.05] text-[13px]">
+            <div className="px-4 py-2.5 flex items-center gap-3">
+              <label className="text-[#86868b] text-xs w-24 shrink-0">
+                역할 <span className="text-[#ff3b30]">*</span>
+              </label>
+              <div className="flex-1 min-w-0">
+                <SelectDropdown
+                  size="sm"
+                  fullWidth
+                  value={roleType}
+                  onChange={setRoleType}
+                  options={ROLE_OPTIONS}
+                />
+              </div>
+            </div>
+
+            <div className="px-4 py-2.5 flex items-center gap-3">
+              <label className="text-[#86868b] text-xs w-24 shrink-0">적용 그룹</label>
+              <div className="flex-1 min-w-0">
+                <SelectDropdown
+                  size="sm"
+                  fullWidth
+                  value={siteId}
+                  onChange={setSiteId}
+                  options={siteOptions}
+                />
+              </div>
+            </div>
           </div>
         </form>
       </ConsoleModal>

@@ -13,6 +13,7 @@ interface ConsoleModalProps {
   footer?: React.ReactNode;
   maxWidthClass?: string;
   closeDisabled?: boolean;
+  closeOnBackdrop?: boolean;
   children: React.ReactNode;
 }
 
@@ -26,6 +27,7 @@ export function ConsoleModal({
   footer,
   maxWidthClass = 'max-w-lg',
   closeDisabled = false,
+  closeOnBackdrop = false,
   children,
 }: ConsoleModalProps) {
   useEffect(() => {
@@ -45,7 +47,7 @@ export function ConsoleModal({
     <div
       className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
       onClick={() => {
-        if (!closeDisabled) onClose();
+        if (closeOnBackdrop && !closeDisabled) onClose();
       }}
       role="dialog"
       aria-modal="true"

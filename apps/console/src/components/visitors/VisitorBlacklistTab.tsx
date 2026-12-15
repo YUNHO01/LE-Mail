@@ -179,62 +179,81 @@ export const VisitorBlacklistTab: React.FC<VisitorBlacklistTabProps> = ({ onBann
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title="방문 제한자 등록"
+        subtitle="출입 제한 대상자(블랙리스트)의 인적 사항 및 제한 사유를 등록합니다."
         icon={<ShieldAlert className="h-4 w-4" />}
         iconBgClassName="bg-rose-100 text-rose-600"
+        maxWidthClass="max-w-lg"
         closeDisabled={saving}
+        closeOnBackdrop={false}
         footer={
-          <div className="flex justify-end gap-2">
+          <>
             <button
               type="button"
               onClick={() => setModalOpen(false)}
               disabled={saving}
-              className="btn btn-secondary"
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
             >
               취소
             </button>
-            <button type="submit" form="blacklist-form" disabled={saving} className="btn btn-danger">
+            <button
+              type="submit"
+              form="blacklist-form"
+              disabled={saving}
+              className="rounded-lg bg-rose-600 px-5 py-2 text-xs font-medium text-white hover:bg-rose-700 shadow-xs transition active:scale-[0.98] disabled:opacity-60"
+            >
               {saving ? '등록 중...' : '등록'}
             </button>
-          </div>
+          </>
         }
       >
-        <form id="blacklist-form" onSubmit={handleCreate} className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">이름 *</label>
-            <input
-              type="text"
-              value={visitorName}
-              onChange={(e) => setVisitorName(e.target.value)}
-              className="form-input w-full"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">이메일</label>
+        <form id="blacklist-form" onSubmit={handleCreate} className="p-6 space-y-4">
+          <div className="rounded-2xl bg-white border border-black/[0.08] divide-y divide-black/[0.05] text-[13px]">
+            <div className="px-4 py-2.5 flex items-center gap-3">
+              <label className="text-[#86868b] text-xs w-20 shrink-0">
+                이름 <span className="text-[#ff3b30]">*</span>
+              </label>
+              <input
+                type="text"
+                value={visitorName}
+                onChange={(e) => setVisitorName(e.target.value)}
+                placeholder="제한 대상자 성명"
+                className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+              />
+            </div>
+
+            <div className="px-4 py-2.5 flex items-center gap-3">
+              <label className="text-[#86868b] text-xs w-20 shrink-0">이메일</label>
               <input
                 type="email"
                 value={visitorEmail}
                 onChange={(e) => setVisitorEmail(e.target.value)}
-                className="form-input w-full"
+                placeholder="example@company.com (선택)"
+                className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">연락처</label>
+
+            <div className="px-4 py-2.5 flex items-center gap-3">
+              <label className="text-[#86868b] text-xs w-20 shrink-0">연락처</label>
               <input
                 type="text"
                 value={visitorPhone}
                 onChange={(e) => setVisitorPhone(e.target.value)}
-                className="form-input w-full"
+                placeholder="010-1234-5678 (선택)"
+                className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
               />
             </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#1d1d1f] mb-1">제한 사유 *</label>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[#1d1d1f]">
+              제한 사유 <span className="text-[#ff3b30]">*</span>
+            </label>
             <textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               rows={3}
-              className="form-textarea w-full"
+              placeholder="방문 제한 등록 사유를 입력하세요."
+              className="w-full rounded-xl border border-black/[0.12] bg-white px-3.5 py-2.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none resize-none transition"
             />
           </div>
         </form>
