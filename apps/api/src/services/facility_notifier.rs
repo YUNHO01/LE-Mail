@@ -284,12 +284,16 @@ pub fn build_booking_terminated_mail(info: &BookingTerminatedNotification) -> Fa
     }
 }
 
-async fn send_facility_mail_to_user(
+pub async fn send_internal_notification_mail(
     state: &AppState,
     user_id: &str,
     email: &str,
     name: &str,
-    content: &FacilityMailContent,
+    sender_label: &str,
+    id_prefix: &str,
+    subject: &str,
+    text_body: &str,
+    html_body: &str,
 ) -> Result<(), String> {
     let domain = email
         .split_once('@')
@@ -297,7 +301,7 @@ async fn send_facility_mail_to_user(
         .filter(|d| !d.trim().is_empty())
         .unwrap_or("lemail.local");
     let sender_addr = format!("noreply@{domain}");
-    let from_mb: Mailbox = format!("LEMail 시설예약 <{sender_addr}>")
+    let from_mb: Mailbox = format!("{sender_label} <{sender_addr}>")
         .parse()
         .or_else(|_| sender_addr.parse())
         .map_err(|e| format!("Invalid sender: {e}"))?;
@@ -309,21 +313,21 @@ async fn send_facility_mail_to_user(
     let msg = Message::builder()
         .from(from_mb)
         .to(to_mb)
-        .subject(&content.subject)
+        .subject(subject)
         .multipart(
             MultiPart::alternative()
                 .singlepart(
                     SinglePart::builder()
                         .header(ContentType::TEXT_PLAIN)
-                        .body(content.text_body.clone()),
+                        .body(text_body.to_string()),
                 )
                 .singlepart(
                     SinglePart::builder()
                         .header(ContentType::TEXT_HTML)
-                        .body(content.html_body.clone()),
+                        .body(html_body.to_string()),
                 ),
         )
-        .map_err(|e| format!("Failed to build facility mail: {e}"))?;
+        .map_err(|e| format!("Failed to build notification mail: {e}"))?;
 
     let eml_bytes = msg.formatted();
     let mail_id = uuid::Uuid::new_v4().to_string();
@@ -340,7 +344,7 @@ async fn send_facility_mail_to_user(
         .await
         .map_err(|e| format!("Archive write failed: {e}"))?;
 
-    let rfc_id = format!("<facility-{mail_id}@{domain}>");
+    let rfc_id = format!("<{id_prefix}-{mail_id}@{domain}>");
     sqlx::query(
         "INSERT INTO `mail_message` (`id`, `direction`, `message_id`, `sender`, `subject`, `raw_file_path`, `status`)
          VALUES (?, 'INBOUND', ?, ?, ?, ?, 'PROCESSED')",
@@ -348,7 +352,7 @@ async fn send_facility_mail_to_user(
     .bind(&mail_id)
     .bind(&rfc_id)
     .bind(&sender_addr)
-    .bind(&content.subject)
+    .bind(subject)
     .bind(eml_path.to_string_lossy().to_string())
     .execute(&state.db)
     .await
@@ -363,7 +367,7 @@ async fn send_facility_mail_to_user(
     .await
     {
         tracing::warn!(
-            "시설 알림 mail_recipient 삽입 실패 (mail_id={mail_id}, email={email}): {e}"
+            "내부 알림 mail_recipient 삽입 실패 (mail_id={mail_id}, email={email}): {e}"
         );
     }
 
@@ -391,7 +395,7 @@ async fn send_facility_mail_to_user(
             .await
             {
                 tracing::warn!(
-                    "시설 알림 user_mail 삽입 실패 (mail_id={mail_id}, user_id={user_id}): {e}"
+                    "내부 알림 user_mail 삽입 실패 (mail_id={mail_id}, user_id={user_id}): {e}"
                 );
             } else if let Err(e) = sqlx::query(
                 "UPDATE `mail_folder` SET `uidnext` = `uidnext` + 1 WHERE `id` = ?",
@@ -401,19 +405,73 @@ async fn send_facility_mail_to_user(
             .await
             {
                 tracing::warn!(
-                    "시설 알림 mail_folder uidnext 갱신 실패 (folder_id={folder_id}): {e}"
+                    "내부 알림 mail_folder uidnext 갱신 실패 (folder_id={folder_id}): {e}"
                 );
             }
         }
         Ok(None) => {
-            tracing::warn!("시설 알림 INBOX 폴더를 찾을 수 없습니다 (user_id={user_id})");
+            tracing::warn!("내부 알림 INBOX 폴더를 찾을 수 없습니다 (user_id={user_id})");
         }
         Err(e) => {
-            tracing::warn!("시설 알림 INBOX 조회 실패 (user_id={user_id}): {e}");
+            tracing::warn!("내부 알림 INBOX 조회 실패 (user_id={user_id}): {e}");
         }
     }
 
     Ok(())
+}
+
+async fn send_facility_mail_to_user(
+    state: &AppState,
+    user_id: &str,
+    email: &str,
+    name: &str,
+    content: &FacilityMailContent,
+) -> Result<(), String> {
+    send_internal_notification_mail(
+        state,
+        user_id,
+        email,
+        name,
+        "LEMail 시설예약",
+        "facility",
+        &content.subject,
+        &content.text_body,
+        &content.html_body,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_facility_notification(
+    state: &AppState,
+    user_id: &str,
+    email: &str,
+    name: &str,
+    channel: &str,
+    push_enabled: bool,
+    mail_content: &FacilityMailContent,
+    push_payload: &serde_json::Value,
+    label: &str,
+    booking_id: &str,
+) {
+    if matches!(channel, "EMAIL" | "BOTH") {
+        if let Err(e) = send_facility_mail_to_user(state, user_id, email, name, mail_content).await
+        {
+            tracing::warn!(
+                "{label} 메일 발송 실패 (booking_id={booking_id}, user_id={user_id}): {e}"
+            );
+        }
+    }
+
+    if matches!(channel, "PUSH" | "BOTH") && push_enabled {
+        let (_sent, failed) =
+            webpush::send_web_push_to_user(&state.db, &state.crypto, user_id, push_payload).await;
+        if failed > 0 {
+            tracing::warn!(
+                "{label} WebPush 일부 실패 (booking_id={booking_id}, user_id={user_id}, failed={failed})"
+            );
+        }
+    }
 }
 
 pub async fn notify_approval_requested(
@@ -422,7 +480,7 @@ pub async fn notify_approval_requested(
     info: ApprovalRequestNotification,
 ) {
     let rows = match sqlx::query(
-        "SELECT u.`id`, u.`email`, u.`name`
+        "SELECT u.`id`, u.`email`, u.`name`, u.`calendar_notify_channel`, u.`push_enabled`
          FROM `facility_managers` fm
          INNER JOIN `user` u ON u.`id` = fm.`user_id` AND u.`tenant_id` = fm.`tenant_id`
          WHERE fm.`tenant_id` = ?
@@ -467,23 +525,26 @@ pub async fn notify_approval_requested(
         if uid.is_empty() || email.is_empty() {
             continue;
         }
+        let channel: String = row
+            .try_get::<Option<String>, _>("calendar_notify_channel")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "BOTH".to_string());
+        let push_enabled: bool = row.try_get("push_enabled").unwrap_or(true);
 
-        if let Err(e) = send_facility_mail_to_user(&state, &uid, &email, &name, &mail_content).await
-        {
-            tracing::warn!(
-                "시설 예약 승인 요청 메일 발송 실패 (booking_id={}, user_id={uid}): {e}",
-                info.booking_id
-            );
-        }
-
-        let (_sent, failed) =
-            webpush::send_web_push_to_user(&state.db, &state.crypto, &uid, &push_payload).await;
-        if failed > 0 {
-            tracing::warn!(
-                "시설 예약 승인 요청 WebPush 일부 실패 (booking_id={}, user_id={uid}, failed={failed})",
-                info.booking_id
-            );
-        }
+        dispatch_facility_notification(
+            &state,
+            &uid,
+            &email,
+            &name,
+            &channel,
+            push_enabled,
+            &mail_content,
+            &push_payload,
+            "시설 예약 승인 요청",
+            &info.booking_id,
+        )
+        .await;
     }
 }
 
@@ -493,7 +554,7 @@ pub async fn notify_booking_approved(
     info: BookingApprovedNotification,
 ) {
     let row = match sqlx::query(
-        "SELECT `id`, `email`, `name`, `is_active`
+        "SELECT `id`, `email`, `name`, `is_active`, `calendar_notify_channel`, `push_enabled`
          FROM `user`
          WHERE `id` = ? AND `tenant_id` = ?
          LIMIT 1",
@@ -527,14 +588,14 @@ pub async fn notify_booking_approved(
         return;
     }
 
-    let mail_content = build_booking_approved_mail(&info);
-    if let Err(e) = send_facility_mail_to_user(&state, &uid, &email, &name, &mail_content).await {
-        tracing::warn!(
-            "시설 예약 확정 메일 발송 실패 (booking_id={}, user_id={uid}): {e}",
-            info.booking_id
-        );
-    }
+    let channel: String = row
+        .try_get::<Option<String>, _>("calendar_notify_channel")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "BOTH".to_string());
+    let push_enabled: bool = row.try_get("push_enabled").unwrap_or(true);
 
+    let mail_content = build_booking_approved_mail(&info);
     let time_range = format_booking_time_range(&info.start_at, &info.end_at, &info.timezone);
     let push_payload = serde_json::json!({
         "type": "FACILITY_BOOKING_APPROVED",
@@ -543,14 +604,19 @@ pub async fn notify_booking_approved(
         "url": "/desk/facilities",
         "tag": format!("facility-booking-{}", info.booking_id),
     });
-    let (_sent, failed) =
-        webpush::send_web_push_to_user(&state.db, &state.crypto, &uid, &push_payload).await;
-    if failed > 0 {
-        tracing::warn!(
-            "시설 예약 확정 WebPush 일부 실패 (booking_id={}, user_id={uid}, failed={failed})",
-            info.booking_id
-        );
-    }
+    dispatch_facility_notification(
+        &state,
+        &uid,
+        &email,
+        &name,
+        &channel,
+        push_enabled,
+        &mail_content,
+        &push_payload,
+        "시설 예약 확정",
+        &info.booking_id,
+    )
+    .await;
 }
 
 pub async fn notify_booking_terminated(
@@ -559,7 +625,7 @@ pub async fn notify_booking_terminated(
     info: BookingTerminatedNotification,
 ) {
     let row = match sqlx::query(
-        "SELECT `id`, `email`, `name`, `is_active`
+        "SELECT `id`, `email`, `name`, `is_active`, `calendar_notify_channel`, `push_enabled`
          FROM `user`
          WHERE `id` = ? AND `tenant_id` = ?
          LIMIT 1",
@@ -593,14 +659,14 @@ pub async fn notify_booking_terminated(
         return;
     }
 
-    let mail_content = build_booking_terminated_mail(&info);
-    if let Err(e) = send_facility_mail_to_user(&state, &uid, &email, &name, &mail_content).await {
-        tracing::warn!(
-            "시설 예약 반려/취소 메일 발송 실패 (booking_id={}, user_id={uid}): {e}",
-            info.booking_id
-        );
-    }
+    let channel: String = row
+        .try_get::<Option<String>, _>("calendar_notify_channel")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "BOTH".to_string());
+    let push_enabled: bool = row.try_get("push_enabled").unwrap_or(true);
 
+    let mail_content = build_booking_terminated_mail(&info);
     let (push_type, action_label) = match info.kind {
         BookingTerminationKind::Rejected => ("FACILITY_BOOKING_REJECTED", "반려"),
         BookingTerminationKind::Cancelled => ("FACILITY_BOOKING_CANCELLED", "취소"),
@@ -612,14 +678,19 @@ pub async fn notify_booking_terminated(
         "url": "/desk/facilities",
         "tag": format!("facility-booking-{}", info.booking_id),
     });
-    let (_sent, failed) =
-        webpush::send_web_push_to_user(&state.db, &state.crypto, &uid, &push_payload).await;
-    if failed > 0 {
-        tracing::warn!(
-            "시설 예약 반려/취소 WebPush 일부 실패 (booking_id={}, user_id={uid}, failed={failed})",
-            info.booking_id
-        );
-    }
+    dispatch_facility_notification(
+        &state,
+        &uid,
+        &email,
+        &name,
+        &channel,
+        push_enabled,
+        &mail_content,
+        &push_payload,
+        "시설 예약 반려/취소",
+        &info.booking_id,
+    )
+    .await;
 }
 
 #[cfg(test)]

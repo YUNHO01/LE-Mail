@@ -20,22 +20,58 @@ const STATUS_OPTIONS: SelectDropdownOption<string>[] = [
   { value: 'ALL', label: '전체 상태' },
   { value: 'REQUESTED', label: '승인 대기' },
   { value: 'APPROVED', label: '방문 확정' },
-  { value: 'CHECKED_IN', label: '입실 중' },
-  { value: 'CHECKED_OUT', label: '퇴실 완료' },
+  { value: 'CHECKED_IN', label: '체크인 중' },
+  { value: 'CHECKED_OUT', label: '체크아웃 완료' },
   { value: 'REJECTED', label: '반려' },
   { value: 'CANCELLED', label: '취소됨' },
   { value: 'NO_SHOW', label: '미방문' },
 ];
 
 const STATUS_BADGE: Record<string, { label: string; className: string }> = {
+  RECEPTION_PENDING: { label: '안내데스크 확인 대기', className: 'border-violet-200 bg-violet-50 text-violet-700' },
   REQUESTED: { label: '승인 대기', className: 'border-amber-200 bg-amber-50 text-amber-800' },
   APPROVED: { label: '방문 확정', className: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
-  CHECKED_IN: { label: '입실 중', className: 'border-sky-200 bg-sky-50 text-sky-700' },
-  CHECKED_OUT: { label: '퇴실 완료', className: 'border-slate-200 bg-slate-100 text-slate-700' },
+  CHECKED_IN: { label: '체크인 중', className: 'border-sky-200 bg-sky-50 text-sky-700' },
+  CHECKED_OUT: { label: '체크아웃 완료', className: 'border-slate-200 bg-slate-100 text-slate-700' },
   REJECTED: { label: '반려', className: 'border-rose-200 bg-rose-50 text-rose-700' },
   CANCELLED: { label: '취소됨', className: 'border-slate-200 bg-slate-100 text-slate-600' },
   NO_SHOW: { label: '미방문', className: 'border-orange-200 bg-orange-50 text-orange-700' },
 };
+
+const VISITOR_ROLE_LABEL_MAP: Record<string, string> = {
+  HOST: '접견인',
+  SECURITY: '보안담당자',
+  RECEPTION: '안내데스크',
+  ADMIN: '관리자',
+  VISITOR: '방문객',
+  SYSTEM: '시스템',
+};
+
+const VISITOR_ACTION_LABEL_MAP: Record<string, string> = {
+  CREATED: '방문 초청 등록',
+  WALK_IN_REGISTERED: '현장 방문 등록',
+  DISPATCHED_TO_HOST: '담당자 승인 요청',
+  HOST_APPROVED: '접견인 승인',
+  SECURITY_APPROVED: '보안담당자 승인',
+  APPROVED: '방문 승인',
+  REJECTED: '방문 반려',
+  CANCELLED: '방문 취소',
+  CHECKED_IN: '체크인 완료',
+  CHECKED_OUT: '체크아웃 완료',
+  CONSENT_SIGNED: '약관·서약서 동의',
+  NO_SHOW: '미방문 처리',
+  PII_MASKED: '개인정보 자동 파기',
+};
+
+function formatLocalDateTime(iso: string, withSeconds = false): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return iso.slice(0, withSeconds ? 19 : 16).replace('T', ' ');
+  }
+  const p = (n: number) => String(n).padStart(2, '0');
+  const base = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return withSeconds ? `${base}:${p(d.getSeconds())}` : base;
+}
 
 export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBanner }) => {
   const [siteId, setSiteId] = useState('');
@@ -101,7 +137,6 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
     const header = [
       '예약번호',
       '상태',
-      '방문 그룹',
       '방문 시설',
       '방문자',
       '소속',
@@ -113,13 +148,12 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
       [
         i.reservationCode,
         STATUS_BADGE[i.status]?.label || i.status,
-        i.siteName,
-        i.zoneName,
+        i.zoneName || '-',
         i.visitorName,
         i.visitorCompany || '',
         i.hostName,
         i.purpose,
-        i.plannedStartAt.slice(0, 16).replace('T', ' '),
+        formatLocalDateTime(i.plannedStartAt),
       ].join('\t'),
     );
     try {
@@ -138,28 +172,26 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
       headers: [
         '예약번호',
         '상태',
-        '방문 그룹',
         '방문 시설',
         '방문자',
         '소속',
         '접견인',
         '방문목적',
         '예정시작',
-        '입실시각',
-        '퇴실시각',
+        '체크인시각',
+        '체크아웃시각',
       ],
       rows: items.map((i) => [
         i.reservationCode,
         STATUS_BADGE[i.status]?.label || i.status,
-        i.siteName,
-        i.zoneName,
+        i.zoneName || '-',
         i.visitorName,
         i.visitorCompany || '',
         i.hostName,
         i.purpose,
-        i.plannedStartAt,
-        i.checkedInAt || '',
-        i.checkedOutAt || '',
+        formatLocalDateTime(i.plannedStartAt),
+        i.checkedInAt ? formatLocalDateTime(i.checkedInAt) : '',
+        i.checkedOutAt ? formatLocalDateTime(i.checkedOutAt) : '',
       ]),
     });
   };
@@ -303,7 +335,7 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
               <tr className="border-b border-slate-200/80 bg-slate-50 text-slate-600 font-medium select-none">
                 <th className="px-4 py-3 whitespace-nowrap">예약번호</th>
                 <th className="px-4 py-3 whitespace-nowrap">상태</th>
-                <th className="px-4 py-3 whitespace-nowrap">방문 그룹 / 시설</th>
+                <th className="px-4 py-3 whitespace-nowrap">방문 시설</th>
                 <th className="px-4 py-3 whitespace-nowrap">방문자 (소속)</th>
                 <th className="px-4 py-3 whitespace-nowrap">접견인</th>
                 <th className="px-4 py-3 whitespace-nowrap">방문 예정</th>
@@ -343,7 +375,7 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
                         </span>
                       </td>
                       <td className="px-4 py-2.5 whitespace-nowrap">
-                        {item.siteName} / {item.zoneName}
+                        {item.zoneName || '-'}
                       </td>
                       <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
                         {item.visitorName}
@@ -351,7 +383,7 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
                       </td>
                       <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">{item.hostName}</td>
                       <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
-                        {item.plannedStartAt.slice(0, 16).replace('T', ' ')}
+                        {formatLocalDateTime(item.plannedStartAt)}
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
@@ -435,10 +467,11 @@ export const VisitorLedgerTab: React.FC<VisitorLedgerTabProps> = ({ sites, onBan
               >
                 <div className="flex justify-between font-semibold text-[#1d1d1f]">
                   <span>
-                    [{l.actorRole}] {l.action}
+                    [{VISITOR_ROLE_LABEL_MAP[l.actorRole] || l.actorRole}]{' '}
+                    {VISITOR_ACTION_LABEL_MAP[l.action] || l.action}
                   </span>
                   <span className="text-[11px] font-normal text-[#86868b]">
-                    {l.createdAt.slice(0, 19).replace('T', ' ')}
+                    {formatLocalDateTime(l.createdAt, true)}
                   </span>
                 </div>
                 {l.reason && <div className="mt-1 text-[#6e6e73]">사유: {l.reason}</div>}

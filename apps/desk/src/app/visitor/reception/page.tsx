@@ -2,41 +2,59 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Building2,
   ClipboardList,
   Copy,
   ExternalLink,
+  FileText,
+  Loader2,
   LogIn,
   LogOut,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   Search,
   Send,
+  User,
   UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import type {
   ContactSearchResultDto,
   ReceptionDashboardSummaryDto,
+  VisitorRequestDetailDto,
   VisitorRequestDto,
   VisitorSiteDto,
   VisitorZoneDto,
 } from '@lemail/shared-types';
+import QRCode from 'qrcode';
 import { deskApi } from '../../../lib/deskApi';
 import { visitorApi } from '../../../lib/visitorApi';
 import { DatePicker } from '../../../components/common/DatePicker';
+import { QrCodeImage } from '../../../components/common/QrCodeImage';
 import { SelectDropdown, type SelectDropdownOption } from '../../../components/common/SelectDropdown';
 import { VISITOR_STATUS_BADGE } from '../../../components/visitor/VisitorDetailDrawer';
+import { VisitorDetailPane } from '../../../components/visitor/VisitorDetailPane';
+import { VisitorFacilityTreeSelect } from '../../../components/visitor/VisitorFacilityTreeSelect';
+
+function getTodayKst(): string {
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 3600 * 1000);
+  return kst.toISOString().slice(0, 10);
+}
 
 export default function VisitorReceptionPage() {
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(getTodayKst);
   const [siteId, setSiteId] = useState('');
   const [status, setStatus] = useState('ALL');
   const [search, setSearch] = useState('');
+
   const [sites, setSites] = useState<VisitorSiteDto[]>([]);
   const [zones, setZones] = useState<VisitorZoneDto[]>([]);
   const [summary, setSummary] = useState<ReceptionDashboardSummaryDto>({
-    date: '',
+    date: getTodayKst(),
     expectedCount: 0,
     checkedInCount: 0,
     checkedOutCount: 0,
@@ -44,20 +62,33 @@ export default function VisitorReceptionPage() {
   });
   const [items, setItems] = useState<VisitorRequestDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Check-in modal state
   const [checkInTarget, setCheckInTarget] = useState<VisitorRequestDto | null>(null);
   const [badgeNo, setBadgeNo] = useState('');
-  const [idVerified, setIdVerified] = useState(true);
-  const [devicesVerified, setDevicesVerified] = useState(true);
+  const [idVerified, setIdVerified] = useState(false);
+  const [devicesVerified, setDevicesVerified] = useState(false);
+
+  // Check-out modal state
+  const [checkOutTarget, setCheckOutTarget] = useState<VisitorRequestDetailDto | null>(null);
+  const [checkOutRefresh, setCheckOutRefresh] = useState<(() => Promise<void>) | null>(null);
+  const [badgeReturned, setBadgeReturned] = useState(false);
+  const [stickerIntact, setStickerIntact] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Walk-in modal state
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [wiSiteId, setWiSiteId] = useState('');
   const [wiZoneId, setWiZoneId] = useState('');
+  const [wiHostQuery, setWiHostQuery] = useState('');
+  const [wiHostResults, setWiHostResults] = useState<ContactSearchResultDto[]>([]);
   const [wiHostUserId, setWiHostUserId] = useState('');
+  const [wiHostLabel, setWiHostLabel] = useState('');
   const [wiName, setWiName] = useState('');
   const [wiCompany, setWiCompany] = useState('');
   const [wiEmail, setWiEmail] = useState('');
@@ -67,12 +98,11 @@ export default function VisitorReceptionPage() {
 
   // Walk-in QR modal state
   const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [qrSiteId, setQrSiteId] = useState('');
   const [qrInfo, setQrInfo] = useState<{ siteName: string; walkInUrl: string } | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
   const [qrCopied, setQrCopied] = useState(false);
 
-  // Dispatch Walk-in (안내데스크 확인 -> 담당자 지정 및 승인 요청) modal state
+  // Dispatch Walk-in modal state
   const [dispatchTarget, setDispatchTarget] = useState<VisitorRequestDto | null>(null);
   const [dHostQuery, setDHostQuery] = useState('');
   const [dHostResults, setDHostResults] = useState<ContactSearchResultDto[]>([]);
@@ -93,43 +123,71 @@ export default function VisitorReceptionPage() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [meta, res] = await Promise.all([
-        visitorApi.getMeta(),
-        visitorApi.getReceptionDashboard({
-          date,
-          siteId: siteId || undefined,
-          status,
-          search: search.trim() || undefined,
-        }),
-      ]);
-      setSites(meta.sites);
-      setZones(meta.zones);
-      setSummary(res.summary);
-      setItems(res.items);
-      if (!wiSiteId && meta.sites[0]) {
-        setWiSiteId(meta.sites[0].id);
-        setWiZoneId(meta.zones.find((z) => z.siteId === meta.sites[0].id)?.id || '');
+  const loadDashboard = useCallback(
+    async (silent = false) => {
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
       }
-    } catch (err) {
-      setToast({
-        type: 'error',
-        message: err instanceof Error ? err.message : '안내데스크 현황을 불러오지 못했습니다.',
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [date, siteId, status, search, wiSiteId]);
+      try {
+        const [meta, res] = await Promise.all([
+          visitorApi.getMeta(),
+          visitorApi.getReceptionDashboard({
+            date,
+            siteId: siteId || undefined,
+            status,
+            search: search.trim() || undefined,
+          }),
+        ]);
+        setSites(meta.sites);
+        setZones(meta.zones);
+        setSummary(res.summary);
+        setItems(res.items);
+        setSelectedId((prev) => {
+          if (prev && res.items.some((i) => i.id === prev)) return prev;
+          return res.items[0]?.id ?? null;
+        });
+        if (!wiSiteId && meta.sites[0]) {
+          setWiSiteId(meta.sites[0].id);
+          setWiZoneId(meta.zones.find((z) => z.siteId === meta.sites[0].id)?.id || '');
+        }
+      } catch (err) {
+        setToast({
+          type: 'error',
+          message: err instanceof Error ? err.message : '안내데스크 현황을 불러오지 못했습니다.',
+        });
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [date, siteId, status, search, wiSiteId],
+  );
 
   useEffect(() => {
-    loadDashboard();
+    void loadDashboard();
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (!walkInOpen) return;
+    const q = wiHostQuery.trim();
+    if (!q) {
+      setWiHostResults([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      deskApi
+        .searchContacts(q)
+        .then((res) => setWiHostResults(res.filter((c) => c.source === 'SYSTEM_USER').slice(0, 15)))
+        .catch(() => setWiHostResults([]));
+    }, 200);
+    return () => clearTimeout(t);
+  }, [walkInOpen, wiHostQuery]);
 
   const handleCheckIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!checkInTarget) return;
+    if (!checkInTarget || !idVerified || !devicesVerified) return;
     setSubmitting(true);
     try {
       await visitorApi.checkIn(checkInTarget.id, {
@@ -137,10 +195,13 @@ export default function VisitorReceptionPage() {
         idVerified,
         devicesVerified,
       });
+      const targetName = checkInTarget.visitorName;
       setCheckInTarget(null);
       setBadgeNo('');
-      setToast({ type: 'success', message: `${checkInTarget.visitorName} 입실(체크인)이 완료되었습니다.` });
-      await loadDashboard();
+      setDetailRefreshKey((k) => k + 1);
+      window.dispatchEvent(new Event('visitor:refresh'));
+      setToast({ type: 'success', message: `${targetName} 체크인이 완료되었습니다.` });
+      await loadDashboard(true);
     } catch (err) {
       setToast({
         type: 'error',
@@ -151,16 +212,28 @@ export default function VisitorReceptionPage() {
     }
   };
 
-  const handleCheckOut = async (item: VisitorRequestDto) => {
+  const handleCheckOut = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkOutTarget || !badgeReturned || !stickerIntact) return;
+    setSubmitting(true);
     try {
-      await visitorApi.checkOut(item.id);
-      setToast({ type: 'success', message: `${item.visitorName} 퇴실(체크아웃)이 완료되었습니다.` });
-      await loadDashboard();
+      await visitorApi.checkOut(checkOutTarget.id);
+      const targetName = checkOutTarget.visitorName;
+      const refreshFn = checkOutRefresh;
+      setCheckOutTarget(null);
+      setCheckOutRefresh(null);
+      setDetailRefreshKey((k) => k + 1);
+      window.dispatchEvent(new Event('visitor:refresh'));
+      setToast({ type: 'success', message: `${targetName} 체크아웃이 완료되었습니다.` });
+      if (refreshFn) await refreshFn();
+      await loadDashboard(true);
     } catch (err) {
       setToast({
         type: 'error',
         message: err instanceof Error ? err.message : '체크아웃 처리 실패',
       });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -186,14 +259,20 @@ export default function VisitorReceptionPage() {
         devicesVerified: true,
       });
       setWalkInOpen(false);
+      setWiHostQuery('');
+      setWiHostResults([]);
+      setWiHostUserId('');
+      setWiHostLabel('');
       setWiName('');
       setWiCompany('');
       setWiEmail('');
       setWiPhone('');
       setWiPurpose('');
       setWiBadge('');
-      setToast({ type: 'success', message: '현장 방문(Walk-in) 등록 및 입실 처리가 완료되었습니다.' });
-      await loadDashboard();
+      setToast({ type: 'success', message: '현장 방문(Walk-in) 등록 및 체크인 처리가 완료되었습니다.' });
+      setDetailRefreshKey((k) => k + 1);
+      window.dispatchEvent(new Event('visitor:refresh'));
+      await loadDashboard(true);
     } catch (err) {
       setToast({
         type: 'error',
@@ -215,8 +294,8 @@ export default function VisitorReceptionPage() {
     { value: 'REQUESTED', label: '승인 대기' },
     { value: 'APPROVED', label: '방문 확정' },
     { value: 'REJECTED', label: '반려' },
-    { value: 'CHECKED_IN', label: '입실 중' },
-    { value: 'CHECKED_OUT', label: '퇴실 완료' },
+    { value: 'CHECKED_IN', label: '체크인 중' },
+    { value: 'CHECKED_OUT', label: '체크아웃 완료' },
     { value: 'NO_SHOW', label: '미방문' },
   ];
 
@@ -226,7 +305,6 @@ export default function VisitorReceptionPage() {
       setToast({ type: 'error', message: '방문관리가 활성화된 사업장이 없습니다.' });
       return;
     }
-    setQrSiteId(sid);
     setQrModalOpen(true);
     setQrLoading(true);
     try {
@@ -243,6 +321,49 @@ export default function VisitorReceptionPage() {
       setQrModalOpen(false);
     } finally {
       setQrLoading(false);
+    }
+  };
+
+  const handlePrintWalkInQr = async () => {
+    if (!qrInfo?.walkInUrl) return;
+    try {
+      const dataUrl = await QRCode.toDataURL(qrInfo.walkInUrl, {
+        width: 1024,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#1d1d1f', light: '#ffffff' },
+      });
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      document.body.appendChild(iframe);
+      const doc = iframe.contentWindow?.document;
+      if (!doc) {
+        iframe.remove();
+        return;
+      }
+      doc.open();
+      doc.write(
+        `<!doctype html><html><head><title>현장 방문객 셀프 등록 QR</title><style>@page{margin:12mm;}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff;}img{width:140mm;height:140mm;max-width:85vw;max-height:85vh;object-fit:contain;display:block;}</style></head><body><img id="qr-img" src="${dataUrl}" alt="현장 방문객 셀프 등록 QR" /></body></html>`,
+      );
+      doc.close();
+      const img = doc.getElementById('qr-img') as HTMLImageElement | null;
+      const triggerPrint = () => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        setTimeout(() => iframe.remove(), 1000);
+      };
+      if (img && !img.complete) {
+        img.onload = triggerPrint;
+      } else {
+        triggerPrint();
+      }
+    } catch {
+      setToast({ type: 'error', message: 'QR 인쇄 준비에 실패했습니다.' });
     }
   };
 
@@ -296,11 +417,13 @@ export default function VisitorReceptionPage() {
         companionCount: dCompanionCount,
       });
       setDispatchTarget(null);
+      setDetailRefreshKey((k) => k + 1);
+      window.dispatchEvent(new Event('visitor:refresh'));
       setToast({
         type: 'success',
         message: '담당자에게 방문 승인 요청 및 알림을 전송했습니다.',
       });
-      await loadDashboard();
+      await loadDashboard(true);
     } catch (err) {
       setToast({
         type: 'error',
@@ -311,204 +434,290 @@ export default function VisitorReceptionPage() {
     }
   };
 
+  const renderReceptionActions = (
+    detail: VisitorRequestDetailDto,
+    { refresh }: { refresh: () => Promise<void> },
+  ) => {
+    return (
+      <div className="flex items-center gap-1.5">
+        {(detail.status === 'RECEPTION_PENDING' || detail.status === 'REQUESTED') && (
+          <button
+            type="button"
+            onClick={() => openDispatchModal(detail)}
+            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] transition hover:bg-[#0071e3]/10 hover:text-[#0071e3]"
+          >
+            <Send className="h-3.5 w-3.5 text-[#0071e3]" />
+            <span>담당자 지정</span>
+          </button>
+        )}
+        {detail.status === 'APPROVED' && (
+          <button
+            type="button"
+            onClick={() => {
+              setCheckInTarget(detail);
+              setBadgeNo('');
+              setIdVerified(false);
+              setDevicesVerified(false);
+            }}
+            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] transition hover:bg-[#0071e3]/10 hover:text-[#0071e3]"
+          >
+            <LogIn className="h-3.5 w-3.5 text-[#0071e3]" />
+            <span>체크인</span>
+          </button>
+        )}
+        {detail.status === 'CHECKED_IN' && (
+          <button
+            type="button"
+            onClick={() => {
+              setCheckOutTarget(detail);
+              setCheckOutRefresh(() => refresh);
+              setBadgeReturned(false);
+              setStickerIntact(false);
+            }}
+            className="inline-flex h-7 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] transition hover:bg-black/[0.05] hover:text-[#1d1d1f]"
+          >
+            <LogOut className="h-3.5 w-3.5 text-[#6e6e73]" />
+            <span>체크아웃</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const statCards = [
+    {
+      label: '방문 예정',
+      value: summary.expectedCount,
+      filterStatus: 'APPROVED',
+      color: 'text-[#0071e3]',
+      dot: 'bg-[#0071e3]',
+    },
+    {
+      label: '체크인 중',
+      value: summary.checkedInCount,
+      filterStatus: 'CHECKED_IN',
+      color: 'text-emerald-600',
+      dot: 'bg-emerald-500',
+    },
+    {
+      label: '체크아웃 완료',
+      value: summary.checkedOutCount,
+      filterStatus: 'CHECKED_OUT',
+      color: 'text-slate-700',
+      dot: 'bg-slate-400',
+    },
+    {
+      label: '미방문 (No-Show)',
+      value: summary.noShowCount,
+      filterStatus: 'NO_SHOW',
+      color: 'text-orange-600',
+      dot: 'bg-orange-500',
+    },
+  ];
+
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.08] bg-white px-5 py-3.5 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <ClipboardList className="h-5 w-5 text-[#0071e3]" />
+    <div className="flex h-full w-full overflow-hidden bg-white">
+      {/* 좌측 목록 패널 */}
+      <section className="flex h-full w-full md:w-[340px] lg:w-[360px] xl:w-[395px] shrink-0 flex-col border-r border-black/[0.08] bg-white">
+        <div className="flex items-start justify-between border-b border-black/[0.06] px-4 pt-3.5 pb-2.5">
           <div>
-            <h1 className="text-base font-bold text-[#1d1d1f] leading-tight">방문 리셉션</h1>
-            <p className="text-[11px] text-[#86868b]">
-              당일 방문 예정자 확인, QR/예약번호 체크인·체크아웃 및 현장 Walk-in 등록을 처리합니다.
+            <h1 className="text-lg font-bold text-[#1d1d1f] leading-tight">안내데스크</h1>
+            <p className="mt-0.5 text-[11px] text-[#86868b]">
+              당일 {items.length}건 · 체크인·체크아웃 및 현장 등록
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={loadDashboard}
-            className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-3 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.03] transition"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>새로고침</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void openQrModal()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0071e3]/30 bg-[#0071e3]/5 px-3 py-1.5 text-xs font-semibold text-[#0071e3] hover:bg-[#0071e3]/10 transition"
-          >
-            <QrCode className="h-4 w-4" />
-            <span>현장 등록 QR</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setWalkInOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0077ed] transition"
-          >
-            <Plus className="h-4 w-4" />
-            <span>현장 방문(Walk-in)</span>
-          </button>
-        </div>
-      </div>
-
-      {toast && (
-        <div className="px-5 pt-3 shrink-0">
-          <div
-            className={`rounded-xl border px-4 py-2 text-xs font-medium ${
-              toast.type === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-rose-200 bg-rose-50 text-rose-700'
-            }`}
-          >
-            {toast.message}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void openQrModal()}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#0071e3] hover:bg-[#0071e3]/10 transition"
+              title="현장 등록 QR"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span>QR</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWalkInOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#0071e3] hover:bg-[#0071e3]/10 transition"
+              title="현장 방문 등록"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>현장 방문</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadDashboard(true)}
+              disabled={refreshing || loading}
+              className="rounded-lg p-1.5 text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition disabled:opacity-50"
+              aria-label="새로고침"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing || loading ? 'animate-spin text-[#0071e3]' : ''}`}
+              />
+            </button>
           </div>
         </div>
-      )}
 
-      {/* 요약 카드 4종 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 px-5 pt-4 shrink-0">
-        {[
-          { label: '방문 예정', value: summary.expectedCount, color: 'text-[#0071e3]' },
-          { label: '입실 중', value: summary.checkedInCount, color: 'text-emerald-600' },
-          { label: '퇴실 완료', value: summary.checkedOutCount, color: 'text-slate-700' },
-          { label: '미방문 (No-Show)', value: summary.noShowCount, color: 'text-orange-600' },
-        ].map((card) => (
-          <div
-            key={card.label}
-            className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 px-4 py-3"
-          >
-            <div className="text-[11px] font-medium text-[#86868b]">{card.label}</div>
-            <div className={`mt-1 text-2xl font-bold ${card.color}`}>{card.value}</div>
+        {/* 요약 카드 */}
+        <div className="grid grid-cols-1 gap-1.5 border-b border-black/[0.06] px-3 py-2.5">
+          {statCards.map((card) => {
+            const active = status === card.filterStatus;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => setStatus((prev) => (prev === card.filterStatus ? 'ALL' : card.filterStatus))}
+                className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                  active
+                    ? 'border-[#0071e3]/40 bg-[#0071e3]/[0.06]'
+                    : 'border-black/[0.06] bg-[#f5f5f7]/60 hover:bg-[#f5f5f7]'
+                }`}
+              >
+                <span className="flex items-center gap-2 text-xs font-semibold text-[#1d1d1f]">
+                  <span className={`h-2 w-2 rounded-full ${card.dot}`} />
+                  <span>{card.label}</span>
+                </span>
+                <span className={`text-sm font-bold ${card.color}`}>
+                  {card.value}
+                  <span className="ml-0.5 text-[11px] font-medium text-[#86868b]">건</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 필터 */}
+        <div className="space-y-2 border-b border-black/[0.06] px-3 py-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <DatePicker size="sm" value={date} onChange={setDate} placeholder="조회 일자" />
+            <SelectDropdown size="sm" fullWidth value={siteId} options={siteOptions} onChange={setSiteId} />
           </div>
-        ))}
-      </div>
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#86868b]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="QR/예약번호/방문자명 검색"
+                className="w-full rounded-lg border border-black/[0.1] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none"
+              />
+            </div>
+            <div className="w-28 shrink-0">
+              <SelectDropdown size="sm" fullWidth value={status} options={statusOptions} onChange={setStatus} />
+            </div>
+          </div>
+        </div>
 
-      {/* 필터 바 */}
-      <div className="flex flex-wrap items-center gap-2 px-5 py-3 shrink-0">
-        <div className="w-[148px]">
-          <DatePicker size="sm" value={date} onChange={setDate} placeholder="조회 일자" />
+        {toast && (
+          <div className="px-3 pt-2 shrink-0">
+            <div
+              className={`rounded-xl border px-3 py-2 text-[11px] font-medium ${
+                toast.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-rose-200 bg-rose-50 text-rose-700'
+              }`}
+            >
+              {toast.message}
+            </div>
+          </div>
+        )}
+
+        {/* 목록 */}
+        <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-1">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-12 text-xs text-[#86868b]">
+              <Loader2 className="mb-2 h-5 w-5 animate-spin text-[#0071e3]" />
+              <span>불러오는 중...</span>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="py-12 px-4 text-center text-xs text-[#86868b]">
+              <ClipboardList className="mx-auto mb-2 h-7 w-7 text-[#86868b]/50" />
+              <p className="font-semibold text-[#1d1d1f]">해당 조건의 방문객이 없습니다</p>
+            </div>
+          ) : (
+            items.map((item) => {
+              const badge = VISITOR_STATUS_BADGE[item.status] || {
+                label: item.status,
+                className: 'border-slate-200 bg-slate-100 text-slate-700',
+              };
+              const isSelected = selectedId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    setMobileDetailOpen(true);
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
+                    isSelected
+                      ? 'border-[#0071e3]/40 bg-[#0071e3]/[0.06]'
+                      : 'border-transparent hover:bg-[#f5f5f7]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-[#1d1d1f]">
+                      {item.visitorName}
+                      {item.visitorCompany ? ` (${item.visitorCompany})` : ''}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-[#86868b]">
+                        {item.plannedStartAt.slice(11, 16)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-1 truncate text-[11px] text-[#424245]">
+                    {item.purpose}
+                    {item.passBadgeNumber ? ` · 방문증 ${item.passBadgeNumber}` : ''}
+                  </div>
+                  <div className="mt-1 flex items-center gap-1 text-[10px] text-[#86868b]">
+                    <Building2 className="h-3 w-3 shrink-0" />
+                    <span className="truncate">
+                      {item.siteName} · {item.zoneName || '미지정'} ·{' '}
+                      {item.hostName || item.requestedHostName || '-'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
         </div>
-        <div className="w-40">
-          <SelectDropdown size="sm" fullWidth value={siteId} options={siteOptions} onChange={setSiteId} />
+
+        <div className="flex items-center justify-between border-t border-black/[0.06] bg-[#f5f5f7]/40 px-4 py-2 text-[11px] text-[#6e6e73] shrink-0">
+          <span>{items.length > 0 ? `총 ${items.length}건` : '0건'}</span>
+          <span className="font-mono">{date}</span>
         </div>
-        <div className="w-32">
-          <SelectDropdown size="sm" fullWidth value={status} options={statusOptions} onChange={setStatus} />
-        </div>
-        <div className="relative flex-1 min-w-[200px] max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#86868b]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="QR/예약번호/방문자명 검색"
-            className="w-full rounded-lg border border-black/[0.1] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] focus:border-[#0071e3] focus:outline-none"
+      </section>
+
+      {/* 우측 인라인 상세 & 입·퇴실 패널 (데스크톱) */}
+      <section className="hidden md:flex flex-1 flex-col min-w-0 h-full bg-white">
+        <VisitorDetailPane
+          requestId={selectedId}
+          refreshKey={detailRefreshKey}
+          hideAddContact
+          renderActions={renderReceptionActions}
+        />
+      </section>
+
+      {/* 모바일 상세 오버레이 */}
+      {mobileDetailOpen && selectedId && (
+        <div className="fixed inset-0 z-40 bg-white md:hidden">
+          <VisitorDetailPane
+            requestId={selectedId}
+            refreshKey={detailRefreshKey}
+            hideAddContact
+            onCloseMobile={() => setMobileDetailOpen(false)}
+            renderActions={renderReceptionActions}
           />
         </div>
-      </div>
-
-      {/* 목록 */}
-      <div className="flex-1 overflow-y-auto px-5 pb-5">
-        <div className="rounded-xl border border-black/[0.08] bg-white overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-black/[0.06] bg-[#f5f5f7]/70 text-[11px] font-semibold text-[#6e6e73]">
-              <tr>
-                <th className="px-4 py-2.5">예약번호</th>
-                <th className="px-4 py-2.5">상태</th>
-                <th className="px-4 py-2.5">방문자 (소속)</th>
-                <th className="px-4 py-2.5">접견인</th>
-                <th className="px-4 py-2.5">방문 장소</th>
-                <th className="px-4 py-2.5">방문증</th>
-                <th className="px-4 py-2.5 text-right">입·퇴실 처리</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-black/[0.04]">
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-[#86868b]">
-                    불러오는 중...
-                  </td>
-                </tr>
-              ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-[#86868b]">
-                    해당 조건의 방문객이 없습니다.
-                  </td>
-                </tr>
-              ) : (
-                items.map((item) => {
-                  const badge = VISITOR_STATUS_BADGE[item.status] || {
-                    label: item.status,
-                    className: 'border-slate-200 bg-slate-100 text-slate-700',
-                  };
-                  return (
-                    <tr key={item.id} className="hover:bg-[#f5f5f7]/50">
-                      <td className="px-4 py-3 font-mono text-[11px]">{item.reservationCode}</td>
-                      <td className="px-4 py-3">
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.className}`}>
-                          {badge.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-[#1d1d1f]">
-                        {item.visitorName}
-                        {item.visitorCompany ? ` (${item.visitorCompany})` : ''}
-                      </td>
-                      <td className="px-4 py-3">
-                        {item.hostName || item.requestedHostName || '-'}
-                      </td>
-                      <td className="px-4 py-3">
-                        {item.siteName} / {item.zoneName || '미지정'}
-                        {item.status === 'REJECTED' && item.terminatedReason && (
-                          <div className="text-[10px] text-rose-600 truncate max-w-[180px]">
-                            사유: {item.terminatedReason}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-mono">{item.passBadgeNumber || '-'}</td>
-                      <td className="px-4 py-3 text-right space-x-1.5">
-                        {(item.status === 'RECEPTION_PENDING' || item.status === 'REQUESTED') && (
-                          <button
-                            type="button"
-                            onClick={() => openDispatchModal(item)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
-                          >
-                            <Send className="h-3 w-3" />
-                            <span>담당자 지정·요청</span>
-                          </button>
-                        )}
-                        {item.status === 'APPROVED' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCheckInTarget(item);
-                              setBadgeNo('');
-                              setIdVerified(true);
-                              setDevicesVerified(true);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#0071e3] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0077ed]"
-                          >
-                            <LogIn className="h-3 w-3" />
-                            <span>체크인</span>
-                          </button>
-                        )}
-                        {item.status === 'CHECKED_IN' && (
-                          <button
-                            type="button"
-                            onClick={() => handleCheckOut(item)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
-                          >
-                            <LogOut className="h-3 w-3" />
-                            <span>체크아웃</span>
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      )}
 
       {/* 현장 등록 QR 모달 */}
       {qrModalOpen && (
@@ -530,26 +739,16 @@ export default function VisitorReceptionPage() {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {sites.length > 1 && (
-              <div className="text-left">
-                <SelectDropdown
-                  size="sm"
-                  fullWidth
-                  value={qrSiteId}
-                  onChange={(val) => void openQrModal(val)}
-                  options={sites.map((s) => ({ value: s.id, label: s.name }))}
-                />
-              </div>
-            )}
             {qrLoading ? (
               <div className="py-10 text-xs text-[#86868b]">QR 링크를 불러오는 중...</div>
             ) : qrInfo ? (
               <div className="space-y-3">
-                <div className="mx-auto flex h-44 w-44 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#0071e3]/30 bg-[#f5f5f7] p-4">
-                  <QrCode className="h-24 w-24 text-[#1d1d1f]" />
-                  <span className="mt-2 text-[11px] font-semibold text-[#0071e3]">
-                    {qrInfo.siteName}
-                  </span>
+                <div className="mx-auto flex flex-col items-center justify-center rounded-2xl border border-black/[0.08] bg-[#f5f5f7] p-4 w-fit">
+                  <QrCodeImage
+                    value={qrInfo.walkInUrl}
+                    size={168}
+                    alt="현장 방문객 셀프 등록 QR 코드"
+                  />
                 </div>
                 <p className="text-xs text-[#6e6e73]">
                   외부 방문객에게 아래 링크 또는 QR을 안내하여 직접 방문 정보를 등록하도록 안내하세요.
@@ -570,6 +769,14 @@ export default function VisitorReceptionPage() {
                   >
                     <Copy className="h-3.5 w-3.5" />
                     <span>{qrCopied ? '복사됨' : '링크 복사'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePrintWalkInQr()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 py-2 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>인쇄</span>
                   </button>
                   <a
                     href={qrInfo.walkInUrl}
@@ -765,7 +972,7 @@ export default function VisitorReceptionPage() {
               <div className="flex items-center gap-2">
                 <UserCheck className="h-4 w-4 text-[#0071e3]" />
                 <h3 className="text-sm font-semibold text-[#1d1d1f]">
-                  입실(체크인) 처리 - {checkInTarget.visitorName}
+                  체크인 - {checkInTarget.visitorName}
                 </h3>
               </div>
               <button type="button" onClick={() => setCheckInTarget(null)}>
@@ -824,10 +1031,93 @@ export default function VisitorReceptionPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="rounded-lg bg-[#0071e3] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0077ed]"
+                  disabled={submitting || !idVerified || !devicesVerified}
+                  className="rounded-lg bg-[#0071e3] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0077ed] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {submitting ? '처리 중...' : '입실 확정'}
+                  {submitting ? '처리 중...' : '체크인'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Check-out 모달 */}
+      {checkOutTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[2px] p-4"
+          onClick={() => !submitting && setCheckOutTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-black/[0.08] bg-[#f5f5f7] px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <LogOut className="h-4 w-4 text-[#1d1d1f]" />
+                <h3 className="text-sm font-semibold text-[#1d1d1f]">
+                  체크아웃 - {checkOutTarget.visitorName}
+                </h3>
+              </div>
+              <button type="button" onClick={() => !submitting && setCheckOutTarget(null)}>
+                <X className="h-4 w-4 text-[#86868b]" />
+              </button>
+            </div>
+            <form onSubmit={handleCheckOut} className="p-5 space-y-4 text-xs">
+              {checkOutTarget.passBadgeNumber && (
+                <div className="rounded-lg border border-black/[0.08] bg-[#f5f5f7] px-3 py-2 text-[11px] flex items-center justify-between">
+                  <span className="font-semibold text-[#1d1d1f]">발급된 임시 방문증 번호</span>
+                  <span className="font-mono font-bold text-[#0071e3]">
+                    {checkOutTarget.passBadgeNumber}
+                  </span>
+                </div>
+              )}
+              {checkOutTarget.devices.length > 0 && (
+                <div className="rounded-lg border border-black/[0.08] bg-[#f5f5f7] px-3 py-2 text-[11px] space-y-1">
+                  <div className="font-semibold text-[#1d1d1f]">신고된 반입 물품</div>
+                  <div className="text-[#424245]">
+                    {checkOutTarget.devices
+                      .map(
+                        (d) =>
+                          `${d.name}${d.serialNumber ? ` (${d.serialNumber})` : ''}${
+                            d.quantity && d.quantity > 1 ? ` x${d.quantity}` : ''
+                          }`,
+                      )
+                      .join(', ')}
+                  </div>
+                </div>
+              )}
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={badgeReturned}
+                  onChange={(e) => setBadgeReturned(e.target.checked)}
+                />
+                <span>방문증 회수 완료</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={stickerIntact}
+                  onChange={(e) => setStickerIntact(e.target.checked)}
+                />
+                <span>보안 스티커 유지 확인 완료</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCheckOutTarget(null)}
+                  disabled={submitting}
+                  className="rounded-lg border border-black/[0.12] px-3.5 py-1.5 font-medium"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting || !badgeReturned || !stickerIntact}
+                  className="rounded-lg bg-[#0071e3] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0077ed] disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {submitting ? '처리 중...' : '체크아웃'}
                 </button>
               </div>
             </form>
@@ -839,127 +1129,226 @@ export default function VisitorReceptionPage() {
       {walkInOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
-          onClick={() => setWalkInOpen(false)}
+          onClick={() => !submitting && setWalkInOpen(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white shadow-2xl overflow-hidden"
+            className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-black/[0.08] bg-[#f5f5f7] px-5 py-3.5">
-              <h3 className="text-sm font-semibold text-[#1d1d1f]">현장 방문 (Walk-in) 빠른 등록</h3>
-              <button type="button" onClick={() => setWalkInOpen(false)}>
-                <X className="h-4 w-4 text-[#86868b]" />
+            <div className="flex shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#f5f5f7] px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
+                  <UserPlus className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-[14px] font-semibold text-[#1d1d1f]">
+                    현장 방문 (Walk-in) 빠른 등록
+                  </h2>
+                  <p className="text-[11px] text-[#6e6e73]">
+                    사전 예약 없이 방문한 현장 방문객을 즉시 등록하고 체크인 처리합니다.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setWalkInOpen(false)}
+                className="rounded-lg p-1 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f]"
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateWalkIn} className="p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">방문 그룹 *</label>
-                  <SelectDropdown
-                    value={wiSiteId}
-                    options={sites.map((s) => ({ value: s.id, label: s.name }))}
-                    onChange={(v) => {
-                      setWiSiteId(v);
-                      setWiZoneId(zones.find((z) => z.siteId === v)?.id || '');
-                    }}
-                  />
+            <form onSubmit={handleCreateWalkIn} className="flex flex-1 flex-col overflow-hidden text-xs">
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {/* 1. 시설 · 접견인 카드 */}
+                <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                    <span className="flex items-center gap-1.5">
+                      <Building2 className="h-3.5 w-3.5 text-[#0071e3]" />
+                      <span>
+                        시설 · 접견인 <span className="text-[#ff3b30]">*</span>
+                      </span>
+                    </span>
+                  </div>
+                  <div className="p-3.5 space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        방문 시설 <span className="text-[#ff3b30]">*</span>
+                      </label>
+                      <VisitorFacilityTreeSelect
+                        sites={sites}
+                        zones={zones}
+                        value={wiZoneId}
+                        onChange={(selectedZoneId, selectedSiteId) => {
+                          setWiZoneId(selectedZoneId);
+                          setWiSiteId(selectedSiteId);
+                        }}
+                        headerLabel="방문 시설 선택"
+                        placeholder="방문 시설을 선택하세요"
+                        size="md"
+                        fullWidth
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        접견인 검색 및 선택 <span className="text-[#ff3b30]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={wiHostQuery}
+                        onChange={(e) => setWiHostQuery(e.target.value)}
+                        placeholder="담당자 이름 또는 이메일로 검색..."
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                      {wiHostUserId && (
+                        <div className="mt-1.5 text-[11px] font-semibold text-[#0071e3]">
+                          선택된 담당자: {wiHostLabel || wiHostUserId}
+                        </div>
+                      )}
+                      {wiHostResults.length > 0 && (
+                        <div className="mt-1.5 max-h-28 overflow-y-auto rounded-xl border border-black/[0.1] bg-white divide-y divide-black/[0.06]">
+                          {wiHostResults.map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => {
+                                setWiHostUserId(u.id);
+                                setWiHostLabel(`${u.name} (${u.email})`);
+                                setWiHostResults([]);
+                              }}
+                              className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-[#f5f5f7]"
+                            >
+                              <span className="font-semibold text-[#1d1d1f]">{u.name}</span>
+                              <span className="text-[11px] text-[#86868b]">{u.email}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-semibold mb-1">방문 시설 *</label>
-                  <SelectDropdown
-                    value={wiZoneId}
-                    options={zones
-                      .filter((z) => !wiSiteId || z.siteId === wiSiteId)
-                      .map((z) => ({ value: z.id, label: z.name }))}
-                    onChange={setWiZoneId}
-                  />
+
+                {/* 2. 방문자 정보 카드 */}
+                <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                    <span className="flex items-center gap-1.5">
+                      <User className="h-3.5 w-3.5 text-[#0071e3]" />
+                      <span>
+                        방문자 정보 <span className="text-[#ff3b30]">*</span>
+                      </span>
+                    </span>
+                  </div>
+                  <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        방문자 이름 <span className="text-[#ff3b30]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={wiName}
+                        onChange={(e) => setWiName(e.target.value)}
+                        placeholder="홍길동"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        소속
+                      </label>
+                      <input
+                        type="text"
+                        value={wiCompany}
+                        onChange={(e) => setWiCompany(e.target.value)}
+                        placeholder="(주)파트너사 (선택)"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        연락처 <span className="text-[#ff3b30]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={wiPhone}
+                        onChange={(e) => setWiPhone(e.target.value)}
+                        placeholder="010-1234-5678"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        이메일
+                      </label>
+                      <input
+                        type="email"
+                        value={wiEmail}
+                        onChange={(e) => setWiEmail(e.target.value)}
+                        placeholder="visitor@company.com (선택)"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. 방문 목적 · 방문증 카드 */}
+                <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                    <span className="flex items-center gap-1.5">
+                      <FileText className="h-3.5 w-3.5 text-[#0071e3]" />
+                      <span>
+                        방문 목적 · 방문증 <span className="text-[#ff3b30]">*</span>
+                      </span>
+                    </span>
+                  </div>
+                  <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        방문 목적 <span className="text-[#ff3b30]">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={wiPurpose}
+                        onChange={(e) => setWiPurpose(e.target.value)}
+                        placeholder="예: 프로젝트 미팅"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
+                        방문증 번호
+                      </label>
+                      <input
+                        type="text"
+                        value={wiBadge}
+                        onChange={(e) => setWiBadge(e.target.value)}
+                        placeholder="예: V-101 (선택)"
+                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">접견인 ID *</label>
-                  <input
-                    type="text"
-                    value={wiHostUserId}
-                    onChange={(e) => setWiHostUserId(e.target.value)}
-                    placeholder="접견인 사용자 UUID"
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">방문증 번호</label>
-                  <input
-                    type="text"
-                    value={wiBadge}
-                    onChange={(e) => setWiBadge(e.target.value)}
-                    placeholder="V-101"
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">방문자 이름 *</label>
-                  <input
-                    type="text"
-                    value={wiName}
-                    onChange={(e) => setWiName(e.target.value)}
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">소속</label>
-                  <input
-                    type="text"
-                    value={wiCompany}
-                    onChange={(e) => setWiCompany(e.target.value)}
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">연락처 *</label>
-                  <input
-                    type="text"
-                    value={wiPhone}
-                    onChange={(e) => setWiPhone(e.target.value)}
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">이메일</label>
-                  <input
-                    type="email"
-                    value={wiEmail}
-                    onChange={(e) => setWiEmail(e.target.value)}
-                    className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">방문 목적 *</label>
-                <input
-                  type="text"
-                  value={wiPurpose}
-                  onChange={(e) => setWiPurpose(e.target.value)}
-                  className="w-full rounded-lg border border-black/[0.12] px-3 py-1.5"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
+
+              {/* Sticky Footer */}
+              <div className="flex shrink-0 items-center justify-end gap-2 border-t border-black/[0.08] bg-[#f5f5f7] px-5 py-3">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setWalkInOpen(false)}
-                  className="rounded-lg border border-black/[0.12] px-3.5 py-1.5 font-medium"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-semibold text-[#424245] transition hover:bg-black/[0.03] disabled:opacity-50"
                 >
                   취소
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="rounded-lg bg-[#0071e3] px-3.5 py-1.5 font-semibold text-white hover:bg-[#0077ed]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0077ed] disabled:opacity-50"
                 >
-                  {submitting ? '등록 중...' : '등록 및 입실'}
+                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{submitting ? '등록 중...' : '등록 및 체크인'}</span>
                 </button>
               </div>
             </form>

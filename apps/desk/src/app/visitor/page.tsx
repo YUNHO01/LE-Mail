@@ -31,8 +31,8 @@ const STATUS_OPTIONS: SelectDropdownOption<string>[] = [
   { value: 'ALL', label: '전체 상태' },
   { value: 'REQUESTED', label: '승인 대기' },
   { value: 'APPROVED', label: '방문 확정' },
-  { value: 'CHECKED_IN', label: '입실 중' },
-  { value: 'CHECKED_OUT', label: '퇴실 완료' },
+  { value: 'CHECKED_IN', label: '체크인 중' },
+  { value: 'CHECKED_OUT', label: '체크아웃 완료' },
   { value: 'REJECTED', label: '반려' },
   { value: 'CANCELLED', label: '취소됨' },
 ];
@@ -41,6 +41,8 @@ export default function VisitorSchedulePage() {
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [sites, setSites] = useState<VisitorSiteDto[]>([]);
   const [zones, setZones] = useState<VisitorZoneDto[]>([]);
+  const [allowVehicleRegistration, setAllowVehicleRegistration] = useState(true);
+  const [requireDeviceDeclaration, setRequireDeviceDeclaration] = useState(false);
   const [items, setItems] = useState<VisitorRequestDto[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -78,6 +80,8 @@ export default function VisitorSchedulePage() {
         ]);
         setSites(meta.sites);
         setZones(meta.zones);
+        setAllowVehicleRegistration(meta.allowVehicleRegistration ?? true);
+        setRequireDeviceDeclaration(meta.requireDeviceDeclaration ?? false);
         setItems(list);
         setSelectedId((prev) => {
           if (prev && list.some((i) => i.id === prev)) return prev;
@@ -387,6 +391,8 @@ export default function VisitorSchedulePage() {
         open={inviteOpen}
         sites={sites}
         zones={zones}
+        allowVehicleRegistration={allowVehicleRegistration}
+        requireDeviceDeclaration={requireDeviceDeclaration}
         onClose={() => setInviteOpen(false)}
         onCreated={() => {
           setToast({

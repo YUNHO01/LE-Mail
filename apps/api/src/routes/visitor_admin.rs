@@ -317,7 +317,7 @@ pub async fn admin_list_visitor_policies(
                 .unwrap_or_else(|_| "DEFAULT".to_string()),
             approval_policy: r
                 .try_get("approval_policy")
-                .unwrap_or_else(|_| "HOST_ONLY".to_string()),
+                .unwrap_or_else(|_| "AUTO".to_string()),
             require_device_declaration: r.try_get("require_device_declaration").unwrap_or(false),
             allow_vehicle_registration: r.try_get("allow_vehicle_registration").unwrap_or(true),
             retention_days: r.try_get("retention_days").unwrap_or(180),
@@ -345,6 +345,7 @@ pub async fn admin_upsert_visitor_policy(
     let approval_policy = match body.approval_policy.trim().to_uppercase().as_str() {
         "HOST_ONLY" => "HOST_ONLY",
         "HOST_AND_SECURITY" => "HOST_AND_SECURITY",
+        "SECURITY_ONLY" => "SECURITY_ONLY",
         "AUTO" => "AUTO",
         _ => return Err(AppError::BadRequest("유효하지 않은 승인 정책입니다.".to_string())),
     };
@@ -394,6 +395,21 @@ pub async fn admin_upsert_visitor_policy(
         .await?
     };
 
+    let (effective_require_device, effective_allow_vehicle, effective_retention_days) =
+        if zone_id.is_none() {
+            (
+                body.require_device_declaration,
+                body.allow_vehicle_registration,
+                body.retention_days.max(1),
+            )
+        } else {
+            crate::services::visitor_policy::resolve_global_visitor_settings(
+                &state.db,
+                &admin.tenant_id,
+            )
+            .await?
+        };
+
     let policy_id = if let Some(row) = existing {
         let id: String = row.try_get("id").unwrap_or_default();
         sqlx::query(
@@ -402,9 +418,9 @@ pub async fn admin_upsert_visitor_policy(
              WHERE `id` = ?",
         )
         .bind(approval_policy)
-        .bind(body.require_device_declaration)
-        .bind(body.allow_vehicle_registration)
-        .bind(body.retention_days.max(1))
+        .bind(effective_require_device)
+        .bind(effective_allow_vehicle)
+        .bind(effective_retention_days)
         .bind(is_active)
         .bind(&id)
         .execute(&state.db)
@@ -421,14 +437,28 @@ pub async fn admin_upsert_visitor_policy(
         .bind(zone_id)
         .bind(visit_purpose_type)
         .bind(approval_policy)
-        .bind(body.require_device_declaration)
-        .bind(body.allow_vehicle_registration)
-        .bind(body.retention_days.max(1))
+        .bind(effective_require_device)
+        .bind(effective_allow_vehicle)
+        .bind(effective_retention_days)
         .bind(is_active)
         .execute(&state.db)
         .await?;
         id
     };
+
+    if zone_id.is_none() {
+        let _ = sqlx::query(
+            "UPDATE `visitor_policies`
+             SET `require_device_declaration` = ?, `allow_vehicle_registration` = ?, `retention_days` = ?
+             WHERE `tenant_id` = ? AND `zone_id` IS NOT NULL",
+        )
+        .bind(effective_require_device)
+        .bind(effective_allow_vehicle)
+        .bind(effective_retention_days)
+        .bind(&admin.tenant_id)
+        .execute(&state.db)
+        .await;
+    }
 
     let row = sqlx::query(
         "SELECT p.*, z.`name` AS `zone_name` FROM `visitor_policies` p LEFT JOIN `facilities` z ON z.`id` = p.`zone_id` WHERE p.`id` = ?",
@@ -447,7 +477,7 @@ pub async fn admin_upsert_visitor_policy(
             .unwrap_or_else(|_| "DEFAULT".to_string()),
         approval_policy: row
             .try_get("approval_policy")
-            .unwrap_or_else(|_| "HOST_ONLY".to_string()),
+            .unwrap_or_else(|_| "AUTO".to_string()),
         require_device_declaration: row.try_get("require_device_declaration").unwrap_or(false),
         allow_vehicle_registration: row.try_get("allow_vehicle_registration").unwrap_or(true),
         retention_days: row.try_get("retention_days").unwrap_or(180),
@@ -1177,14 +1207,13 @@ pub async fn admin_export_visitor_requests_csv(
     qb.push(" ORDER BY r.`planned_start_at` DESC LIMIT 5000");
 
     let rows = qb.build().fetch_all(&state.db).await?;
-    let mut out = String::from("\u{FEFF}예약번호,상태,방문그룹,방문시설,방문자명,소속,이메일,연락처,접견인,방문목적,차량번호,예정시작,예정종료,방문증번호,입실시각,퇴실시각,취소/반려사유\r\n");
+    let mut out = String::from("\u{FEFF}예약번호,상태,방문시설,방문자명,소속,이메일,연락처,접견인,방문목적,차량번호,예정시작,예정종료,방문증번호,체크인시각,체크아웃시각,취소/반려사유\r\n");
 
     for r in rows {
         let item = map_ledger_row(r);
         let cols = [
             item.reservation_code,
             item.status,
-            item.site_name,
             item.zone_name,
             item.visitor_name,
             item.visitor_company.unwrap_or_default(),

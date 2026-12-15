@@ -1032,7 +1032,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `tenant_id` VARCHAR(36) NOT NULL,
     `zone_id` VARCHAR(36) NULL,
     `visit_purpose_type` VARCHAR(60) NOT NULL DEFAULT 'DEFAULT',
-    `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'AUTO') NOT NULL DEFAULT 'HOST_ONLY',
+    `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO',
     `require_device_declaration` BOOLEAN NOT NULL DEFAULT FALSE,
     `allow_vehicle_registration` BOOLEAN NOT NULL DEFAULT TRUE,
     `retention_days` INT UNSIGNED NOT NULL DEFAULT 180,
@@ -1072,7 +1072,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `reservation_code` VARCHAR(32) NOT NULL,
     `visit_type` ENUM('INVITED', 'WALK_IN') NOT NULL DEFAULT 'INVITED',
     `status` ENUM('RECEPTION_PENDING', 'REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED', 'CHECKED_IN', 'CHECKED_OUT', 'NO_SHOW') NOT NULL DEFAULT 'REQUESTED',
-    `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'AUTO') NOT NULL DEFAULT 'HOST_ONLY',
+    `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO',
     `host_approved_by` VARCHAR(36) NULL,
     `host_approved_at` DATETIME(6) NULL,
     `security_approved_by` VARCHAR(36) NULL,
@@ -1319,6 +1319,8 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `tenant_usage_counters` ADD COLUMN `last_reconciled_at` DATETIME NULL AFTER `mcp_call_count`;",
     "ALTER TABLE `tenants` ADD COLUMN `share_org_info` TINYINT(1) NULL DEFAULT NULL AFTER `owner_user_id`;",
     "ALTER TABLE `desk_tasks` MODIFY COLUMN `kind` VARCHAR(64) NOT NULL DEFAULT 'task';",
+    "ALTER TABLE `visitor_policies` MODIFY COLUMN `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
+    "ALTER TABLE `visitor_requests` MODIFY COLUMN `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
 ];
 
 pub async fn create_pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {

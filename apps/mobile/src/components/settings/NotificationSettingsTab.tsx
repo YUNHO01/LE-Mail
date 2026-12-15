@@ -335,8 +335,8 @@ export const NotificationSettingsTab: React.FC = () => {
 
         <div className="border-t border-slate-100 pt-3 space-y-2">
           <div>
-            <p className="text-sm font-semibold text-slate-800">일정 기본 알림 수신 방식</p>
-            <p className="text-xs text-slate-500">새 일정 알림에 사용할 기본 수신 채널을 선택합니다.</p>
+            <p className="text-sm font-semibold text-slate-800">기본 알림 수신 방식</p>
+            <p className="text-xs text-slate-500">일정, 시설 예약, 사내 게시판 등 업무 알림에 사용할 기본 수신 채널을 선택합니다.</p>
           </div>
           <div className="grid grid-cols-3 gap-1.5">
             {([

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { PublicVisitorPassDto, VisitorDeviceItem } from '@lemail/shared-types';
 import { visitorApi } from '../../../../lib/visitorApi';
+import { QrCodeImage } from '../../../../components/common/QrCodeImage';
 import { VISITOR_STATUS_BADGE } from '../../../../components/visitor/VisitorDetailDrawer';
 
 function pad2(n: number): string {
@@ -47,6 +48,7 @@ export default function PublicVisitorPassPage() {
   const [visitorCompany, setVisitorCompany] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [devices, setDevices] = useState<VisitorDeviceItem[]>([]);
+  const [noDevicesConfirmed, setNoDevicesConfirmed] = useState(false);
   const [agreedMap, setAgreedMap] = useState<Record<string, boolean>>({});
   const [signatureName, setSignatureName] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -90,8 +92,8 @@ export default function PublicVisitorPassPage() {
         quantity: d.quantity || 1,
       }))
       .filter((d) => d.name.length > 0);
-    if (data.requireDeviceDeclaration && validDevices.length === 0) {
-      setError('해당 방문 구역은 반입 물품 신고가 필수입니다. 1개 이상의 반입 물품을 입력해 주세요.');
+    if (data.requireDeviceDeclaration && validDevices.length === 0 && !noDevicesConfirmed) {
+      setError('반입 물품을 1개 이상 추가하거나 "반입 물품이 없습니다"를 체크해 주세요.');
       return;
     }
     setSubmitting(true);
@@ -103,6 +105,7 @@ export default function PublicVisitorPassPage() {
         visitorCompany: visitorCompany.trim() || null,
         vehicleNumber: data.allowVehicleRegistration ? vehicleNumber.trim() || null : undefined,
         devices: validDevices,
+        noDevices: validDevices.length === 0 ? noDevicesConfirmed : false,
         consents: data.activeTerms.map((t) => ({
           termId: t.id,
           agreed: Boolean(agreedMap[t.id]),
@@ -183,8 +186,12 @@ export default function PublicVisitorPassPage() {
               <QrCode className="h-4 w-4" />
               <span>체크인 QR 패스 발급 완료</span>
             </div>
-            <div className="mx-auto flex h-44 w-44 flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#0071e3]/40 bg-[#f5f5f7] p-3">
-              <QrCode className="h-24 w-24 text-[#1d1d1f]" />
+            <div className="mx-auto flex flex-col items-center justify-center rounded-xl border border-black/[0.08] bg-[#f5f5f7] p-3.5 w-fit">
+              <QrCodeImage
+                value={data.qrPayload}
+                size={160}
+                alt={`방문 체크인 QR 패스 (${data.reservationCode})`}
+              />
               <span className="mt-2 font-mono text-[10px] text-[#6e6e73] break-all">
                 {data.reservationCode}
               </span>
@@ -276,7 +283,10 @@ export default function PublicVisitorPassPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setDevices((prev) => [...prev, { name: '', serialNumber: '', quantity: 1 }])}
+                onClick={() => {
+                  setNoDevicesConfirmed(false);
+                  setDevices((prev) => [...prev, { name: '', serialNumber: '', quantity: 1 }]);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1d1d1f] hover:bg-black/[0.03]"
               >
                 <Plus className="h-3 w-3" />
@@ -284,11 +294,23 @@ export default function PublicVisitorPassPage() {
               </button>
             </div>
             {devices.length === 0 ? (
-              <p className="text-[11px] text-[#86868b]">
-                {data.requireDeviceDeclaration
-                  ? '반입할 노트북·태블릿·저장매체 등을 반드시 1개 이상 추가해 주세요.'
-                  : '노트북·저장매체 등 반입 물품이 있는 경우 추가해 주세요.'}
-              </p>
+              <div className="space-y-2">
+                <p className="text-[11px] text-[#86868b]">
+                  {data.requireDeviceDeclaration
+                    ? '반입할 노트북·태블릿·저장매체 등을 추가하거나, 반입 물품이 없는 경우 아래 확인란을 체크해 주세요.'
+                    : '노트북·저장매체 등 반입 물품이 있는 경우 추가해 주세요.'}
+                </p>
+                {data.requireDeviceDeclaration && (
+                  <label className="flex items-center gap-2 text-xs text-[#1d1d1f] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={noDevicesConfirmed}
+                      onChange={(e) => setNoDevicesConfirmed(e.target.checked)}
+                    />
+                    <span>반입 물품이 없습니다 (휴대품 미반입 확인)</span>
+                  </label>
+                )}
+              </div>
             ) : (
               <div className="space-y-2">
                 {devices.map((d, idx) => (

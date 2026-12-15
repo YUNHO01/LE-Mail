@@ -60,6 +60,8 @@ export interface VisitorMetaResponse {
   isSecurityApprover: boolean;
   isReceptionist: boolean;
   pendingApprovalCount: number;
+  requireDeviceDeclaration: boolean;
+  allowVehicleRegistration: boolean;
 }
 
 export interface ReceptionDashboardResponse {
@@ -118,7 +120,7 @@ export const visitorApi = {
   approveRequest: (id: string, dto?: VisitorApproveRequest) =>
     request<{ ok: boolean; status: string }>(`/desk/visitors/requests/${id}/approve`, {
       method: 'POST',
-      ...(dto ? { body: JSON.stringify(dto) } : {}),
+      body: JSON.stringify(dto ?? {}),
     }),
 
   rejectRequest: (id: string, reason: string) =>

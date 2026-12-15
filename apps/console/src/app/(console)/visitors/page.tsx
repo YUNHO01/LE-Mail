@@ -16,6 +16,7 @@ import {
   Save,
   Settings2,
   ShieldAlert,
+  ShieldCheck,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -29,12 +30,14 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/common/SelectDropdown';
 import { ToggleSwitch } from '@/components/common/ToggleSwitch';
 import { adminVisitorsApi } from '@/lib/visitorApi';
+import { VisitorPolicyTab } from '@/components/visitors/VisitorPolicyTab';
 import { VisitorTermsTab } from '@/components/visitors/VisitorTermsTab';
 import { VisitorLedgerTab } from '@/components/visitors/VisitorLedgerTab';
 import { VisitorBlacklistTab } from '@/components/visitors/VisitorBlacklistTab';
 import { VisitorStaffRolesTab } from '@/components/visitors/VisitorStaffRolesTab';
 
 type Selection =
+  | { type: 'global' }
   | { type: 'site'; id: string }
   | { type: 'zone'; id: string }
   | null;
@@ -49,8 +52,9 @@ const RETENTION_OPTIONS: SelectDropdownOption<string>[] = [
 
 const POLICY_BADGE: Record<VisitorApprovalPolicy, { label: string; className: string }> = {
   AUTO: { label: '자동', className: 'bg-sky-50 text-sky-700 border border-sky-200' },
+  SECURITY_ONLY: { label: '보안담당자', className: 'bg-rose-50 text-rose-700 border border-rose-200' },
+  HOST_AND_SECURITY: { label: '보안담당자', className: 'bg-rose-50 text-rose-700 border border-rose-200' },
   HOST_ONLY: { label: '접견', className: 'bg-amber-50 text-amber-700 border border-amber-200' },
-  HOST_AND_SECURITY: { label: '2차보안', className: 'bg-rose-50 text-rose-700 border border-rose-200' },
 };
 
 export default function ConsoleVisitorsPage() {
@@ -67,7 +71,7 @@ export default function ConsoleVisitorsPage() {
 
   // Inline policy edit state for selected facility
   const [editApprovalPolicy, setEditApprovalPolicy] = useState<VisitorApprovalPolicy>(
-    VisitorApprovalPolicy.HOST_ONLY,
+    VisitorApprovalPolicy.AUTO,
   );
   const [editRequireDevice, setEditRequireDevice] = useState(false);
   const [editAllowVehicle, setEditAllowVehicle] = useState(true);
@@ -89,7 +93,7 @@ export default function ConsoleVisitorsPage() {
         if (prev) return prev;
         if (z[0]) return { type: 'zone', id: z[0].id };
         if (s[0]) return { type: 'site', id: s[0].id };
-        return null;
+        return { type: 'global' };
       });
     } catch (err) {
       setBanner({
@@ -128,7 +132,12 @@ export default function ConsoleVisitorsPage() {
       const pol =
         policies.find((p) => p.zoneId === selectedZone.id) ??
         policies.find((p) => !p.zoneId);
-      setEditApprovalPolicy(pol?.approvalPolicy ?? VisitorApprovalPolicy.HOST_ONLY);
+      const normalizedPolicy =
+        pol?.approvalPolicy === VisitorApprovalPolicy.HOST_AND_SECURITY ||
+        pol?.approvalPolicy === VisitorApprovalPolicy.SECURITY_ONLY
+          ? VisitorApprovalPolicy.SECURITY_ONLY
+          : VisitorApprovalPolicy.AUTO;
+      setEditApprovalPolicy(normalizedPolicy);
       setEditRequireDevice(pol?.requireDeviceDeclaration ?? false);
       setEditAllowVehicle(pol?.allowVehicleRegistration ?? true);
       setEditRetentionDays(pol?.retentionDays ?? 180);
@@ -249,6 +258,26 @@ export default function ConsoleVisitorsPage() {
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+            <div
+              onClick={() => {
+                setSelection({ type: 'global' });
+                setDetailTab('settings');
+              }}
+              className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5 transition ${
+                selection?.type === 'global'
+                  ? 'bg-[#0071e3]/10 text-[#0071e3]'
+                  : 'hover:bg-slate-50 text-slate-800'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="h-4 w-4 text-[#0071e3] shrink-0" />
+                <span className="truncate text-xs font-bold">전사 공통 방문 정책</span>
+              </div>
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 shrink-0">
+                공통
+              </span>
+            </div>
+
             {visibleSites.length === 0 ? (
               <div className="py-12 px-4 text-center text-xs text-slate-400 space-y-2">
                 <p>방문관리가 활성화된 시설 그룹이 없습니다.</p>
@@ -308,7 +337,7 @@ export default function ConsoleVisitorsPage() {
                         const zoneActive = selection?.type === 'zone' && selection.id === zone.id;
                         const pol = policyMap.get(zone.id);
                         const polBadge =
-                          POLICY_BADGE[pol?.approvalPolicy ?? VisitorApprovalPolicy.HOST_ONLY];
+                          POLICY_BADGE[pol?.approvalPolicy ?? VisitorApprovalPolicy.AUTO];
                         return (
                           <div
                             key={zone.id}
@@ -394,7 +423,12 @@ export default function ConsoleVisitorsPage() {
                   </span>
                 </>
               ) : (
-                <span className="text-xs font-semibold text-slate-500">방문관리 통합 콘솔</span>
+                <>
+                  <ShieldCheck className="h-4 w-4 text-[#0071e3] shrink-0" />
+                  <span className="text-sm font-bold text-slate-900 truncate">
+                    전사 공통 방문 정책
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -475,10 +509,9 @@ export default function ConsoleVisitorsPage() {
                   <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
                     방문 승인 방식
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     {[
-                      { value: VisitorApprovalPolicy.HOST_ONLY, label: '접견인 승인' },
-                      { value: VisitorApprovalPolicy.HOST_AND_SECURITY, label: '2차 보안 승인' },
+                      { value: VisitorApprovalPolicy.SECURITY_ONLY, label: '보안담당자 승인' },
                       { value: VisitorApprovalPolicy.AUTO, label: '자동 승인' },
                     ].map((opt) => {
                       const active = editApprovalPolicy === opt.value;
@@ -500,36 +533,16 @@ export default function ConsoleVisitorsPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#1d1d1f]">
-                      개인정보 보관 및 자동 파기 기간
-                    </label>
-                    <SelectDropdown
-                      size="md"
-                      fullWidth
-                      value={String(editRetentionDays)}
-                      onChange={(v) => setEditRetentionDays(Number(v))}
-                      options={RETENTION_OPTIONS}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 p-3.5">
-                  <ToggleSwitch
-                    size="sm"
-                    checked={editRequireDevice}
-                    onChange={setEditRequireDevice}
-                    label="반입 물품 신고 필수"
-                    showStatusText={false}
-                  />
-                  <ToggleSwitch
-                    size="sm"
-                    checked={editAllowVehicle}
-                    onChange={setEditAllowVehicle}
-                    label="차량 등록 허용"
-                    showStatusText={false}
-                  />
+                <div className="rounded-xl border border-black/[0.06] bg-[#f5f5f7]/60 px-3.5 py-2.5 text-[11px] text-[#6e6e73]">
+                  반입 물품 신고 필수, 차량 등록 허용, 개인정보 보관 기간은 좌측 상단{' '}
+                  <button
+                    type="button"
+                    onClick={() => setSelection({ type: 'global' })}
+                    className="font-semibold text-[#0071e3] hover:underline"
+                  >
+                    전사 공통 방문 정책
+                  </button>
+                  에서 관리됩니다.
                 </div>
 
                 {selectedZone.description && (
@@ -550,6 +563,15 @@ export default function ConsoleVisitorsPage() {
                   </button>
                 </div>
               </form>
+            )}
+
+            {detailTab === 'settings' && !selectedZone && !selectedSite && (
+              <VisitorPolicyTab
+                zones={zones}
+                policies={policies}
+                onSaved={loadData}
+                onBanner={setBanner}
+              />
             )}
 
             {detailTab === 'settings' && !selectedZone && selectedSite && (

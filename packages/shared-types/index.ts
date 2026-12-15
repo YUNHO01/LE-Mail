@@ -2118,6 +2118,7 @@ export enum VisitorStatus {
 export enum VisitorApprovalPolicy {
   HOST_ONLY = 'HOST_ONLY',
   HOST_AND_SECURITY = 'HOST_AND_SECURITY',
+  SECURITY_ONLY = 'SECURITY_ONLY',
   AUTO = 'AUTO',
 }
 
@@ -2432,6 +2433,7 @@ export interface PublicVisitorPreRegisterRequest {
   visitorPhone?: string;
   vehicleNumber?: string | null;
   devices?: VisitorDeviceItem[];
+  noDevices?: boolean;
   consents: {
     termId: string;
     agreed: boolean;
@@ -2444,6 +2446,7 @@ export interface PublicWalkInSiteInfoDto {
   siteName: string;
   activeTerms: VisitorTermDto[];
   allowVehicleRegistration: boolean;
+  requireDeviceDeclaration: boolean;
 }
 
 export interface PublicWalkInRegisterRequest {
@@ -2457,6 +2460,8 @@ export interface PublicWalkInRegisterRequest {
   companionCount?: number;
   companions?: VisitorCompanionItem[];
   vehicleNumber?: string | null;
+  devices?: VisitorDeviceItem[];
+  noDevices?: boolean;
   consents: {
     termId: string;
     agreed: boolean;

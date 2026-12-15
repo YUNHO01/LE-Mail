@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Ban,
+  Building2,
   Calendar,
   CheckCircle2,
   CheckSquare,
@@ -187,7 +188,7 @@ export default function VisitorApprovalsPage() {
           <div>
             <h1 className="text-lg font-bold text-[#1d1d1f] leading-tight">방문 승인 대기</h1>
             <p className="mt-0.5 text-[11px] text-[#86868b]">
-              대기 {items.length}건 · 1차 접견인 / 2차 보안 승인
+              대기 {items.length}건 · 보안담당자 승인
             </p>
           </div>
           <button
@@ -222,11 +223,12 @@ export default function VisitorApprovalsPage() {
             <div className="px-2.5 py-2 space-y-1">
               {items.map((item) => {
                 const stageLabel =
-                  item.approvalPolicySnapshot === 'HOST_AND_SECURITY' && item.hostApprovedAt
-                    ? '2차 보안 승인 대기'
-                    : item.approvalPolicySnapshot === 'HOST_AND_SECURITY'
-                      ? '1차 접견인 승인 대기'
-                      : '접견인 승인 대기';
+                  item.visitType === 'WALK_IN' && !item.hostApprovedAt
+                    ? '접견인 승인 대기'
+                    : item.approvalPolicySnapshot === 'SECURITY_ONLY' ||
+                        item.approvalPolicySnapshot === 'HOST_AND_SECURITY'
+                      ? '보안담당자 승인 대기'
+                      : '승인 대기';
                 const isSelected = selectedId === item.id;
 
                 return (
@@ -315,46 +317,90 @@ export default function VisitorApprovalsPage() {
       />
 
       {approveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#1d1d1f]">방문 승인 및 접견 장소 지정</h3>
-              <button
-                type="button"
-                onClick={() => !approvingId && setApproveTarget(null)}
-                className="rounded-lg p-1 text-[#6e6e73] hover:bg-black/[0.05]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="text-xs text-[#6e6e73]">
-              <strong className="text-[#1d1d1f]">{approveTarget.detail.visitorName}</strong>님의 방문을
-              승인합니다. 방문을 접견할 시설(회의실/접견실)을 지정할 수 있습니다.
-            </p>
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                접견 장소 (시설)
-              </label>
-              <VisitorFacilityTreeSelect
-                sites={sites}
-                zones={zones}
-                value={approveZoneId}
-                onChange={(zId, sId) => {
-                  setApproveZoneId(zId);
-                  setApproveSiteId(sId);
-                }}
-                headerLabel="접견 장소 선택"
-                placeholder="접견할 시설을 선택하세요 (선택)"
-                size="md"
-                fullWidth
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4"
+          onClick={() => !approvingId && setApproveTarget(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex shrink-0 items-center justify-between border-b border-black/[0.08] bg-[#f5f5f7] px-5 py-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
+                  <CheckCircle2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[#1d1d1f]">
+                    방문 승인 및 접견 장소 지정
+                  </h3>
+                  <p className="text-[11px] text-[#6e6e73]">
+                    {approveTarget.detail.visitorName}
+                    {approveTarget.detail.visitorCompany
+                      ? ` (${approveTarget.detail.visitorCompany})`
+                      : ''}
+                    님의 방문 요청을 승인합니다.
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
                 disabled={Boolean(approvingId)}
                 onClick={() => setApproveTarget(null)}
-                className="h-8 rounded-lg border border-black/[0.1] px-3.5 text-xs font-medium text-[#424245] hover:bg-black/[0.03]"
+                className="rounded-lg p-1.5 text-[#86868b] transition hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <div className="rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-900">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <MapPin className="h-3.5 w-3.5 text-sky-600" />
+                  <span>{approveTarget.detail.purpose}</span>
+                </div>
+                <p className="mt-1 text-[11px] opacity-90">
+                  방문을 접견할 시설(회의실/접견실)을 지정하거나, 지정할 수 없는 경우 &lsquo;선택 안함&rsquo;으로 승인할 수 있습니다.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+                  <span className="flex items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5 text-[#0071e3]" />
+                    <span>접견 장소 (시설)</span>
+                  </span>
+                  <span className="text-[11px] font-normal text-[#86868b]">선택</span>
+                </div>
+                <div className="p-3.5">
+                  <VisitorFacilityTreeSelect
+                    sites={sites}
+                    zones={zones}
+                    value={approveZoneId}
+                    onChange={(zId, sId) => {
+                      setApproveZoneId(zId);
+                      setApproveSiteId(sId);
+                    }}
+                    allowEmpty
+                    emptyLabel="선택 안함"
+                    headerLabel="접견 장소 선택"
+                    placeholder="선택 안함"
+                    size="md"
+                    fullWidth
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-black/[0.08] bg-[#f5f5f7] px-5 py-3">
+              <button
+                type="button"
+                disabled={Boolean(approvingId)}
+                onClick={() => setApproveTarget(null)}
+                className="h-8 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-semibold text-[#424245] transition hover:bg-black/[0.03] disabled:opacity-50"
               >
                 취소
               </button>
@@ -362,9 +408,10 @@ export default function VisitorApprovalsPage() {
                 type="button"
                 disabled={Boolean(approvingId)}
                 onClick={() => void handleConfirmApprove()}
-                className="h-8 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white hover:bg-[#0077ed] disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0071e3] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0077ed] disabled:opacity-50"
               >
-                {approvingId ? '승인 처리 중...' : '승인 확정'}
+                {approvingId && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{approvingId ? '승인 처리 중...' : '승인'}</span>
               </button>
             </div>
           </div>

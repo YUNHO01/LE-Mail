@@ -3903,6 +3903,86 @@ async fn resolve_mentioned_user_ids(
     target_ids
 }
 
+async fn dispatch_board_notification(
+    state: &AppState,
+    user_id: &str,
+    title: &str,
+    body: &str,
+    url: &str,
+    tag: &str,
+) {
+    let row = sqlx::query(
+        "SELECT `email`, `name`, `calendar_notify_channel`, `push_enabled`
+         FROM `user`
+         WHERE `id` = ? AND `is_active` = TRUE
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let Some(row) = row else {
+        return;
+    };
+
+    let email: String = row.try_get("email").unwrap_or_default();
+    let name: String = row.try_get("name").unwrap_or_default();
+    let channel: String = row
+        .try_get::<Option<String>, _>("calendar_notify_channel")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "BOTH".to_string());
+    let push_enabled: bool = row.try_get("push_enabled").unwrap_or(true);
+
+    if matches!(channel.as_str(), "PUSH" | "BOTH") && push_enabled {
+        let payload = serde_json::json!({
+            "title": title,
+            "body": body,
+            "url": url,
+            "tag": tag,
+        });
+        let _ = crate::services::webpush::send_web_push_to_user(
+            &state.db,
+            &state.crypto,
+            user_id,
+            &payload,
+        )
+        .await;
+    }
+
+    if matches!(channel.as_str(), "EMAIL" | "BOTH") && !email.trim().is_empty() {
+        let esc_title = crate::services::facility_notifier::escape_html(title);
+        let esc_body = crate::services::facility_notifier::escape_html(body);
+        let text_body = format!("{title}\n\n{body}\n\n사내 게시판에서 내용을 확인해 주세요.");
+        let html_body = format!(
+            r#"<div style="font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
+  <h2 style="color: #0284c7; margin-top: 0;">{esc_title}</h2>
+  <div style="background: #f8fafc; padding: 16px; border-radius: 8px; margin: 16px 0;">
+    <p style="margin: 0;">{esc_body}</p>
+  </div>
+  <p style="color: #64748b; font-size: 13px;">사내 게시판 화면에서 상세 내용을 확인해 주세요.</p>
+</div>"#
+        );
+        if let Err(e) = crate::services::facility_notifier::send_internal_notification_mail(
+            state,
+            user_id,
+            &email,
+            &name,
+            "LEMail 사내게시판",
+            "board",
+            title,
+            &text_body,
+            &html_body,
+        )
+        .await
+        {
+            tracing::warn!("게시판 알림 메일 발송 실패 (user_id={user_id}): {e}");
+        }
+    }
+}
+
 async fn notify_on_post_published(
     state: &AppState,
     tenant_id: &str,
@@ -3929,13 +4009,7 @@ async fn notify_on_post_published(
         .await
         .unwrap_or_default();
 
-        let payload = serde_json::json!({
-            "title": "[필독 공지] 새 필독 게시글이 등록되었습니다",
-            "body": title,
-            "url": url,
-            "tag": format!("board-must-read-{post_id}"),
-        });
-
+        let tag = format!("board-must-read-{post_id}");
         for r in user_rows {
             let uid: String = r.get("id");
             let candidate = AuthUser {
@@ -3948,11 +4022,13 @@ async fn notify_on_post_published(
             };
             if matches!(resolve_board_permission(state, board_id, &candidate).await, Ok(Some(_))) {
                 notified.insert(uid.clone());
-                let _ = crate::services::webpush::send_web_push_to_user(
-                    &state.db,
-                    &state.crypto,
+                dispatch_board_notification(
+                    state,
                     &uid,
-                    &payload,
+                    "[필독 공지] 새 필독 게시글이 등록되었습니다",
+                    title,
+                    &url,
+                    &tag,
                 )
                 .await;
             }
@@ -3961,19 +4037,16 @@ async fn notify_on_post_published(
 
     let mentioned = resolve_mentioned_user_ids(state, tenant_id, board_id, actor_id, content_text).await;
     if !mentioned.is_empty() {
-        let payload = serde_json::json!({
-            "title": "사내 게시판에서 회원님을 멘션했습니다",
-            "body": title,
-            "url": url,
-            "tag": format!("board-mention-{post_id}"),
-        });
+        let tag = format!("board-mention-{post_id}");
         for uid in mentioned {
             if notified.insert(uid.clone()) {
-                let _ = crate::services::webpush::send_web_push_to_user(
-                    &state.db,
-                    &state.crypto,
+                dispatch_board_notification(
+                    state,
                     &uid,
-                    &payload,
+                    "사내 게시판에서 회원님을 멘션했습니다",
+                    title,
+                    &url,
+                    &tag,
                 )
                 .await;
             }
@@ -4006,17 +4079,13 @@ async fn notify_on_comment_created(
         .await
         {
             if parent_author != actor_id && notified.insert(parent_author.clone()) {
-                let payload = serde_json::json!({
-                    "title": format!("{actor_name}님이 답글을 남겼습니다"),
-                    "body": preview,
-                    "url": url,
-                    "tag": format!("board-reply-{post_id}"),
-                });
-                let _ = crate::services::webpush::send_web_push_to_user(
-                    &state.db,
-                    &state.crypto,
+                dispatch_board_notification(
+                    state,
                     &parent_author,
-                    &payload,
+                    &format!("{actor_name}님이 답글을 남겼습니다"),
+                    &preview,
+                    &url,
+                    &format!("board-reply-{post_id}"),
                 )
                 .await;
             }
@@ -4032,17 +4101,13 @@ async fn notify_on_comment_created(
     .await
     {
         if post_author != actor_id && notified.insert(post_author.clone()) {
-            let payload = serde_json::json!({
-                "title": format!("{actor_name}님이 새 댓글을 남겼습니다"),
-                "body": preview,
-                "url": url,
-                "tag": format!("board-comment-{post_id}"),
-            });
-            let _ = crate::services::webpush::send_web_push_to_user(
-                &state.db,
-                &state.crypto,
+            dispatch_board_notification(
+                state,
                 &post_author,
-                &payload,
+                &format!("{actor_name}님이 새 댓글을 남겼습니다"),
+                &preview,
+                &url,
+                &format!("board-comment-{post_id}"),
             )
             .await;
         }
@@ -4052,17 +4117,13 @@ async fn notify_on_comment_created(
     let mentioned = resolve_mentioned_user_ids(state, tenant_id, board_id, actor_id, content).await;
     for uid in mentioned {
         if notified.insert(uid.clone()) {
-            let payload = serde_json::json!({
-                "title": format!("{actor_name}님이 댓글에서 회원님을 멘션했습니다"),
-                "body": preview,
-                "url": url,
-                "tag": format!("board-comment-mention-{post_id}"),
-            });
-            let _ = crate::services::webpush::send_web_push_to_user(
-                &state.db,
-                &state.crypto,
+            dispatch_board_notification(
+                state,
                 &uid,
-                &payload,
+                &format!("{actor_name}님이 댓글에서 회원님을 멘션했습니다"),
+                &preview,
+                &url,
+                &format!("board-comment-mention-{post_id}"),
             )
             .await;
         }

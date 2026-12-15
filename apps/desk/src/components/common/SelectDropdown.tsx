@@ -60,6 +60,7 @@ export function SelectDropdown<T extends string = string>({
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const selectedOptionRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -122,6 +123,12 @@ export function SelectDropdown<T extends string = string>({
       window.removeEventListener('scroll', handleScrollOrResize, true);
     };
   }, [isOpen, updateCoords]);
+
+  useEffect(() => {
+    if (!isOpen || !coords || !selectedOptionRef.current) return;
+    selectedOptionRef.current.scrollIntoView({ block: 'center' });
+    selectedOptionRef.current.focus({ preventScroll: true });
+  }, [isOpen, coords]);
 
   const currentOption = options.find((opt) => opt.value === value);
   const displayIcon = triggerIcon ?? currentOption?.icon;
@@ -199,6 +206,7 @@ export function SelectDropdown<T extends string = string>({
                 return (
                   <button
                     key={opt.value}
+                    ref={isSelected ? selectedOptionRef : undefined}
                     type="button"
                     disabled={opt.disabled}
                     onClick={() => {

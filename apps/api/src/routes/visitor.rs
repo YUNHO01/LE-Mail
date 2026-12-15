@@ -140,6 +140,8 @@ pub struct VisitorMetaResponse {
     pub is_security_approver: bool,
     pub is_receptionist: bool,
     pub pending_approval_count: i64,
+    pub require_device_declaration: bool,
+    pub allow_vehicle_registration: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -438,10 +440,22 @@ async fn sync_visitor_calendar_event(
         .execute(pool)
         .await;
     } else {
+        let reminder_channel: String = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT `calendar_notify_channel` FROM `user` WHERE `id` = ? LIMIT 1",
+        )
+        .bind(host_user_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+        .filter(|s| matches!(s.as_str(), "EMAIL" | "PUSH" | "BOTH"))
+        .unwrap_or_else(|| "BOTH".to_string());
+
         let ev_id = uuid::Uuid::new_v4().to_string();
         if sqlx::query(
             "INSERT INTO `calendar_event` (`id`, `tenant_id`, `calendar_id`, `user_id`, `title`, `description`, `location`, `start_at`, `end_at`, `is_all_day`, `timezone`, `reminder_minutes_before`, `reminder_channel`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'Asia/Seoul', 30, 'BOTH')",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'Asia/Seoul', 30, ?)",
         )
         .bind(&ev_id)
         .bind(tenant_id)
@@ -452,6 +466,7 @@ async fn sync_visitor_calendar_event(
         .bind(&location)
         .bind(start_at)
         .bind(end_at)
+        .bind(&reminder_channel)
         .execute(pool)
         .await
         .is_ok()
@@ -568,17 +583,26 @@ pub async fn desk_get_visitor_meta(
         "SELECT COUNT(*) AS `cnt` FROM `visitor_requests`
          WHERE `tenant_id` = ? AND `status` = 'REQUESTED'
            AND (
-             (`host_user_id` = ? AND `host_approved_at` IS NULL)
-             OR (? AND `approval_policy_snapshot` = 'HOST_AND_SECURITY' AND `security_approved_at` IS NULL)
+             (`visit_type` = 'WALK_IN' AND `host_approved_at` IS NULL AND `host_user_id` = ?)
+             OR (`visit_type` = 'WALK_IN' AND `host_approved_at` IS NOT NULL AND `approval_policy_snapshot` IN ('SECURITY_ONLY', 'HOST_AND_SECURITY') AND ? AND `security_approved_at` IS NULL)
+             OR (`visit_type` <> 'WALK_IN' AND `approval_policy_snapshot` IN ('SECURITY_ONLY', 'HOST_AND_SECURITY') AND ? AND `security_approved_at` IS NULL)
+             OR (`visit_type` <> 'WALK_IN' AND `approval_policy_snapshot` IN ('HOST_ONLY', 'AUTO') AND `host_user_id` = ? AND `host_approved_at` IS NULL)
            )",
     )
     .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(is_security_approver)
+    .bind(is_security_approver)
+    .bind(&user.id)
     .fetch_one(&state.db)
     .await?
     .try_get("cnt")
     .unwrap_or(0);
+
+    let (require_device_declaration, allow_vehicle_registration, _) =
+        crate::services::visitor_policy::resolve_global_visitor_settings(&state.db, &user.tenant_id)
+            .await
+            .unwrap_or((false, true, 180));
 
     Ok(Json(VisitorMetaResponse {
         sites,
@@ -586,6 +610,8 @@ pub async fn desk_get_visitor_meta(
         is_security_approver,
         is_receptionist,
         pending_approval_count,
+        require_device_declaration,
+        allow_vehicle_registration,
     }))
 }
 
@@ -992,7 +1018,7 @@ pub async fn desk_update_visitor_request(
     }
     let status: String = row.try_get("status").unwrap_or_default();
     if status != "REQUESTED" && status != "APPROVED" {
-        return Err(AppError::Conflict("입실 처리되었거나 종료된 방문은 수정할 수 없습니다.".to_string()));
+        return Err(AppError::Conflict("체크인 처리되었거나 종료된 방문은 수정할 수 없습니다.".to_string()));
     }
 
     let start_at = body.planned_start_at.as_deref().map(parse_rfc3339_naive).transpose()?;
@@ -1163,14 +1189,18 @@ pub async fn desk_list_pending_visitor_approvals(
          LEFT JOIN `user` u ON u.`id` = r.`host_user_id`
          WHERE r.`tenant_id` = ? AND r.`status` = 'REQUESTED'
            AND (
-             (r.`host_user_id` = ? AND r.`host_approved_at` IS NULL)
-             OR (? AND r.`approval_policy_snapshot` = 'HOST_AND_SECURITY' AND r.`security_approved_at` IS NULL)
+             (r.`visit_type` = 'WALK_IN' AND r.`host_approved_at` IS NULL AND r.`host_user_id` = ?)
+             OR (r.`visit_type` = 'WALK_IN' AND r.`host_approved_at` IS NOT NULL AND r.`approval_policy_snapshot` IN ('SECURITY_ONLY', 'HOST_AND_SECURITY') AND ? AND r.`security_approved_at` IS NULL)
+             OR (r.`visit_type` <> 'WALK_IN' AND r.`approval_policy_snapshot` IN ('SECURITY_ONLY', 'HOST_AND_SECURITY') AND ? AND r.`security_approved_at` IS NULL)
+             OR (r.`visit_type` <> 'WALK_IN' AND r.`approval_policy_snapshot` IN ('HOST_ONLY', 'AUTO') AND r.`host_user_id` = ? AND r.`host_approved_at` IS NULL)
            )
          ORDER BY r.`planned_start_at` ASC",
     )
     .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(is_sec)
+    .bind(is_sec)
+    .bind(&user.id)
     .fetch_all(&state.db)
     .await?;
 
@@ -1200,7 +1230,7 @@ pub async fn desk_approve_visitor_request(
     body: Option<Json<VisitorApproveBody>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let row = sqlx::query(
-        "SELECT `status`, `host_user_id`, `site_id`, `zone_id`, `approval_policy_snapshot`, `host_approved_at`, `security_approved_at`
+        "SELECT `visit_type`, `status`, `host_user_id`, `site_id`, `zone_id`, `approval_policy_snapshot`, `host_approved_at`, `security_approved_at`
          FROM `visitor_requests` WHERE `id` = ? AND `tenant_id` = ?",
     )
     .bind(&id)
@@ -1256,8 +1286,9 @@ pub async fn desk_approve_visitor_request(
             zone_updated = true;
         }
     }
+    let visit_type: String = row.try_get("visit_type").unwrap_or_else(|_| "INVITED".to_string());
     let policy_str: String = row.try_get("approval_policy_snapshot").unwrap_or_default();
-    let policy = VisitorApprovalPolicy::parse(&policy_str).unwrap_or(VisitorApprovalPolicy::HostOnly);
+    let policy = VisitorApprovalPolicy::parse(&policy_str).unwrap_or(VisitorApprovalPolicy::Auto);
     let mut host_approved = row.try_get::<Option<NaiveDateTime>, _>("host_approved_at").ok().flatten().is_some();
     let mut sec_approved = row.try_get::<Option<NaiveDateTime>, _>("security_approved_at").ok().flatten().is_some();
 
@@ -1265,26 +1296,75 @@ pub async fn desk_approve_visitor_request(
         || has_staff_role(&state.db, &user.tenant_id, &user.id, "SECURITY_APPROVER").await;
     let is_host = host_user_id == user.id || is_tenant_admin_role(&user.role);
 
-    let mut actor_role = "HOST";
-    let mut action = "HOST_APPROVED";
+    let mut actor_role = "SECURITY";
+    let mut action = "SECURITY_APPROVED";
     let mut set_host = false;
     let mut set_sec = false;
+    let mut updated_policy_snapshot: Option<&'static str> = None;
 
-    if is_host && !host_approved {
-        host_approved = true;
-        set_host = true;
-    } else if policy == VisitorApprovalPolicy::HostAndSecurity && is_sec && !sec_approved {
-        sec_approved = true;
-        set_sec = true;
-        actor_role = "SECURITY";
-        action = "SECURITY_APPROVED";
+    let next_status = if visit_type == "WALK_IN" {
+        if !host_approved {
+            if !is_host {
+                return Err(AppError::Forbidden("현장 방문은 지정된 접견인이 먼저 승인해야 합니다.".to_string()));
+            }
+            set_host = true;
+            actor_role = "HOST";
+            action = "HOST_APPROVED";
+
+            let eff = crate::services::visitor_policy::resolve_effective_policy(
+                &state.db,
+                &user.tenant_id,
+                assigned_zone_id.as_deref().unwrap_or(""),
+                "DEFAULT",
+            )
+            .await
+            .unwrap_or_default();
+            if matches!(
+                eff.approval_policy,
+                VisitorApprovalPolicy::SecurityOnly | VisitorApprovalPolicy::HostAndSecurity
+            ) {
+                updated_policy_snapshot = Some("SECURITY_ONLY");
+                VisitorStatus::Requested
+            } else {
+                updated_policy_snapshot = Some("HOST_ONLY");
+                VisitorStatus::Approved
+            }
+        } else if is_sec && !sec_approved {
+            set_sec = true;
+            VisitorStatus::Approved
+        } else {
+            return Err(AppError::Forbidden("보안담당자 승인 권한이 없거나 이미 승인 처리되었습니다.".to_string()));
+        }
     } else {
-        return Err(AppError::Forbidden("방문 승인 권한이 없거나 이미 승인 처리되었습니다.".to_string()));
-    }
-
-    let next_status = compute_approval_next_status(policy, host_approved, sec_approved);
+        if matches!(policy, VisitorApprovalPolicy::SecurityOnly | VisitorApprovalPolicy::HostAndSecurity) {
+            if is_sec && !sec_approved {
+                sec_approved = true;
+                set_sec = true;
+            } else {
+                return Err(AppError::Forbidden("보안담당자 승인 권한이 없거나 이미 승인 처리되었습니다.".to_string()));
+            }
+        } else if is_host && !host_approved {
+            host_approved = true;
+            set_host = true;
+            actor_role = "HOST";
+            action = "HOST_APPROVED";
+        } else if is_sec && !sec_approved {
+            sec_approved = true;
+            set_sec = true;
+        } else {
+            return Err(AppError::Forbidden("방문 승인 권한이 없거나 이미 승인 처리되었습니다.".to_string()));
+        }
+        compute_approval_next_status(policy, host_approved, sec_approved)
+    };
 
     let mut tx = state.db.begin().await?;
+    if let Some(new_pol) = updated_policy_snapshot {
+        sqlx::query("UPDATE `visitor_requests` SET `approval_policy_snapshot` = ? WHERE `id` = ?")
+            .bind(new_pol)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
     if zone_updated {
         sqlx::query("UPDATE `visitor_requests` SET `site_id` = ?, `zone_id` = ? WHERE `id` = ?")
             .bind(&assigned_site_id)
@@ -1545,10 +1625,10 @@ pub async fn reception_dashboard(
 
     let mut sum_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
         "SELECT
-            SUM(CASE WHEN `status` IN ('REQUESTED', 'APPROVED') THEN 1 ELSE 0 END) AS `expected_cnt`,
-            SUM(CASE WHEN `status` = 'CHECKED_IN' THEN 1 ELSE 0 END) AS `checked_in_cnt`,
-            SUM(CASE WHEN `status` = 'CHECKED_OUT' THEN 1 ELSE 0 END) AS `checked_out_cnt`,
-            SUM(CASE WHEN `status` = 'NO_SHOW' THEN 1 ELSE 0 END) AS `no_show_cnt`
+            CAST(COALESCE(SUM(CASE WHEN `status` IN ('REQUESTED', 'APPROVED') THEN 1 ELSE 0 END), 0) AS SIGNED) AS `expected_cnt`,
+            CAST(COALESCE(SUM(CASE WHEN `status` = 'CHECKED_IN' THEN 1 ELSE 0 END), 0) AS SIGNED) AS `checked_in_cnt`,
+            CAST(COALESCE(SUM(CASE WHEN `status` = 'CHECKED_OUT' THEN 1 ELSE 0 END), 0) AS SIGNED) AS `checked_out_cnt`,
+            CAST(COALESCE(SUM(CASE WHEN `status` = 'NO_SHOW' THEN 1 ELSE 0 END), 0) AS SIGNED) AS `no_show_cnt`
          FROM `visitor_requests`
          WHERE `tenant_id` = ",
     );
@@ -1562,10 +1642,10 @@ pub async fn reception_dashboard(
     let sum_row = sum_qb.build().fetch_one(&state.db).await?;
     let summary = ReceptionDashboardSummaryDto {
         date: target_date.clone(),
-        expected_count: sum_row.try_get::<Option<i64>, _>("expected_cnt").ok().flatten().unwrap_or(0),
-        checked_in_count: sum_row.try_get::<Option<i64>, _>("checked_in_cnt").ok().flatten().unwrap_or(0),
-        checked_out_count: sum_row.try_get::<Option<i64>, _>("checked_out_cnt").ok().flatten().unwrap_or(0),
-        no_show_count: sum_row.try_get::<Option<i64>, _>("no_show_cnt").ok().flatten().unwrap_or(0),
+        expected_count: sum_row.try_get::<i64, _>("expected_cnt").unwrap_or(0),
+        checked_in_count: sum_row.try_get::<i64, _>("checked_in_cnt").unwrap_or(0),
+        checked_out_count: sum_row.try_get::<i64, _>("checked_out_cnt").unwrap_or(0),
+        no_show_count: sum_row.try_get::<i64, _>("no_show_cnt").unwrap_or(0),
     };
 
     let mut list_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(

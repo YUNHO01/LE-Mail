@@ -16,6 +16,8 @@ export interface VisitorFacilityTreeSelectProps {
   zones: VisitorZoneDto[];
   value: string;
   onChange: (zoneId: string, siteId: string) => void;
+  allowEmpty?: boolean;
+  emptyLabel?: string;
   headerLabel?: string;
   placeholder?: string;
   size?: 'sm' | 'md';
@@ -35,6 +37,8 @@ export function VisitorFacilityTreeSelect({
   zones,
   value,
   onChange,
+  allowEmpty = false,
+  emptyLabel = '선택 안함',
   headerLabel = '방문 시설 선택',
   placeholder = '방문 시설을 선택하세요',
   size = 'md',
@@ -154,10 +158,12 @@ export function VisitorFacilityTreeSelect({
       >
         <span className="flex items-center gap-2 min-w-0">
           <Building2 className="h-3.5 w-3.5 text-[#0071e3] shrink-0" />
-          <span className={`truncate ${selectedZone ? 'text-[#1d1d1f]' : 'text-[#86868b]'}`}>
+          <span className={`truncate ${selectedZone || (allowEmpty && !value) ? 'text-[#1d1d1f]' : 'text-[#86868b]'}`}>
             {selectedZone
               ? `${selectedZone.siteName ? `${selectedZone.siteName} · ` : ''}${selectedZone.name}`
-              : placeholder}
+              : allowEmpty && !value
+                ? emptyLabel
+                : placeholder}
           </span>
         </span>
         <ChevronDown
@@ -200,6 +206,23 @@ export function VisitorFacilityTreeSelect({
             </div>
 
             <div className="py-1 max-h-72 overflow-y-auto">
+              {allowEmpty && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange('', '');
+                    setIsOpen(false);
+                  }}
+                  className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer border-b border-black/[0.05] mb-1 ${
+                    !value
+                      ? 'bg-[#007aff]/10 text-[#0071e3] font-semibold'
+                      : 'text-[#6e6e73] hover:bg-black/[0.04] hover:text-[#1d1d1f]'
+                  }`}
+                >
+                  <span>{emptyLabel}</span>
+                  {!value && <Check className="w-3.5 h-3.5 text-[#0071e3] shrink-0" />}
+                </button>
+              )}
               {groupsWithZones.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs text-[#86868b]">
                   방문관리가 활성화된 시설이 없습니다.

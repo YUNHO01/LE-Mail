@@ -16704,6 +16704,12 @@
               "$ref": "#/components/schemas/VisitorDeviceItem"
             }
           },
+          "noDevices": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "vehicleNumber": {
             "type": [
               "string",
@@ -16763,6 +16769,21 @@
               "$ref": "#/components/schemas/PublicConsentInput"
             }
           },
+          "devices": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/VisitorDeviceItem"
+            }
+          },
+          "noDevices": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "purpose": {
             "type": "string"
           },
@@ -16804,7 +16825,8 @@
           "siteId",
           "siteName",
           "activeTerms",
-          "allowVehicleRegistration"
+          "allowVehicleRegistration",
+          "requireDeviceDeclaration"
         ],
         "properties": {
           "activeTerms": {
@@ -16814,6 +16836,9 @@
             }
           },
           "allowVehicleRegistration": {
+            "type": "boolean"
+          },
+          "requireDeviceDeclaration": {
             "type": "boolean"
           },
           "siteId": {
@@ -19719,9 +19744,14 @@
           "zones",
           "isSecurityApprover",
           "isReceptionist",
-          "pendingApprovalCount"
+          "pendingApprovalCount",
+          "requireDeviceDeclaration",
+          "allowVehicleRegistration"
         ],
         "properties": {
+          "allowVehicleRegistration": {
+            "type": "boolean"
+          },
           "isReceptionist": {
             "type": "boolean"
           },
@@ -19731,6 +19761,9 @@
           "pendingApprovalCount": {
             "type": "integer",
             "format": "int64"
+          },
+          "requireDeviceDeclaration": {
+            "type": "boolean"
           },
           "sites": {
             "type": "array",

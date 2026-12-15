@@ -33,6 +33,8 @@ interface VisitorInviteModalProps {
   open: boolean;
   sites: VisitorSiteDto[];
   zones: VisitorZoneDto[];
+  allowVehicleRegistration?: boolean;
+  requireDeviceDeclaration?: boolean;
   onClose: () => void;
   onCreated: () => void;
 }
@@ -53,6 +55,36 @@ const TIME_OPTIONS: SelectDropdownOption<string>[] = Array.from({ length: 48 }, 
   return { value: val, label: val };
 });
 
+function formatLocalDate(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function minutesToTimeStr(totalMins: number): string {
+  const hh = String(Math.floor(totalMins / 60)).padStart(2, '0');
+  const mm = String(totalMins % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function getDefaultScheduleFromNow(now = new Date()): {
+  date: string;
+  startTime: string;
+  endTime: string;
+} {
+  const totalMins = now.getHours() * 60 + now.getMinutes();
+  const roundedStart = Math.ceil(totalMins / 30) * 30;
+  const maxStart = 23 * 60; // 23:00 -> 종료 23:30 보장
+  const startMins = Math.min(roundedStart, maxStart);
+  const endMins = Math.min(startMins + 60, 23 * 60 + 30);
+  return {
+    date: formatLocalDate(now),
+    startTime: minutesToTimeStr(startMins),
+    endTime: minutesToTimeStr(endMins),
+  };
+}
+
 function formatDurationLabel(startTime: string, endTime: string): string | null {
   const [sh, sm] = startTime.split(':').map(Number);
   const [eh, em] = endTime.split(':').map(Number);
@@ -70,6 +102,8 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
   open,
   sites,
   zones,
+  allowVehicleRegistration = true,
+  requireDeviceDeclaration = false,
   onClose,
   onCreated,
 }) => {
@@ -91,10 +125,10 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
   const [purpose, setPurpose] = useState('');
   const [memo, setMemo] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
-  const [visitDate, setVisitDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [startTime, setStartTime] = useState('10:00');
-  const [endTime, setEndTime] = useState('11:00');
-  const [bookFacility, setBookFacility] = useState(false);
+  const [visitDate, setVisitDate] = useState(() => getDefaultScheduleFromNow().date);
+  const [startTime, setStartTime] = useState(() => getDefaultScheduleFromNow().startTime);
+  const [endTime, setEndTime] = useState(() => getDefaultScheduleFromNow().endTime);
+  const [bookFacility, setBookFacility] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,10 +150,11 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
     setPurpose('');
     setMemo('');
     setVehicleNumber('');
-    setVisitDate(new Date().toISOString().slice(0, 10));
-    setStartTime('10:00');
-    setEndTime('11:00');
-    setBookFacility(false);
+    const nowSchedule = getDefaultScheduleFromNow();
+    setVisitDate(nowSchedule.date);
+    setStartTime(nowSchedule.startTime);
+    setEndTime(nowSchedule.endTime);
+    setBookFacility(true);
     setError(null);
   }, [open, sites, zones]);
 
@@ -250,7 +285,7 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
           purpose: purpose.trim(),
           visitTitle: visitTitle.trim() || null,
           memo: memo.trim() || null,
-          vehicleNumber: vehicleNumber.trim() || null,
+          vehicleNumber: allowVehicleRegistration ? vehicleNumber.trim() || null : null,
           plannedStartAt,
           plannedEndAt,
           bookFacility: i === 0 ? bookFacility : false,
@@ -668,19 +703,26 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
                     className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
-                    차량번호
-                  </label>
-                  <input
-                    type="text"
-                    value={vehicleNumber}
-                    onChange={(e) => setVehicleNumber(e.target.value)}
-                    placeholder="예: 12가3456 (선택)"
-                    className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
-                  />
-                </div>
+                {allowVehicleRegistration && (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-[#1d1d1f]">
+                      차량번호
+                    </label>
+                    <input
+                      type="text"
+                      value={vehicleNumber}
+                      onChange={(e) => setVehicleNumber(e.target.value)}
+                      placeholder="예: 12가3456 (선택)"
+                      className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
+              {requireDeviceDeclaration && (
+                <div className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800">
+                  전사 공통 정책에 따라 방문객 사전 등록 시 반입 물품(노트북·저장매체 등) 신고가 필수로 요구됩니다.
+                </div>
+              )}
             </div>
           </div>
 

@@ -363,9 +363,9 @@ export const NotificationSettingsTab: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/[0.06] bg-[#f5f5f7] p-4">
           <div>
-            <p className="text-xs font-bold text-[#1d1d1f]">일정 및 기타 기본 알림 수신 방식</p>
+            <p className="text-xs font-bold text-[#1d1d1f]">기본 알림 수신 방식</p>
             <p className="mt-0.5 text-[11px] text-[#6e6e73]">
-              새 일정 등록 시 기본으로 사용할 알림 채널(Web Push 직접 수신 / 이메일 / 모두)을 선택합니다.
+              일정, 시설 예약, 사내 게시판 등 업무 알림에 사용할 기본 수신 채널(Web Push 직접 수신 / 이메일 / 모두)을 선택합니다.
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

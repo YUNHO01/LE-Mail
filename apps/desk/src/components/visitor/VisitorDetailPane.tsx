@@ -58,6 +58,7 @@ function formatTimestamp(iso: string): string {
 export interface VisitorDetailPaneProps {
   requestId: string | null;
   refreshKey?: number;
+  hideAddContact?: boolean;
   onCloseMobile?: () => void;
   onRequestCancel?: (detail: VisitorRequestDetailDto) => void;
   renderActions?: (
@@ -69,6 +70,7 @@ export interface VisitorDetailPaneProps {
 export const VisitorDetailPane: React.FC<VisitorDetailPaneProps> = ({
   requestId,
   refreshKey = 0,
+  hideAddContact = false,
   onCloseMobile,
   onRequestCancel,
   renderActions,
@@ -222,19 +224,21 @@ export const VisitorDetailPane: React.FC<VisitorDetailPaneProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {contactSavedMsg && (
+          {!hideAddContact && contactSavedMsg && (
             <span className="text-[11px] font-medium text-[#0071e3]">{contactSavedMsg}</span>
           )}
-          <button
-            type="button"
-            disabled={savingContact}
-            onClick={() => void handleAddContact()}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] transition hover:bg-[#0071e3]/10 hover:text-[#0071e3] disabled:opacity-40"
-            title="방문자 정보를 내 주소록에 추가"
-          >
-            <UserPlus className="h-3.5 w-3.5 text-[#0071e3]" />
-            <span className="hidden sm:inline">주소록 추가</span>
-          </button>
+          {!hideAddContact && (
+            <button
+              type="button"
+              disabled={savingContact}
+              onClick={() => void handleAddContact()}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#1d1d1f] transition hover:bg-[#0071e3]/10 hover:text-[#0071e3] disabled:opacity-40"
+              title="방문자 정보를 내 주소록에 추가"
+            >
+              <UserPlus className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span className="hidden sm:inline">주소록 추가</span>
+            </button>
+          )}
           {renderActions ? (
             renderActions(detail, { refresh: loadDetail })
           ) : (
@@ -463,15 +467,46 @@ export const VisitorDetailPane: React.FC<VisitorDetailPaneProps> = ({
             </div>
           ) : (
             <ol className="relative ml-2 space-y-4 border-l border-black/[0.1] pl-4">
-              {detail.auditLogs.map((log) => {
+              {detail.auditLogs.map((log, idx) => {
                 const actionLabel = VISITOR_ACTION_LABEL_MAP[log.action] ?? log.action;
                 const roleLabel = VISITOR_ROLE_LABEL_MAP[log.actorRole] ?? log.actorRole;
-                const fromLabel = log.fromStatus
-                  ? (VISITOR_STATUS_BADGE[log.fromStatus]?.label ?? log.fromStatus)
-                  : null;
-                const toLabel = log.toStatus
-                  ? (VISITOR_STATUS_BADGE[log.toStatus]?.label ?? log.toStatus)
-                  : null;
+                const hasPriorHostApproval = detail.auditLogs
+                  .slice(0, idx)
+                  .some((prev) => prev.action === 'HOST_APPROVED');
+                const isSecurityPolicy =
+                  detail.approvalPolicySnapshot === 'SECURITY_ONLY' ||
+                  detail.approvalPolicySnapshot === 'HOST_AND_SECURITY';
+
+                const resolveStatusLabel = (
+                  status: string | null | undefined,
+                  direction: 'from' | 'to',
+                ): string | null => {
+                  if (!status) return null;
+                  if (status !== 'REQUESTED') {
+                    return VISITOR_STATUS_BADGE[status]?.label ?? status;
+                  }
+                  if (log.action === 'DISPATCHED_TO_HOST') {
+                    return '접견인 승인 대기';
+                  }
+                  if (log.action === 'HOST_APPROVED') {
+                    return direction === 'from' ? '접견인 승인 대기' : '보안담당자 승인 대기';
+                  }
+                  if (log.action === 'SECURITY_APPROVED') {
+                    return '보안담당자 승인 대기';
+                  }
+                  if (log.action === 'CREATED') {
+                    return isSecurityPolicy ? '보안담당자 승인 대기' : '접견인 승인 대기';
+                  }
+                  if (detail.visitType === 'WALK_IN') {
+                    return hasPriorHostApproval && isSecurityPolicy
+                      ? '보안담당자 승인 대기'
+                      : '접견인 승인 대기';
+                  }
+                  return isSecurityPolicy ? '보안담당자 승인 대기' : '접견인 승인 대기';
+                };
+
+                const fromLabel = resolveStatusLabel(log.fromStatus, 'from');
+                const toLabel = resolveStatusLabel(log.toStatus, 'to');
 
                 return (
                   <li key={log.id} className="relative">

@@ -25,7 +25,7 @@ import {
 import { contactsApi, facilityApi, pushApi } from '../../lib/api';
 import { FacilityTreeSelect } from './FacilityTreeSelect';
 import { useAuth } from '../../contexts/AuthContext';
-import { DatePicker, TimePicker, SelectDropdown, ToggleSwitch } from '../common';
+import { DatePicker, SelectDropdown, ToggleSwitch, type SelectDropdownOption } from '../common';
 import { formatDateInputValue, formatTimeInputValue } from './dateUtils';
 import { CalendarAiParseBar } from '../ai/CalendarAiParseBar';
 
@@ -59,6 +59,23 @@ const RECURRENCE_OPTIONS = [
     { value: 'FREQ=MONTHLY;INTERVAL=1', label: '매월' },
     { value: 'FREQ=YEARLY;INTERVAL=1', label: '매년' },
 ];
+
+const TIME_OPTIONS: SelectDropdownOption<string>[] = Array.from({ length: 48 }, (_, idx) => {
+    const mins = idx * 30;
+    const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+    const mm = String(mins % 60).padStart(2, '0');
+    const val = `${hh}:${mm}`;
+    return { value: val, label: val };
+});
+
+function buildTimeOptionsWithCurrent(currentValue: string): SelectDropdownOption<string>[] {
+    if (!currentValue || TIME_OPTIONS.some((o) => o.value === currentValue)) {
+        return TIME_OPTIONS;
+    }
+    return [...TIME_OPTIONS, { value: currentValue, label: currentValue }].sort((a, b) =>
+        a.value.localeCompare(b.value),
+    );
+}
 
 const REMINDER_OPTIONS = [
     { value: '', label: '알림 없음' },
@@ -175,9 +192,12 @@ export const EventModal: React.FC<EventModalProps> = ({
                 (base.getHours() === 0 && base.getMinutes() === 0 && !defaultIsAllDay)
             ) {
                 const now = new Date();
-                base.setHours(now.getHours() + 1, 0, 0, 0);
+                const totalMins = now.getHours() * 60 + now.getMinutes();
+                const roundedStart = Math.min(Math.ceil(totalMins / 30) * 30, 23 * 60);
+                const endMins = Math.min(roundedStart + 60, 23 * 60 + 30);
+                base.setHours(Math.floor(roundedStart / 60), roundedStart % 60, 0, 0);
                 endBase.setTime(base.getTime());
-                endBase.setHours(base.getHours() + 1);
+                endBase.setHours(Math.floor(endMins / 60), endMins % 60, 0, 0);
             } else {
                 endBase.setHours(base.getHours() + 1);
             }
@@ -424,12 +444,13 @@ export const EventModal: React.FC<EventModalProps> = ({
                                             className="flex-1"
                                         />
                                         {!isAllDay && (
-                                            <TimePicker
-                                                value={startTime}
-                                                onChange={setStartTime}
-                                                minuteIncrement={10}
-                                                disabled={isReadOnly}
+                                            <SelectDropdown
                                                 size="sm"
+                                                value={startTime}
+                                                options={buildTimeOptionsWithCurrent(startTime)}
+                                                onChange={setStartTime}
+                                                disabled={isReadOnly}
+                                                triggerIcon={<Clock className="h-3.5 w-3.5 text-[#6e6e73]" />}
                                                 className="w-28 shrink-0"
                                             />
                                         )}
@@ -447,12 +468,13 @@ export const EventModal: React.FC<EventModalProps> = ({
                                             className="flex-1"
                                         />
                                         {!isAllDay && (
-                                            <TimePicker
-                                                value={endTime}
-                                                onChange={setEndTime}
-                                                minuteIncrement={10}
-                                                disabled={isReadOnly}
+                                            <SelectDropdown
                                                 size="sm"
+                                                value={endTime}
+                                                options={buildTimeOptionsWithCurrent(endTime)}
+                                                onChange={setEndTime}
+                                                disabled={isReadOnly}
+                                                triggerIcon={<Clock className="h-3.5 w-3.5 text-[#6e6e73]" />}
                                                 className="w-28 shrink-0"
                                             />
                                         )}

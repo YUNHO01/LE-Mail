@@ -287,7 +287,7 @@ pub async fn notify_host_visitor_arrived(state: AppState, request_id: String) {
     };
     let title = format!("방문객 도착: {}", info.visitor_name);
     let body = format!(
-        "{} ({}) 방문객이 {}/{}에 입실(체크인)했습니다.",
+        "{} ({}) 방문객이 {}/{}에 체크인했습니다.",
         info.visitor_name, info.reservation_code, info.site_name, info.zone_name
     );
 
@@ -313,16 +313,14 @@ pub async fn notify_host_visitor_arrived(state: AppState, request_id: String) {
     }
 }
 
-/// 안내데스크가 현장 방문객을 담당자에게 배정·요청했을 때 담당자에게 이메일 + Web Push 발송
+/// 안내데스크가 현장 방문객을 담당자에게 배정·요청했을 때 담당자에게 Web Push 발송
 pub async fn notify_host_walk_in_request(state: AppState, request_id: String) {
     let row = sqlx::query(
-        "SELECT r.`reservation_code`, r.`visitor_name`, r.`visitor_company`, r.`visitor_position`,
+        "SELECT r.`visitor_name`, r.`visitor_company`, r.`visitor_position`,
                 r.`companion_count`, r.`purpose`, r.`host_user_id`,
-                s.`name` AS `site_name`,
-                COALESCE(u.`name`, '') AS `host_name`, COALESCE(u.`email`, '') AS `host_email`
+                s.`name` AS `site_name`
          FROM `visitor_requests` r
          INNER JOIN `facility_groups` s ON s.`id` = r.`site_id`
-         LEFT JOIN `user` u ON u.`id` = r.`host_user_id`
          WHERE r.`id` = ? LIMIT 1",
     )
     .bind(&request_id)
@@ -339,8 +337,6 @@ pub async fn notify_host_walk_in_request(state: AppState, request_id: String) {
     if host_user_id.is_empty() {
         return;
     }
-    let host_email: String = row.try_get("host_email").unwrap_or_default();
-    let code: String = row.try_get("reservation_code").unwrap_or_default();
     let visitor_name: String = row.try_get("visitor_name").unwrap_or_default();
     let visitor_company: String = row.try_get::<Option<String>, _>("visitor_company").ok().flatten().unwrap_or_default();
     let visitor_position: String = row.try_get::<Option<String>, _>("visitor_position").ok().flatten().unwrap_or_default();
@@ -369,33 +365,6 @@ pub async fn notify_host_walk_in_request(state: AppState, request_id: String) {
         "url": "/visitor/approvals",
     });
     webpush::send_web_push_to_user(&state.db, &state.crypto, &host_user_id, &payload).await;
-
-    if !host_email.trim().is_empty() {
-        let html = format!(
-            "<div style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;\">\
-             <h2 style=\"color:#1d1d1f;margin-top:0;\">현장 방문 승인 요청 ({})</h2>\
-             <p>{}</p>\
-             <ul><li>방문자: {}{}</li><li>동반자: {}명</li><li>방문 목적: {}</li></ul>\
-             <p>LEMail Desk 승인 대기 목록에서 접견 장소를 지정하여 승인 또는 거부해 주세요.</p>\
-             </div>",
-            escape_html(&code),
-            escape_html(&body),
-            escape_html(&visitor_name),
-            escape_html(&company_part),
-            companion_count,
-            escape_html(&purpose),
-        );
-        send_smtp_mail(
-            &state.db,
-            "LEMail 방문관리",
-            "noreply@lemail.local",
-            &host_email,
-            &format!("[LEMail] 현장 방문 승인 요청 ({code}) - {visitor_name}"),
-            &body,
-            &html,
-        )
-        .await;
-    }
 }
 
 /// 담당자가 현장 방문 요청을 승인/거부했을 때 해당 사업장 안내데스크(RECEPTIONIST)에게 결과 알림 발송
@@ -444,7 +413,7 @@ pub async fn notify_reception_decision(
     let body = format!("{host_name}님이 {visitor_name}({code})님의 방문을 {status_text}했습니다. ({detail_text})");
 
     let recs = sqlx::query(
-        "SELECT DISTINCT u.`id`, u.`email`
+        "SELECT DISTINCT u.`id`
          FROM `visitor_staff_roles` r
          INNER JOIN `user` u ON u.`id` = r.`user_id`
          WHERE r.`tenant_id` = ? AND r.`role_type` = 'RECEPTIONIST'
@@ -465,31 +434,8 @@ pub async fn notify_reception_decision(
 
     for rec in recs {
         let uid: String = rec.try_get("id").unwrap_or_default();
-        let email: String = rec.try_get("email").unwrap_or_default();
         if !uid.is_empty() {
             webpush::send_web_push_to_user(&state.db, &state.crypto, &uid, &payload).await;
-        }
-        if !email.trim().is_empty() {
-            let html = format!(
-                "<div style=\"font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;\">\
-                 <h2 style=\"color:{};margin-top:0;\">현장 방문 {} 안내 ({})</h2>\
-                 <p>{}</p>\
-                 </div>",
-                if approved { "#059669" } else { "#dc2626" },
-                status_text,
-                escape_html(&code),
-                escape_html(&body),
-            );
-            send_smtp_mail(
-                &state.db,
-                "LEMail 방문관리",
-                "noreply@lemail.local",
-                &email,
-                &format!("[LEMail] 현장 방문 {status_text} ({code}) - {visitor_name}"),
-                &body,
-                &html,
-            )
-            .await;
         }
     }
 }
@@ -571,6 +517,8 @@ mod tests {
             zone_name: "로비".to_string(),
             host_user_id: "u1".to_string(),
             host_name: "김담당".to_string(),
+            sender_name: "김담당".to_string(),
+            sender_email: "host@example.com".to_string(),
             planned_start_at: "2026-12-14 10:00".to_string(),
             planned_end_at: "2026-12-14 11:00".to_string(),
             pass_url: Some("https://desk.local/visitor/pass/tok".to_string()),

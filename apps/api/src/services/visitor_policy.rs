@@ -46,6 +46,7 @@ impl VisitorStatus {
 pub enum VisitorApprovalPolicy {
     HostOnly,
     HostAndSecurity,
+    SecurityOnly,
     Auto,
 }
 
@@ -54,6 +55,7 @@ impl VisitorApprovalPolicy {
         match self {
             Self::HostOnly => "HOST_ONLY",
             Self::HostAndSecurity => "HOST_AND_SECURITY",
+            Self::SecurityOnly => "SECURITY_ONLY",
             Self::Auto => "AUTO",
         }
     }
@@ -62,6 +64,7 @@ impl VisitorApprovalPolicy {
         match s.trim().to_uppercase().as_str() {
             "HOST_ONLY" => Some(Self::HostOnly),
             "HOST_AND_SECURITY" => Some(Self::HostAndSecurity),
+            "SECURITY_ONLY" => Some(Self::SecurityOnly),
             "AUTO" => Some(Self::Auto),
             _ => None,
         }
@@ -79,7 +82,7 @@ pub struct EffectiveVisitorPolicy {
 impl Default for EffectiveVisitorPolicy {
     fn default() -> Self {
         Self {
-            approval_policy: VisitorApprovalPolicy::HostOnly,
+            approval_policy: VisitorApprovalPolicy::Auto,
             require_device_declaration: false,
             allow_vehicle_registration: true,
             retention_days: 180,
@@ -117,9 +120,9 @@ pub fn validate_transition(from: VisitorStatus, to: VisitorStatus) -> Result<(),
 pub fn compute_initial_status(policy: VisitorApprovalPolicy) -> VisitorStatus {
     match policy {
         VisitorApprovalPolicy::Auto => VisitorStatus::Approved,
-        VisitorApprovalPolicy::HostOnly | VisitorApprovalPolicy::HostAndSecurity => {
-            VisitorStatus::Requested
-        }
+        VisitorApprovalPolicy::HostOnly
+        | VisitorApprovalPolicy::HostAndSecurity
+        | VisitorApprovalPolicy::SecurityOnly => VisitorStatus::Requested,
     }
 }
 
@@ -132,14 +135,14 @@ pub fn compute_approval_next_status(
     match policy {
         VisitorApprovalPolicy::Auto => VisitorStatus::Approved,
         VisitorApprovalPolicy::HostOnly => {
-            if host_approved {
+            if host_approved || security_approved {
                 VisitorStatus::Approved
             } else {
                 VisitorStatus::Requested
             }
         }
-        VisitorApprovalPolicy::HostAndSecurity => {
-            if host_approved && security_approved {
+        VisitorApprovalPolicy::SecurityOnly | VisitorApprovalPolicy::HostAndSecurity => {
+            if security_approved {
                 VisitorStatus::Approved
             } else {
                 VisitorStatus::Requested
@@ -148,15 +151,45 @@ pub fn compute_approval_next_status(
     }
 }
 
-/// Resolves the effective policy for a zone and visit purpose type, falling back to tenant default.
+/// Resolves tenant-wide common visitor settings (device declaration, vehicle registration, retention days).
+pub async fn resolve_global_visitor_settings(
+    pool: &MySqlPool,
+    tenant_id: &str,
+) -> Result<(bool, bool, u32), AppError> {
+    let row = sqlx::query(
+        "SELECT `require_device_declaration`, `allow_vehicle_registration`, `retention_days`
+         FROM `visitor_policies`
+         WHERE `tenant_id` = ? AND `is_active` = TRUE
+           AND `zone_id` IS NULL
+         ORDER BY (`visit_purpose_type` = 'DEFAULT') DESC, `updated_at` DESC
+         LIMIT 1",
+    )
+    .bind(tenant_id)
+    .fetch_optional(pool)
+    .await?;
+
+    let Some(row) = row else {
+        return Ok((false, true, 180));
+    };
+
+    let require_device_declaration: bool = row.try_get("require_device_declaration").unwrap_or(false);
+    let allow_vehicle_registration: bool = row.try_get("allow_vehicle_registration").unwrap_or(true);
+    let retention_days: u32 = row.try_get("retention_days").unwrap_or(180);
+    Ok((require_device_declaration, allow_vehicle_registration, retention_days))
+}
+
+/// Resolves the effective policy for a zone and visit purpose type, using tenant-wide common settings.
 pub async fn resolve_effective_policy(
     pool: &MySqlPool,
     tenant_id: &str,
     zone_id: &str,
     visit_purpose_type: &str,
 ) -> Result<EffectiveVisitorPolicy, AppError> {
+    let (require_device_declaration, allow_vehicle_registration, retention_days) =
+        resolve_global_visitor_settings(pool, tenant_id).await?;
+
     let row = sqlx::query(
-        "SELECT `approval_policy`, `require_device_declaration`, `allow_vehicle_registration`, `retention_days`
+        "SELECT `approval_policy`
          FROM `visitor_policies`
          WHERE `tenant_id` = ? AND `is_active` = TRUE
            AND (`zone_id` = ? OR `zone_id` IS NULL)
@@ -170,18 +203,10 @@ pub async fn resolve_effective_policy(
     .fetch_optional(pool)
     .await?;
 
-    let Some(row) = row else {
-        return Ok(EffectiveVisitorPolicy::default());
-    };
-
-    let policy_str: String = row
-        .try_get("approval_policy")
-        .unwrap_or_else(|_| "HOST_ONLY".to_string());
-    let approval_policy =
-        VisitorApprovalPolicy::parse(&policy_str).unwrap_or(VisitorApprovalPolicy::HostOnly);
-    let require_device_declaration: bool = row.try_get("require_device_declaration").unwrap_or(false);
-    let allow_vehicle_registration: bool = row.try_get("allow_vehicle_registration").unwrap_or(true);
-    let retention_days: u32 = row.try_get("retention_days").unwrap_or(180);
+    let approval_policy = row
+        .and_then(|r| r.try_get::<String, _>("approval_policy").ok())
+        .and_then(|s| VisitorApprovalPolicy::parse(&s))
+        .unwrap_or(VisitorApprovalPolicy::Auto);
 
     Ok(EffectiveVisitorPolicy {
         approval_policy,
@@ -270,11 +295,15 @@ mod tests {
             VisitorStatus::Requested
         );
         assert_eq!(
-            compute_approval_next_status(VisitorApprovalPolicy::HostAndSecurity, true, false),
+            compute_approval_next_status(VisitorApprovalPolicy::SecurityOnly, false, false),
             VisitorStatus::Requested
         );
         assert_eq!(
-            compute_approval_next_status(VisitorApprovalPolicy::HostAndSecurity, true, true),
+            compute_approval_next_status(VisitorApprovalPolicy::SecurityOnly, false, true),
+            VisitorStatus::Approved
+        );
+        assert_eq!(
+            compute_approval_next_status(VisitorApprovalPolicy::HostAndSecurity, false, true),
             VisitorStatus::Approved
         );
     }

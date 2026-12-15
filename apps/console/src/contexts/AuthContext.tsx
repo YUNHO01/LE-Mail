@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatBrandName, SystemLicenseInfo, UserDto, UserRole } from '@lemail/shared-types';
+import { SystemLicenseInfo, UserDto, UserRole } from '@lemail/shared-types';
 
 const CONSOLE_USER_STORAGE_KEY = 'lemail_console_user';
 
@@ -87,9 +87,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    const brandName = formatBrandName(licenseStatus);
     if (typeof document !== 'undefined') {
-      document.title = `${brandName} Admin Console`;
+      document.title = 'LE Mail 관리 콘솔';
     }
   }, [licenseStatus]);
 

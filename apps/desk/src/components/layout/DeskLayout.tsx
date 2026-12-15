@@ -13,15 +13,16 @@ export const DeskLayout: React.FC<{ children: React.ReactNode }> = ({ children }
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
 
-  const isPublicVisitorPass = pathname?.startsWith('/visitor/pass');
+  const isPublicVisitorRoute =
+    pathname?.startsWith('/visitor/pass') || pathname?.startsWith('/visitor/walk-in');
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated && pathname !== '/login' && !isPublicVisitorPass) {
+    if (!isLoading && !isAuthenticated && pathname !== '/login' && !isPublicVisitorRoute) {
       router.replace('/login');
     }
-  }, [isLoading, isAuthenticated, pathname, isPublicVisitorPass, router]);
+  }, [isLoading, isAuthenticated, pathname, isPublicVisitorRoute, router]);
 
-  if (pathname === '/login' || isPublicVisitorPass) {
+  if (pathname === '/login' || isPublicVisitorRoute) {
     return <>{children}</>;
   }
 

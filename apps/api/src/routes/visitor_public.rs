@@ -59,6 +59,7 @@ pub struct PublicVisitorPreRegisterRequest {
     pub visitor_phone: Option<String>,
     pub vehicle_number: Option<String>,
     pub devices: Option<Vec<VisitorDeviceItem>>,
+    pub no_devices: Option<bool>,
     pub consents: Vec<PublicConsentInput>,
 }
 
@@ -298,9 +299,22 @@ pub async fn public_submit_visitor_pass(
         }
     }
 
-    let devices_json = body
+    let valid_devices: Vec<VisitorDeviceItem> = body
         .devices
-        .map(|d| serde_json::to_string(&d).unwrap_or_default());
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| !d.name.trim().is_empty())
+        .collect();
+    if policy.require_device_declaration && valid_devices.is_empty() && !body.no_devices.unwrap_or(false) {
+        return Err(AppError::BadRequest(
+            "반입 물품을 1개 이상 입력하거나 '반입 물품 없음'을 선택해 주세요.".to_string(),
+        ));
+    }
+    let devices_json = if valid_devices.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&valid_devices).unwrap_or_default())
+    };
 
     let mut tx = state.db.begin().await?;
     sqlx::query(
@@ -367,6 +381,7 @@ pub struct PublicWalkInSiteInfoDto {
     pub site_name: String,
     pub active_terms: Vec<VisitorTermDto>,
     pub allow_vehicle_registration: bool,
+    pub require_device_declaration: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -382,6 +397,8 @@ pub struct PublicWalkInRegisterRequest {
     pub companion_count: Option<i32>,
     pub companions: Option<Vec<VisitorCompanionItem>>,
     pub vehicle_number: Option<String>,
+    pub devices: Option<Vec<VisitorDeviceItem>>,
+    pub no_devices: Option<bool>,
     pub consents: Vec<PublicConsentInput>,
 }
 
@@ -442,6 +459,7 @@ pub async fn public_get_walk_in_site(
         site_name,
         active_terms,
         allow_vehicle_registration: policy.allow_vehicle_registration,
+        require_device_declaration: policy.require_device_declaration,
     }))
 }
 
@@ -556,15 +574,44 @@ pub async fn public_submit_walk_in(
         .map(|s| s.split(',').next().unwrap_or("").trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let policy = resolve_effective_policy(&state.db, &claims.tid, "", "DEFAULT")
+        .await
+        .unwrap_or_default();
+    let valid_devices: Vec<VisitorDeviceItem> = body
+        .devices
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| !d.name.trim().is_empty())
+        .collect();
+    if policy.require_device_declaration && valid_devices.is_empty() && !body.no_devices.unwrap_or(false) {
+        return Err(AppError::BadRequest(
+            "반입 물품을 1개 이상 입력하거나 '반입 물품 없음'을 선택해 주세요.".to_string(),
+        ));
+    }
+    let devices_json = if valid_devices.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&valid_devices).unwrap_or_default())
+    };
+    let vehicle_number = if policy.allow_vehicle_registration {
+        body.vehicle_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    } else {
+        None
+    };
+
     let mut tx = state.db.begin().await?;
     sqlx::query(
         "INSERT INTO `visitor_requests` (
             `id`, `tenant_id`, `site_id`, `zone_id`, `host_user_id`, `requested_host_name`,
             `reservation_code`, `visit_type`, `status`, `approval_policy_snapshot`,
             `visitor_name`, `visitor_company`, `visitor_position`, `visitor_email`, `visitor_phone`,
-            `purpose`, `companion_count`, `companions_json`, `vehicle_number`,
+            `purpose`, `companion_count`, `companions_json`, `vehicle_number`, `devices_json`,
             `planned_start_at`, `planned_end_at`, `qr_token_id`
-         ) VALUES (?, ?, ?, NULL, NULL, ?, ?, 'WALK_IN', 'RECEPTION_PENDING', 'HOST_ONLY', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         ) VALUES (?, ?, ?, NULL, NULL, ?, ?, 'WALK_IN', 'RECEPTION_PENDING', 'AUTO', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&claims.tid)
@@ -579,7 +626,8 @@ pub async fn public_submit_walk_in(
     .bind(body.purpose.trim())
     .bind(companion_count)
     .bind(&companions_json)
-    .bind(body.vehicle_number.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(&vehicle_number)
+    .bind(&devices_json)
     .bind(now)
     .bind(end)
     .bind(&qr_token_id)
