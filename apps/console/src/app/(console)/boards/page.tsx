@@ -91,9 +91,14 @@ export default function ConsoleBoardsPage() {
         adminBoardsApi.list(),
         orgApi.getDepartments().catch(() => [] as DepartmentDto[]),
         orgApi.getDepartmentTree().catch(() => [] as DepartmentTreeNodeDto[]),
-        fetchApi<{ data?: Array<Record<string, unknown>>; users?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>(
-          '/users?limit=500',
-        ).catch(() => []),
+        fetchApi<
+          | {
+              items?: Array<Record<string, unknown>>;
+              data?: Array<Record<string, unknown>>;
+              users?: Array<Record<string, unknown>>;
+            }
+          | Array<Record<string, unknown>>
+        >('/users?limit=500').catch(() => []),
       ]);
       setBoards(boardList);
       setDepartments(deptList);
@@ -101,11 +106,13 @@ export default function ConsoleBoardsPage() {
 
       const rawUsers = Array.isArray(userResp)
         ? userResp
-        : Array.isArray(userResp.data)
-          ? userResp.data
-          : Array.isArray(userResp.users)
-            ? userResp.users
-            : [];
+        : Array.isArray(userResp.items)
+          ? userResp.items
+          : Array.isArray(userResp.data)
+            ? userResp.data
+            : Array.isArray(userResp.users)
+              ? userResp.users
+              : [];
       setUsers(
         rawUsers
           .filter((u) => typeof u.id === 'string' && typeof u.name === 'string')
@@ -749,6 +756,7 @@ export default function ConsoleBoardsPage() {
                   departments={departments}
                   departmentTree={departmentTree}
                   users={users}
+                  loadingUsers={loading}
                   onSaved={handlePermissionsSaved}
                 />
               )}

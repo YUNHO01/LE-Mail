@@ -92,6 +92,7 @@ export default function VisitorReceptionPage() {
   const [wiZoneId, setWiZoneId] = useState('');
   const [wiHostQuery, setWiHostQuery] = useState('');
   const [wiHostResults, setWiHostResults] = useState<ContactSearchResultDto[]>([]);
+  const [wiHostSearching, setWiHostSearching] = useState(false);
   const [wiHostUserId, setWiHostUserId] = useState('');
   const [wiHostLabel, setWiHostLabel] = useState('');
   const [wiName, setWiName] = useState('');
@@ -116,6 +117,7 @@ export default function VisitorReceptionPage() {
   const [dispatchTarget, setDispatchTarget] = useState<VisitorRequestDto | null>(null);
   const [dHostQuery, setDHostQuery] = useState('');
   const [dHostResults, setDHostResults] = useState<ContactSearchResultDto[]>([]);
+  const [dHostSearching, setDHostSearching] = useState(false);
   const [dHostUserId, setDHostUserId] = useState('');
   const [dHostLabel, setDHostLabel] = useState('');
   const [dName, setDName] = useState('');
@@ -182,19 +184,37 @@ export default function VisitorReceptionPage() {
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (!walkInOpen) return;
+    if (!walkInOpen) {
+      setWiHostSearching(false);
+      return;
+    }
     const q = wiHostQuery.trim();
     if (!q) {
       setWiHostResults([]);
+      setWiHostSearching(false);
       return;
     }
+    let cancelled = false;
+    setWiHostSearching(true);
     const t = setTimeout(() => {
       deskApi
         .searchContacts(q)
-        .then((res) => setWiHostResults(res.filter((c) => c.source === 'SYSTEM_USER').slice(0, 15)))
-        .catch(() => setWiHostResults([]));
+        .then((res) => {
+          if (!cancelled) {
+            setWiHostResults(res.filter((c) => c.source === 'SYSTEM_USER').slice(0, 15));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setWiHostResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setWiHostSearching(false);
+        });
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [walkInOpen, wiHostQuery]);
 
   const handleCheckIn = async (e: React.FormEvent) => {
@@ -418,19 +438,37 @@ export default function VisitorReceptionPage() {
   };
 
   useEffect(() => {
-    if (!dispatchTarget) return;
+    if (!dispatchTarget) {
+      setDHostSearching(false);
+      return;
+    }
     const q = dHostQuery.trim();
     if (!q) {
       setDHostResults([]);
+      setDHostSearching(false);
       return;
     }
+    let cancelled = false;
+    setDHostSearching(true);
     const t = setTimeout(() => {
       deskApi
         .searchContacts(q)
-        .then((res) => setDHostResults(res.filter((c) => c.source === 'SYSTEM_USER').slice(0, 15)))
-        .catch(() => setDHostResults([]));
+        .then((res) => {
+          if (!cancelled) {
+            setDHostResults(res.filter((c) => c.source === 'SYSTEM_USER').slice(0, 15));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setDHostResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setDHostSearching(false);
+        });
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [dispatchTarget, dHostQuery]);
 
   const handleConfirmDispatch = async (e: React.FormEvent) => {
@@ -869,20 +907,31 @@ export default function VisitorReceptionPage() {
                 <label className="mb-1 block font-semibold text-[#1d1d1f]">
                   사내 담당자 검색 및 지정 *
                 </label>
-                <input
-                  type="text"
-                  value={dHostQuery}
-                  onChange={(e) => setDHostQuery(e.target.value)}
-                  placeholder="담당자 이름 또는 이메일로 검색..."
-                  className="w-full rounded-lg border border-black/[0.12] px-3 py-2"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={dHostQuery}
+                    onChange={(e) => setDHostQuery(e.target.value)}
+                    placeholder="담당자 이름 또는 이메일로 검색..."
+                    className="w-full rounded-lg border border-black/[0.12] px-3 py-2 pr-8"
+                  />
+                  {dHostSearching && (
+                    <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#0071e3]" />
+                  )}
+                </div>
                 {dHostUserId && (
                   <div className="mt-1 text-[11px] font-semibold text-[#0071e3]">
                     선택된 담당자: {dHostLabel || dHostUserId}
                   </div>
                 )}
-                {dHostResults.length > 0 && (
+                {dHostQuery.trim().length > 0 && (dHostSearching || dHostResults.length > 0) && (
                   <div className="mt-1.5 max-h-32 overflow-y-auto rounded-lg border border-black/[0.1] divide-y divide-black/[0.06]">
+                    {dHostSearching && (
+                      <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] text-[#86868b]">
+                        <Loader2 className="h-3 w-3 animate-spin text-[#0071e3]" />
+                        <span>사내 담당자 조회 중...</span>
+                      </div>
+                    )}
                     {dHostResults.map((u) => (
                       <button
                         key={u.id}
@@ -1235,20 +1284,31 @@ export default function VisitorReceptionPage() {
                       <label className="block text-[11px] font-medium text-[#6e6e73] mb-1">
                         접견인 검색 및 선택 <span className="text-[#ff3b30]">*</span>
                       </label>
-                      <input
-                        type="text"
-                        value={wiHostQuery}
-                        onChange={(e) => setWiHostQuery(e.target.value)}
-                        placeholder="담당자 이름 또는 이메일로 검색..."
-                        className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
-                      />
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={wiHostQuery}
+                          onChange={(e) => setWiHostQuery(e.target.value)}
+                          placeholder="담당자 이름 또는 이메일로 검색..."
+                          className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 pr-8 text-xs text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:outline-none"
+                        />
+                        {wiHostSearching && (
+                          <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#0071e3]" />
+                        )}
+                      </div>
                       {wiHostUserId && (
                         <div className="mt-1.5 text-[11px] font-semibold text-[#0071e3]">
                           선택된 담당자: {wiHostLabel || wiHostUserId}
                         </div>
                       )}
-                      {wiHostResults.length > 0 && (
+                      {wiHostQuery.trim().length > 0 && (wiHostSearching || wiHostResults.length > 0) && (
                         <div className="mt-1.5 max-h-28 overflow-y-auto rounded-xl border border-black/[0.1] bg-white divide-y divide-black/[0.06]">
+                          {wiHostSearching && (
+                            <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] text-[#86868b]">
+                              <Loader2 className="h-3 w-3 animate-spin text-[#0071e3]" />
+                              <span>사내 담당자 조회 중...</span>
+                            </div>
+                          )}
                           {wiHostResults.map((u) => (
                             <button
                               key={u.id}

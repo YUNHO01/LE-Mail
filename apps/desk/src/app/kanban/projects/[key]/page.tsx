@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   X,
   RefreshCw,
+  Loader2,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -133,6 +134,10 @@ export default function ProjectSpacePage() {
   const [inviteUserId, setInviteUserId] = useState('');
   const [inviteQuery, setInviteQuery] = useState('');
   const [inviteFocused, setInviteFocused] = useState(false);
+  const [inviteSearching, setInviteSearching] = useState(false);
+  const [inviteRemoteCandidates, setInviteRemoteCandidates] = useState<
+    Array<{ id: string; name: string; email: string }>
+  >([]);
   const [inviteRole, setInviteRole] = useState<'member' | 'viewer' | 'owner'>('member');
   const [showDeleteProjectModal, setShowDeleteProjectModal] = useState(false);
   const [deleteConfirmKey, setDeleteConfirmKey] = useState('');
@@ -142,6 +147,37 @@ export default function ProjectSpacePage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const q = inviteQuery.trim();
+    if (!q || inviteUserId) {
+      setInviteRemoteCandidates([]);
+      setInviteSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setInviteSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await deskApi.searchContacts(q);
+        if (!cancelled) {
+          setInviteRemoteCandidates(
+            res
+              .filter((c) => c.source === 'SYSTEM_USER')
+              .map((c) => ({ id: c.id, name: c.name, email: c.email })),
+          );
+        }
+      } catch {
+        if (!cancelled) setInviteRemoteCandidates([]);
+      } finally {
+        if (!cancelled) setInviteSearching(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [inviteQuery, inviteUserId]);
 
   const loadSpace = useCallback(async (isRefresh = false) => {
     if (!keyOrId) return;
@@ -1565,22 +1601,38 @@ export default function ProjectSpacePage() {
                             setInviteFocused(true);
                           }}
                           placeholder="이름 또는 이메일 검색 후 선택"
-                          className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/15"
+                          className="w-full rounded-xl border border-black/[0.12] bg-white px-3 py-2 pr-8 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/15"
                         />
+                        {inviteSearching && (
+                          <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#0071e3]" />
+                        )}
                         {inviteFocused &&
                           inviteQuery.trim().length > 0 &&
                           !inviteUserId &&
                           (() => {
                             const q = inviteQuery.trim().toLowerCase();
                             const memberIds = new Set(members.map((m) => m.userId));
-                            const candidates = users
-                              .filter(
-                                (u) =>
-                                  !memberIds.has(u.id) &&
-                                  (u.name.toLowerCase().includes(q) ||
-                                    u.email.toLowerCase().includes(q)),
-                              )
-                              .slice(0, 8);
+                            const merged = new Map<string, { id: string; name: string; email: string }>();
+                            for (const u of [...inviteRemoteCandidates, ...users]) {
+                              if (merged.has(u.id)) continue;
+                              if (memberIds.has(u.id)) continue;
+                              if (
+                                !u.name.toLowerCase().includes(q) &&
+                                !u.email.toLowerCase().includes(q)
+                              ) {
+                                continue;
+                              }
+                              merged.set(u.id, { id: u.id, name: u.name, email: u.email });
+                            }
+                            const candidates = Array.from(merged.values()).slice(0, 8);
+                            if (inviteSearching && candidates.length === 0) {
+                              return (
+                                <div className="absolute left-0 right-0 top-full z-30 mt-1 flex items-center justify-center gap-1.5 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+                                  <span>임직원 조회 중...</span>
+                                </div>
+                              );
+                            }
                             if (candidates.length === 0) {
                               return (
                                 <div className="absolute left-0 right-0 top-full z-30 mt-1 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
@@ -1590,6 +1642,12 @@ export default function ProjectSpacePage() {
                             }
                             return (
                               <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-black/[0.1] bg-white p-1 shadow-lg">
+                                {inviteSearching && (
+                                  <div className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] text-[#86868b]">
+                                    <Loader2 className="h-3 w-3 animate-spin text-[#0071e3]" />
+                                    <span>임직원 조회 중...</span>
+                                  </div>
+                                )}
                                 {candidates.map((u) => (
                                   <button
                                     key={u.id}

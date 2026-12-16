@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
+import { Loader2, Plus, Search, ShieldCheck, Trash2, UserCheck, X } from 'lucide-react';
 import {
   VisitorStaffRoleType,
   type VisitorSiteDto,
@@ -49,6 +49,7 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
   const [search, setSearch] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [usersLoading, setUsersLoading] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -77,11 +78,14 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
 
   useEffect(() => {
     if (!modalOpen || users.length > 0) return;
+    let cancelled = false;
+    setUsersLoading(true);
     fetchApi<
       | ConsoleUserItem[]
       | { items?: ConsoleUserItem[]; data?: ConsoleUserItem[]; users?: ConsoleUserItem[] }
     >('/users?limit=500')
       .then((res) => {
+        if (cancelled) return;
         const list = Array.isArray(res)
           ? res
           : Array.isArray(res?.items)
@@ -93,7 +97,15 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
                 : [];
         setUsers(list);
       })
-      .catch(() => setUsers([]));
+      .catch(() => {
+        if (!cancelled) setUsers([]);
+      })
+      .finally(() => {
+        if (!cancelled) setUsersLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [modalOpen, users.length]);
 
   const filteredItems = useMemo(() => {
@@ -352,17 +364,30 @@ export const VisitorStaffRolesTab: React.FC<VisitorStaffRolesTabProps> = ({ site
                 <input
                   type="text"
                   value={userSearch}
-                  onFocus={() => setUserDropdownOpen(true)}
+                  onFocus={() => {
+                    if (userSearch.trim().length > 0) {
+                      setUserDropdownOpen(true);
+                    }
+                  }}
                   onChange={(e) => {
-                    setUserSearch(e.target.value);
-                    setUserDropdownOpen(true);
+                    const next = e.target.value;
+                    setUserSearch(next);
+                    setUserDropdownOpen(next.trim().length > 0);
                   }}
                   placeholder="이름, 이메일, 부서를 입력해 검색..."
-                  className="w-full rounded-lg border border-black/[0.12] bg-white pl-8 pr-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                  className="w-full rounded-lg border border-black/[0.12] bg-white pl-8 pr-8 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
                 />
+                {usersLoading && (
+                  <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#0071e3]" />
+                )}
                 {userDropdownOpen && userSearch.trim().length > 0 && (
                   <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-40 overflow-y-auto rounded-xl border border-black/[0.1] bg-white shadow-lg divide-y divide-black/[0.05]">
-                    {filteredUsers.length === 0 ? (
+                    {usersLoading ? (
+                      <div className="flex items-center justify-center gap-1.5 px-3 py-4 text-xs text-[#86868b]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+                        <span>사용자 조회 중...</span>
+                      </div>
+                    ) : filteredUsers.length === 0 ? (
                       <div className="px-3 py-4 text-center text-xs text-[#86868b]">
                         일치하는 사용자가 없습니다.
                       </div>

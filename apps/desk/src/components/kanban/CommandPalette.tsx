@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, FolderKanban, CheckSquare, X } from 'lucide-react';
+import { Search, FolderKanban, CheckSquare, X, Loader2 } from 'lucide-react';
 import type { DeskProjectDto, DeskTaskDto } from '@lemail/shared-types';
 import { deskApi } from '../../lib/deskApi';
 
@@ -28,26 +28,36 @@ export const CommandPalette: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setLoading(false);
+      return;
+    }
     const trimmed = query.trim();
     if (!trimmed) {
       setProjects([]);
       setTasks([]);
+      setLoading(false);
       return;
     }
+    let cancelled = false;
+    setLoading(true);
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
         const res = await deskApi.search(trimmed);
-        setProjects(res.projects);
-        setTasks(res.tasks);
+        if (!cancelled) {
+          setProjects(res.projects);
+          setTasks(res.tasks);
+        }
       } catch {
         // ignore
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 180);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query, open]);
 
   if (!open) return null;
@@ -83,7 +93,10 @@ export const CommandPalette: React.FC = () => {
 
         <div className="max-h-96 overflow-y-auto p-2">
           {loading && (
-            <div className="py-6 text-center text-xs text-[#86868b]">검색 중...</div>
+            <div className="flex items-center justify-center gap-1.5 py-6 text-xs text-[#86868b]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+              <span>검색 중...</span>
+            </div>
           )}
 
           {!loading && !query.trim() && (

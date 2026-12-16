@@ -1,0 +1,19 @@
+{
+  "projectId": "e0e2c059-23e0-4d5e-bcc3-b2083026b40d",
+  "projectKey": "ORG",
+  "projectName": "조직도 및 사용자·자동완성 API 리팩토링",
+  "lanes": {
+    "backlog": "37d8c9f8-80c0-406e-aa4a-a0d64b3905de",
+    "ready": "ed61503d-cd19-4a27-9afd-476d2cc1adf9",
+    "inProgress": "282807e0-bd2a-4315-b228-2564ea98842f",
+    "review": "27c52fc0-7445-497c-8afa-498fec09b585",
+    "done": "1b6173a8-0ecd-4426-a45b-2cebe59e3c00",
+    "blocked": "b6452d28-56a1-4d0a-b33a-dc1b8a3a6b05"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "refactor",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

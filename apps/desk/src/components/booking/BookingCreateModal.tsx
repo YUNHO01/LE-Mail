@@ -127,9 +127,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
   const [purpose, setPurpose] = useState<string>('');
   const [attendeeCountInput, setAttendeeCountInput] = useState<string>('1');
 
-  // Attendee picker state (Desk users)
-  const [users, setUsers] = useState<DeskUserOption[]>([]);
-  const [usersLoading, setUsersLoading] = useState(false);
+  // Attendee autocomplete state (SYSTEM_USER + CONTACT via searchContacts)
+  const [searchingContacts, setSearchingContacts] = useState(false);
   const [attendeeSearch, setAttendeeSearch] = useState('');
   const [selectedAttendees, setSelectedAttendees] = useState<DeskUserOption[]>([]);
   const [attendeeDropdownOpen, setAttendeeDropdownOpen] = useState(false);
@@ -169,6 +168,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
     setPurpose('');
     setSelectedAttendees([]);
     setAttendeeSearch('');
+    setContactCandidates([]);
+    setSearchingContacts(false);
     setAttendeeCountInput('1');
     setAttendeeDropdownOpen(false);
     setIsRecurring(false);
@@ -187,34 +188,6 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
       setEndTime('10:00');
     }
   }, [open, initialSelection, activeFacilities, todayYmd]);
-
-  // Load Desk users when modal opens
-  useEffect(() => {
-    if (!open || users.length > 0) return;
-    let cancelled = false;
-    setUsersLoading(true);
-    deskApi
-      .listUsers()
-      .then((list) => {
-        if (!cancelled) {
-          setUsers(
-            list.map((u) => ({
-              ...u,
-              source: 'SYSTEM_USER',
-            })),
-          );
-        }
-      })
-      .catch(() => {
-        // Non-blocking: user can still input attendeeCount manually
-      })
-      .finally(() => {
-        if (!cancelled) setUsersLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, users.length]);
 
   // Esc key to close
   useEffect(() => {
@@ -245,9 +218,11 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
     const q = attendeeSearch.trim();
     if (!open || !q) {
       setContactCandidates([]);
+      setSearchingContacts(false);
       return;
     }
     let cancelled = false;
+    setSearchingContacts(true);
     const timer = setTimeout(async () => {
       try {
         const res = await deskApi.searchContacts(q);
@@ -266,6 +241,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
         }
       } catch {
         if (!cancelled) setContactCandidates([]);
+      } finally {
+        if (!cancelled) setSearchingContacts(false);
       }
     }, 180);
     return () => {
@@ -402,20 +379,20 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
 
   const filteredUsers = useMemo(() => {
     const q = attendeeSearch.trim().toLowerCase();
+    if (!q) return [];
     const selectedIds = new Set(selectedAttendees.map((u) => u.id));
     const merged: DeskUserOption[] = [];
     const seenEmails = new Set<string>();
-    for (const u of [...users, ...contactCandidates]) {
+    for (const u of contactCandidates) {
       const emailKey = u.email.toLowerCase();
       if (seenEmails.has(emailKey)) continue;
-      if (q && !u.name.toLowerCase().includes(q) && !emailKey.includes(q)) continue;
       seenEmails.add(emailKey);
       merged.push(u);
     }
     return merged
       .map((u) => ({ ...u, selected: selectedIds.has(u.id) }))
       .slice(0, 15);
-  }, [users, contactCandidates, attendeeSearch, selectedAttendees]);
+  }, [contactCandidates, attendeeSearch, selectedAttendees]);
 
   const toggleAttendee = useCallback((user: DeskUserOption) => {
     setSelectedAttendees((prev) => {
@@ -778,33 +755,45 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
                 <input
                   type="text"
                   value={attendeeSearch}
-                  onFocus={() => setAttendeeDropdownOpen(true)}
-                  onChange={(e) => {
-                    setAttendeeSearch(e.target.value);
-                    setAttendeeDropdownOpen(true);
+                  onFocus={() => {
+                    if (attendeeSearch.trim().length > 0) {
+                      setAttendeeDropdownOpen(true);
+                    }
                   }}
-                  placeholder={
-                    usersLoading
-                      ? '사용자 목록을 불러오는 중...'
-                      : '이름 또는 이메일로 참석자 검색...'
-                  }
-                  className="h-8 w-full rounded-lg border border-black/[0.1] bg-white pl-8 pr-8 text-xs text-[#1d1d1f] placeholder-[#86868b] outline-none transition focus:border-[#0071e3]"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setAttendeeSearch(next);
+                    setAttendeeDropdownOpen(next.trim().length > 0);
+                  }}
+                  placeholder="이름 또는 이메일로 참석자 검색..."
+                  className="h-8 w-full rounded-lg border border-black/[0.1] bg-white pl-8 pr-10 text-xs text-[#1d1d1f] placeholder-[#86868b] outline-none transition focus:border-[#0071e3]"
                 />
-                {attendeeDropdownOpen && (
-                  <button
-                    type="button"
-                    onClick={() => setAttendeeDropdownOpen(false)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-medium text-[#6e6e73] hover:text-[#1d1d1f]"
-                  >
-                    닫기
-                  </button>
-                )}
+                <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5">
+                  {searchingContacts && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+                  )}
+                  {attendeeDropdownOpen && attendeeSearch.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAttendeeDropdownOpen(false)}
+                      className="text-[10px] font-medium text-[#6e6e73] hover:text-[#1d1d1f]"
+                    >
+                      닫기
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Candidate list */}
-              {attendeeDropdownOpen && (
+              {attendeeDropdownOpen && attendeeSearch.trim().length > 0 && (
                 <div className="max-h-36 overflow-y-auto rounded-lg border border-black/[0.08] bg-white divide-y divide-black/[0.05]">
-                  {filteredUsers.length === 0 ? (
+                  {searchingContacts && (
+                    <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] text-[#86868b]">
+                      <Loader2 className="h-3 w-3 animate-spin text-[#0071e3]" />
+                      <span>참석자 조회 중...</span>
+                    </div>
+                  )}
+                  {!searchingContacts && filteredUsers.length === 0 ? (
                     <div className="px-3 py-2 text-center text-[11px] text-[#86868b]">
                       일치하는 사용자가 없습니다.
                     </div>

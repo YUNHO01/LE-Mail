@@ -95,6 +95,10 @@ LEMail 모노레포 내 웹서비스(`apps/web`, `apps/console`, `apps/platform`
   - 검색창: `SearchInput` (Flex 기반 `Search` + `input` + 초기화 `X` 버튼)
   - 드롭다운: `SelectDropdown` (Portal 기반, 화면 경계에 따른 상/하 방향 자동 전환)
   - 기타 공통 컴포넌트: `DatePicker`, `TimePicker`, `ToggleSwitch`, `TableUtilityButtons`
+- **자동완성(Autocomplete) 입력 UI 필수 규칙**:
+  - **검색어 기반 조회 전용**: 참석자·사용자·연락처 등 자동완성 입력란은 클릭/포커스만으로 전체 사내 구성원 목록을 미리 불러오거나 노출하지 않고, 검색어 입력(`query.trim().length > 0`) 시에만 조회·표시한다.
+  - **조회 중 로딩 상태 항상 표시**: 검색어 입력 직후 디바운스 구간 및 API 조회가 진행되는 동안에는 로딩 상태(`searching`)를 활성화하여 `Loader2`(`animate-spin`) 스피너와 함께 `조회 중...` 안내를 드롭다운(또는 입력란)에 반드시 표시한다.
+  - **드롭다운 잘림 방지**: `position: absolute` 자동완성 드롭다운을 감싸는 카드/섹션에는 `overflow-hidden`을 두지 않는다(상단 모서리 라운딩이 필요할 경우 헤더에만 `rounded-t-2xl` 적용).
 - **인쇄 최적화 (`@media print`)**:
   - `header`, `aside`, `nav`, `.sidebar`, `.no-print`, `[data-print-hidden="true"]`는 인쇄 시 자동 숨김 처리.
 

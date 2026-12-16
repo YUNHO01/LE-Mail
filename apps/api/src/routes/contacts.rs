@@ -204,55 +204,217 @@ pub async fn list_contacts(
     })))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanyUsersQuery {
+    pub department_id: Option<String>,
+    pub include_sub_departments: Option<String>,
+    pub search: Option<String>,
+    pub page: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanyUserDto {
+    pub id: String,
+    pub tenant_id: String,
+    pub tenant_name: Option<String>,
+    pub email: String,
+    pub name: String,
+    pub role: Option<String>,
+    pub employee_id: Option<String>,
+    pub department_id: Option<String>,
+    pub department_name: Option<String>,
+    pub position: Option<String>,
+    pub job_title: Option<String>,
+    pub phone: Option<String>,
+    pub mobile: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/contacts/company-users",
     tag = "Contacts",
     security(("bearerAuth" = [])),
-    responses((status = 200, description = "사내 임직원 주소록 조회"))
+    responses((status = 200, description = "사내 임직원 주소록 조회", body = Vec<CompanyUserDto>))
 )]
 pub async fn list_company_users(
     user: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<Vec<serde_json::Value>>, AppError> {
+    Query(query): Query<CompanyUsersQuery>,
+) -> Result<Json<Vec<CompanyUserDto>>, AppError> {
     let visible_tenants =
         crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
-    let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
-    let sql = format!(
+
+    let dept_filter = query
+        .department_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let include_sub = query
+        .include_sub_departments
+        .as_deref()
+        .map(|v| v != "false" && v != "0")
+        .unwrap_or(true);
+    let search_pattern = query
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{s}%"));
+
+    let mut only_unassigned = false;
+    let mut target_dept_ids: Option<Vec<String>> = None;
+
+    if let Some(ref did) = dept_filter {
+        if did == "unassigned" {
+            only_unassigned = true;
+        } else if include_sub {
+            let mut dept_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+                "SELECT `id`, `parent_id` FROM `department` WHERE `tenant_id` IN (",
+            );
+            let mut sep = dept_qb.separated(", ");
+            for tid in &visible_tenants {
+                sep.push_bind(tid);
+            }
+            sep.push_unseparated(")");
+            let all_depts = dept_qb.build().fetch_all(&state.db).await.unwrap_or_default();
+
+            let mut children_map: std::collections::HashMap<String, Vec<String>> =
+                std::collections::HashMap::new();
+            for r in all_depts {
+                let id: String = r.try_get("id").unwrap_or_default();
+                if let Ok(Some(pid)) = r.try_get::<Option<String>, _>("parent_id") {
+                    children_map.entry(pid).or_default().push(id);
+                }
+            }
+            let mut collected = vec![did.clone()];
+            let mut seen = std::collections::HashSet::from([did.clone()]);
+            let mut queue = std::collections::VecDeque::from([did.clone()]);
+            while let Some(curr) = queue.pop_front() {
+                if let Some(kids) = children_map.get(&curr) {
+                    for kid in kids {
+                        if seen.insert(kid.clone()) {
+                            collected.push(kid.clone());
+                            queue.push_back(kid.clone());
+                        }
+                    }
+                }
+            }
+            target_dept_ids = Some(collected);
+        } else {
+            target_dept_ids = Some(vec![did.clone()]);
+        }
+    }
+
+    let mut qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
         "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`email`, u.`name`, u.`role`, u.`employee_id`, u.`department_id`, u.`position`, u.`job_title`, u.`phone`, u.`mobile`, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
          LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
-         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'
-         ORDER BY u.`name` ASC"
+         WHERE u.`tenant_id` IN (",
     );
-    let mut q = sqlx::query(&sql);
-    for tid in &visible_tenants {
-        q = q.bind(tid);
+    {
+        let mut sep = qb.separated(", ");
+        for tid in &visible_tenants {
+            sep.push_bind(tid);
+        }
+        sep.push_unseparated(")");
     }
-    let rows = q.fetch_all(&state.db).await?;
+    qb.push(" AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'");
+
+    if only_unassigned {
+        qb.push(" AND u.`department_id` IS NULL");
+    } else if let Some(ref ids) = target_dept_ids {
+        qb.push(" AND u.`department_id` IN (");
+        let mut sep = qb.separated(", ");
+        for id in ids {
+            sep.push_bind(id);
+        }
+        sep.push_unseparated(")");
+    }
+
+    if let Some(ref pat) = search_pattern {
+        qb.push(" AND (u.`name` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`email` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`employee_id` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR d.`name` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`position` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`job_title` LIKE ");
+        qb.push_bind(pat);
+        qb.push(")");
+    }
+
+    qb.push(" ORDER BY u.`name` ASC");
+
+    if query.page.is_some() || query.limit.is_some() {
+        let page = query.page.unwrap_or(1).max(1);
+        let limit = query.limit.unwrap_or(100).clamp(1, 500);
+        let offset = (page - 1) * limit;
+        qb.push(" LIMIT ");
+        qb.push_bind(limit);
+        qb.push(" OFFSET ");
+        qb.push_bind(offset);
+    }
+
+    let rows = qb.build().fetch_all(&state.db).await?;
 
     let items = rows
         .into_iter()
-        .map(|r| {
-            serde_json::json!({
-                "id": r.try_get::<String, _>("id").unwrap_or_default(),
-                "tenantId": r.try_get::<String, _>("tenant_id").unwrap_or_default(),
-                "tenantName": r.try_get::<Option<String>, _>("tenant_name").ok().flatten(),
-                "email": r.try_get::<String, _>("email").unwrap_or_default(),
-                "name": r.try_get::<String, _>("name").unwrap_or_default(),
-                "role": r.try_get::<Option<String>, _>("role").ok().flatten(),
-                "employeeId": r.try_get::<Option<String>, _>("employee_id").ok().flatten(),
-                "departmentId": r.try_get::<Option<String>, _>("department_id").ok().flatten(),
-                "departmentName": r.try_get::<Option<String>, _>("department_name").ok().flatten(),
-                "position": r.try_get::<Option<String>, _>("position").ok().flatten(),
-                "jobTitle": r.try_get::<Option<String>, _>("job_title").ok().flatten(),
-                "phone": r.try_get::<Option<String>, _>("phone").ok().flatten(),
-                "mobile": r.try_get::<Option<String>, _>("mobile").ok().flatten(),
-            })
+        .map(|r| CompanyUserDto {
+            id: r.try_get("id").unwrap_or_default(),
+            tenant_id: r.try_get("tenant_id").unwrap_or_default(),
+            tenant_name: r.try_get("tenant_name").ok().flatten(),
+            email: r.try_get("email").unwrap_or_default(),
+            name: r.try_get("name").unwrap_or_default(),
+            role: r.try_get("role").ok().flatten(),
+            employee_id: r.try_get("employee_id").ok().flatten(),
+            department_id: r.try_get("department_id").ok().flatten(),
+            department_name: r.try_get("department_name").ok().flatten(),
+            position: r.try_get("position").ok().flatten(),
+            job_title: r.try_get("job_title").ok().flatten(),
+            phone: r.try_get("phone").ok().flatten(),
+            mobile: r.try_get("mobile").ok().flatten(),
         })
         .collect();
     Ok(Json(items))
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactSearchResultDto {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub phone: Option<String>,
+    pub company: Option<String>,
+    pub department: Option<String>,
+    pub position: Option<String>,
+    pub job_title: Option<String>,
+    pub source: String,
+}
+
+fn search_relevance_rank(kw_lower: &str, name: &str, email: &str, is_system_user: bool) -> (u8, u8, String) {
+    let n = name.to_lowercase();
+    let e = email.to_lowercase();
+    let match_tier = if n == kw_lower || e == kw_lower {
+        0 // exact match
+    } else if n.starts_with(kw_lower) || e.starts_with(kw_lower) {
+        1 // prefix match
+    } else if n.contains(kw_lower) || e.contains(kw_lower) {
+        2 // substring match on name/email
+    } else {
+        3 // match on secondary fields (department/position/jobTitle/phone/company)
+    };
+    let source_tier = if is_system_user { 0 } else { 1 };
+    (match_tier, source_tier, n)
 }
 
 #[utoipa::path(
@@ -260,13 +422,13 @@ pub async fn list_company_users(
     path = "/api/contacts/search",
     tag = "Contacts",
     security(("bearerAuth" = [])),
-    responses((status = 200, description = "연락처 및 사내 사용자 자동완성 검색"))
+    responses((status = 200, description = "연락처 및 사내 사용자 자동완성 검색", body = Vec<ContactSearchResultDto>))
 )]
 pub async fn search_contacts(
     user: AuthUser,
     State(state): State<AppState>,
     Query(query): Query<ContactQuery>,
-) -> Result<Json<Vec<serde_json::Value>>, AppError> {
+) -> Result<Json<Vec<ContactSearchResultDto>>, AppError> {
     let keyword = query
         .q
         .as_deref()
@@ -276,42 +438,66 @@ pub async fn search_contacts(
     if keyword.is_empty() {
         return Ok(Json(vec![]));
     }
+    let limit = query.limit.unwrap_or(15).clamp(1, 50);
+    let fetch_limit = limit.max(20);
+    let kw_lower = keyword.to_lowercase();
     let pattern = format!("%{keyword}%");
-
-    let contact_rows = sqlx::query(
-        "SELECT `id`, `name`, `email`, `phone`, `company`, `department`, `position`
-         FROM `contact`
-         WHERE `user_id` = ? AND `email` IS NOT NULL AND `email` != '' AND (`name` LIKE ? OR `email` LIKE ?)
-         ORDER BY `name` ASC LIMIT 10",
-    )
-    .bind(&user.id)
-    .bind(&pattern)
-    .bind(&pattern)
-    .fetch_all(&state.db)
-    .await?;
+    let prefix_pattern = format!("{keyword}%");
 
     let visible_tenants =
         crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
     let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
+
+    let contact_fut = sqlx::query(
+        "SELECT `id`, `name`, `email`, `phone`, `company`, `department`, `position`
+         FROM `contact`
+         WHERE `user_id` = ? AND `email` IS NOT NULL AND `email` != ''
+           AND (`name` LIKE ? OR `email` LIKE ? OR `company` LIKE ? OR `department` LIKE ? OR `phone` LIKE ?)
+         ORDER BY CASE WHEN `name` LIKE ? OR `email` LIKE ? THEN 0 ELSE 1 END, `name` ASC
+         LIMIT ?",
+    )
+    .bind(&user.id)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&prefix_pattern)
+    .bind(&prefix_pattern)
+    .bind(fetch_limit)
+    .fetch_all(&state.db);
+
     let user_sql = format!(
-        "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, d.`name` AS department_name
+        "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, u.`job_title`, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
          LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
-         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE' AND (u.`name` LIKE ? OR u.`email` LIKE ?)
-         ORDER BY u.`name` ASC LIMIT 10"
+         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'
+           AND (u.`name` LIKE ? OR u.`email` LIKE ? OR d.`name` LIKE ? OR u.`position` LIKE ? OR u.`job_title` LIKE ? OR u.`employee_id` LIKE ? OR u.`phone` LIKE ? OR u.`mobile` LIKE ?)
+         ORDER BY CASE WHEN u.`name` LIKE ? OR u.`email` LIKE ? THEN 0 ELSE 1 END, u.`name` ASC
+         LIMIT ?"
     );
     let mut uq = sqlx::query(&user_sql);
     for tid in &visible_tenants {
         uq = uq.bind(tid);
     }
-    let user_rows = uq
+    let user_fut = uq
         .bind(&pattern)
         .bind(&pattern)
-        .fetch_all(&state.db)
-        .await?;
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&prefix_pattern)
+        .bind(&prefix_pattern)
+        .bind(fetch_limit)
+        .fetch_all(&state.db);
 
-    let mut results: Vec<serde_json::Value> = Vec::new();
+    let (contact_rows, user_rows) = tokio::try_join!(contact_fut, user_fut)?;
+
+    let mut ranked: Vec<((u8, u8, String), ContactSearchResultDto)> = Vec::new();
     let mut seen_emails = std::collections::HashSet::<String>::new();
 
     for r in user_rows {
@@ -319,22 +505,28 @@ pub async fn search_contacts(
         if email.is_empty() || !seen_emails.insert(email.to_lowercase()) {
             continue;
         }
+        let name: String = r.try_get("name").unwrap_or_default();
         let phone: Option<String> = r
             .try_get::<Option<String>, _>("mobile")
             .ok()
             .flatten()
             .or_else(|| r.try_get::<Option<String>, _>("phone").ok().flatten());
         let company: Option<String> = r.try_get::<Option<String>, _>("tenant_name").ok().flatten();
-        results.push(serde_json::json!({
-            "id": r.try_get::<String, _>("id").unwrap_or_default(),
-            "name": r.try_get::<String, _>("name").unwrap_or_default(),
-            "email": email,
-            "phone": phone,
-            "company": company,
-            "department": r.try_get::<Option<String>, _>("department_name").ok().flatten(),
-            "position": r.try_get::<Option<String>, _>("position").ok().flatten(),
-            "source": "SYSTEM_USER",
-        }));
+        let rank = search_relevance_rank(&kw_lower, &name, &email, true);
+        ranked.push((
+            rank,
+            ContactSearchResultDto {
+                id: r.try_get("id").unwrap_or_default(),
+                name,
+                email,
+                phone,
+                company,
+                department: r.try_get("department_name").ok().flatten(),
+                position: r.try_get("position").ok().flatten(),
+                job_title: r.try_get("job_title").ok().flatten(),
+                source: "SYSTEM_USER".to_string(),
+            },
+        ));
     }
 
     for r in contact_rows {
@@ -342,19 +534,50 @@ pub async fn search_contacts(
         if email.is_empty() || !seen_emails.insert(email.to_lowercase()) {
             continue;
         }
-        results.push(serde_json::json!({
-            "id": r.try_get::<String, _>("id").unwrap_or_default(),
-            "name": r.try_get::<String, _>("name").unwrap_or_default(),
-            "email": email,
-            "phone": r.try_get::<Option<String>, _>("phone").ok().flatten(),
-            "company": r.try_get::<Option<String>, _>("company").ok().flatten(),
-            "department": r.try_get::<Option<String>, _>("department").ok().flatten(),
-            "position": r.try_get::<Option<String>, _>("position").ok().flatten(),
-            "source": "CONTACT",
-        }));
+        let name: String = r.try_get("name").unwrap_or_default();
+        let rank = search_relevance_rank(&kw_lower, &name, &email, false);
+        ranked.push((
+            rank,
+            ContactSearchResultDto {
+                id: r.try_get("id").unwrap_or_default(),
+                name,
+                email,
+                phone: r.try_get("phone").ok().flatten(),
+                company: r.try_get("company").ok().flatten(),
+                department: r.try_get("department").ok().flatten(),
+                position: r.try_get("position").ok().flatten(),
+                job_title: None,
+                source: "CONTACT".to_string(),
+            },
+        ));
     }
 
-    Ok(Json(results))
+    ranked.sort_by(|a, b| a.0.cmp(&b.0));
+    ranked.truncate(limit as usize);
+
+    Ok(Json(ranked.into_iter().map(|(_, dto)| dto).collect()))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckEmailsRequestDto {
+    pub emails: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailStatusDto {
+    pub email: String,
+    pub in_contacts: bool,
+    pub is_company_user: bool,
+    pub is_self: bool,
+    pub contact_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckEmailsResponseDto {
+    pub statuses: std::collections::HashMap<String, EmailStatusDto>,
 }
 
 #[utoipa::path(
@@ -362,62 +585,104 @@ pub async fn search_contacts(
     path = "/api/contacts/check-emails",
     tag = "Contacts",
     security(("bearerAuth" = [])),
-    responses((status = 200, description = "이메일 등록 여부 일괄 확인"))
+    request_body = CheckEmailsRequestDto,
+    responses((status = 200, description = "이메일 등록 여부 일괄 확인", body = CheckEmailsResponseDto))
 )]
 pub async fn check_emails(
     user: AuthUser,
     State(state): State<AppState>,
-    Json(body): Json<serde_json::Value>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let emails = body
-        .get("emails")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let visible_tenants =
-        crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
-    let placeholders = crate::services::org_sharing::sql_in_placeholders(visible_tenants.len());
-    let company_sql = format!(
-        "SELECT COUNT(*) FROM `user` WHERE `tenant_id` IN ({placeholders}) AND LOWER(`email`) = ? AND `is_active` = TRUE"
-    );
+    Json(dto): Json<CheckEmailsRequestDto>,
+) -> Result<Json<CheckEmailsResponseDto>, AppError> {
+    if dto.emails.len() > 100 {
+        return Err(AppError::BadRequest(
+            "이메일은 한 번에 최대 100건까지 확인할 수 있습니다.".to_string(),
+        ));
+    }
 
-    let mut statuses = serde_json::Map::new();
-    for e in emails {
-        if let Some(addr) = e.as_str() {
-            let trimmed = addr.trim().to_lowercase();
-            let contact_id: Option<String> = sqlx::query_scalar(
-                "SELECT `id` FROM `contact` WHERE `user_id` = ? AND LOWER(`email`) = ? LIMIT 1",
-            )
-            .bind(&user.id)
-            .bind(&trimmed)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten();
-
-            let mut cq = sqlx::query_scalar::<_, i64>(&company_sql);
-            for tid in &visible_tenants {
-                cq = cq.bind(tid);
-            }
-            let is_company: i64 = cq
-                .bind(&trimmed)
-                .fetch_one(&state.db)
-                .await
-                .unwrap_or(0);
-
-            statuses.insert(
-                addr.to_string(),
-                serde_json::json!({
-                    "email": addr,
-                    "inContacts": contact_id.is_some(),
-                    "isCompanyUser": is_company > 0,
-                    "isSelf": trimmed == user.email.to_lowercase(),
-                    "contactId": contact_id,
-                }),
-            );
+    let mut unique_lower: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    for addr in &dto.emails {
+        let trimmed = addr.trim().to_lowercase();
+        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+            unique_lower.push(trimmed);
         }
     }
-    Ok(Json(serde_json::json!({ "statuses": statuses })))
+
+    let mut contact_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut company_set: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    if !unique_lower.is_empty() {
+        let visible_tenants =
+            crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
+
+        let mut contact_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+            "SELECT `id`, LOWER(`email`) AS email_lower FROM `contact` WHERE `user_id` = ",
+        );
+        contact_qb.push_bind(&user.id);
+        contact_qb.push(" AND LOWER(`email`) IN (");
+        {
+            let mut sep = contact_qb.separated(", ");
+            for em in &unique_lower {
+                sep.push_bind(em);
+            }
+            sep.push_unseparated(")");
+        }
+
+        let mut company_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+            "SELECT LOWER(`email`) AS email_lower FROM `user` WHERE `tenant_id` IN (",
+        );
+        {
+            let mut sep = company_qb.separated(", ");
+            for tid in &visible_tenants {
+                sep.push_bind(tid);
+            }
+            sep.push_unseparated(")");
+        }
+        company_qb.push(" AND `is_active` = TRUE AND LOWER(`email`) IN (");
+        {
+            let mut sep = company_qb.separated(", ");
+            for em in &unique_lower {
+                sep.push_bind(em);
+            }
+            sep.push_unseparated(")");
+        }
+
+        let (contact_rows, company_rows) = tokio::try_join!(
+            contact_qb.build().fetch_all(&state.db),
+            company_qb.build().fetch_all(&state.db)
+        )?;
+
+        for r in contact_rows {
+            if let (Ok(id), Ok(em)) = (r.try_get::<String, _>("id"), r.try_get::<String, _>("email_lower")) {
+                contact_map.entry(em).or_insert(id);
+            }
+        }
+        for r in company_rows {
+            if let Ok(em) = r.try_get::<String, _>("email_lower") {
+                company_set.insert(em);
+            }
+        }
+    }
+
+    let self_lower = user.email.to_lowercase();
+    let mut statuses = std::collections::HashMap::new();
+    for addr in dto.emails {
+        let trimmed = addr.trim().to_lowercase();
+        let contact_id = contact_map.get(&trimmed).cloned();
+        let is_company = company_set.contains(&trimmed);
+        statuses.insert(
+            addr.clone(),
+            EmailStatusDto {
+                email: addr,
+                in_contacts: contact_id.is_some(),
+                is_company_user: is_company,
+                is_self: trimmed == self_lower,
+                contact_id,
+            },
+        );
+    }
+
+    Ok(Json(CheckEmailsResponseDto { statuses }))
 }
 
 #[utoipa::path(

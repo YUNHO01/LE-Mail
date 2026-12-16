@@ -173,11 +173,12 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
     const q = contactQuery.trim();
     if (!open || !q) {
       setContactResults([]);
+      setSearchingContacts(false);
       return;
     }
     let cancelled = false;
+    setSearchingContacts(true);
     const timer = setTimeout(async () => {
-      setSearchingContacts(true);
       try {
         const res = await deskApi.searchContacts(q);
         if (!cancelled) setContactResults(res);
@@ -511,8 +512,14 @@ export const VisitorInviteModal: React.FC<VisitorInviteModalProps> = ({
                   )}
                 </div>
 
-                {contactResults.length > 0 && (
+                {contactQuery.trim().length > 0 && (searchingContacts || contactResults.length > 0) && (
                   <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-black/[0.08] bg-white shadow-md divide-y divide-black/[0.05]">
+                    {searchingContacts && (
+                      <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] text-[#86868b]">
+                        <Loader2 className="h-3 w-3 animate-spin text-[#0071e3]" />
+                        <span>참석자 조회 중...</span>
+                      </div>
+                    )}
                     {contactResults.map((c) => {
                       const alreadyAdded = visitors.some(
                         (v) => v.email.trim().toLowerCase() === c.email.trim().toLowerCase(),

@@ -12,6 +12,7 @@ import {
     Bell,
     Users,
     Plus,
+    Loader2,
 } from 'lucide-react';
 import {
     CalendarDto,
@@ -107,6 +108,7 @@ export const EventModal: React.FC<EventModalProps> = ({
     const [attendees, setAttendees] = useState<CreateCalendarAttendeeDto[]>([]);
     const [attendeeQuery, setAttendeeQuery] = useState('');
     const [searchResults, setSearchResults] = useState<ContactSearchResultDto[]>([]);
+    const [searchingContacts, setSearchingContacts] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
 
@@ -196,17 +198,25 @@ export const EventModal: React.FC<EventModalProps> = ({
         const q = attendeeQuery.trim();
         if (!q || q.length < 1) {
             setSearchResults([]);
+            setSearchingContacts(false);
             return;
         }
+        let cancelled = false;
+        setSearchingContacts(true);
         const timer = setTimeout(async () => {
             try {
                 const res = await contactsApi.search(q);
-                setSearchResults(res || []);
+                if (!cancelled) setSearchResults(res || []);
             } catch {
-                setSearchResults([]);
+                if (!cancelled) setSearchResults([]);
+            } finally {
+                if (!cancelled) setSearchingContacts(false);
             }
         }, 200);
-        return () => clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
     }, [attendeeQuery]);
 
     if (!isOpen) return null;
@@ -489,8 +499,8 @@ export const EventModal: React.FC<EventModalProps> = ({
 
                         {/* 4. 참석자 카드 */}
                         {(!isReadOnly || attendees.length > 0) && (
-                            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-                                <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-slate-800">
+                            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60">
+                                <div className="flex items-center justify-between gap-2 rounded-t-2xl px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-slate-800">
                                     <span className="flex items-center gap-1.5">
                                         <Users className="h-3.5 w-3.5 text-[#007AFF]" />
                                         <span>참석자</span>
@@ -530,8 +540,14 @@ export const EventModal: React.FC<EventModalProps> = ({
                                             )}
                                         </div>
 
-                                        {searchResults.length > 0 && (
+                                        {attendeeQuery.trim().length > 0 && (searchingContacts || searchResults.length > 0) && (
                                             <div className="absolute left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg z-20 divide-y divide-slate-100">
+                                                {searchingContacts && (
+                                                    <div className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-[11px] text-slate-500">
+                                                        <Loader2 className="h-3 w-3 animate-spin text-[#007AFF]" />
+                                                        <span>참석자 조회 중...</span>
+                                                    </div>
+                                                )}
                                                 {searchResults.map((c) => (
                                                     <button
                                                         key={`${c.source}-${c.id}`}

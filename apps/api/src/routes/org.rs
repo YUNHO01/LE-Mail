@@ -21,9 +21,12 @@ pub struct DepartmentDto {
     pub depth: i32,
     pub path: Option<String>,
     pub sort_order: i32,
+    pub manager_employee_id: Option<String>,
+    pub manager_name: Option<String>,
     pub is_active: bool,
     pub is_root: bool,
     pub user_count: i64,
+    pub total_user_count: i64,
     #[schema(no_recursion)]
     pub children: Vec<DepartmentDto>,
 }
@@ -44,6 +47,40 @@ pub struct CreateDepartmentDto {
     pub sort_order: Option<i32>,
     pub manager_employee_id: Option<String>,
     pub is_active: Option<bool>,
+}
+
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDepartmentDto {
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    #[schema(value_type = Option<String>)]
+    pub code: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    #[schema(value_type = Option<String>)]
+    pub parent_id: Option<Option<String>>,
+    pub sort_order: Option<i32>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    #[schema(value_type = Option<String>)]
+    pub manager_employee_id: Option<Option<String>>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveDepartmentDto {
+    #[serde(alias = "parentId")]
+    pub target_parent_id: Option<String>,
+    #[serde(alias = "sortOrder")]
+    pub target_index: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -119,46 +156,171 @@ pub async fn list_departments(
 ) -> Result<Json<Vec<DepartmentDto>>, AppError> {
     let include_inactive = q.get("includeInactive").is_some_and(|v| v == "true" || v == "1");
     let sql = if include_inactive {
-        "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-         FROM `department` WHERE `tenant_id` = ? ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC"
+        "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`manager_employee_id`, d.`is_active`, d.`is_root`
+         FROM `department` d
+         LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
+         WHERE d.`tenant_id` = ? ORDER BY d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
     } else {
-        "SELECT `id`, `code`, `parent_id`, `name`, `depth`, `path`, `sort_order`, `is_active`, `is_root`
-         FROM `department` WHERE `tenant_id` = ? AND `is_active` = TRUE ORDER BY `depth` ASC, `sort_order` ASC, `name` ASC"
+        "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`manager_employee_id`, d.`is_active`, d.`is_root`
+         FROM `department` d
+         LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
+         WHERE d.`tenant_id` = ? AND d.`is_active` = TRUE ORDER BY d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
     };
     let rows = sqlx::query(sql)
         .bind(&user.tenant_id)
         .fetch_all(&state.db)
         .await?;
 
+    let count_rows = sqlx::query(
+        "SELECT `department_id`, COUNT(*) AS cnt FROM `user` WHERE `tenant_id` = ? AND `is_active` = TRUE AND `department_id` IS NOT NULL GROUP BY `department_id`",
+    )
+    .bind(&user.tenant_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut count_map: HashMap<String, i64> = HashMap::new();
+    for cr in count_rows {
+        if let Ok(did) = cr.try_get::<String, _>("department_id") {
+            count_map.insert(did, cr.try_get("cnt").unwrap_or(0));
+        }
+    }
+
+    let mgr_rows = sqlx::query(
+        "SELECT `employee_id`, `name` FROM `user` WHERE `tenant_id` = ? AND `employee_id` IS NOT NULL",
+    )
+    .bind(&user.tenant_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let mut mgr_map: HashMap<String, String> = HashMap::new();
+    for mr in mgr_rows {
+        if let (Ok(emp), Ok(mname)) = (mr.try_get::<String, _>("employee_id"), mr.try_get::<String, _>("name")) {
+            mgr_map.insert(emp, mname);
+        }
+    }
+
     let items = rows
         .into_iter()
-        .map(|r| DepartmentDto {
-            id: r.try_get("id").unwrap_or_default(),
-            tenant_id: None,
-            tenant_name: None,
-            code: r.try_get("code").ok().flatten(),
-            parent_id: r.try_get("parent_id").ok().flatten(),
-            name: r.try_get("name").unwrap_or_default(),
-            depth: r.try_get("depth").unwrap_or(0),
-            path: r.try_get("path").ok().flatten(),
-            sort_order: r.try_get("sort_order").unwrap_or(0),
-            is_active: r.try_get("is_active").unwrap_or(true),
-            is_root: r.try_get("is_root").unwrap_or(false),
-            user_count: 0,
-            children: Vec::new(),
+        .map(|r| {
+            let id: String = r.try_get("id").unwrap_or_default();
+            let user_count = count_map.get(&id).copied().unwrap_or(0);
+            let manager_employee_id: Option<String> = r.try_get("manager_employee_id").ok().flatten();
+            let manager_name = manager_employee_id.as_ref().and_then(|emp| mgr_map.get(emp).cloned());
+            DepartmentDto {
+                id,
+                tenant_id: r.try_get("tenant_id").ok(),
+                tenant_name: r.try_get("tenant_name").ok().flatten(),
+                code: r.try_get("code").ok().flatten(),
+                parent_id: r.try_get("parent_id").ok().flatten(),
+                name: r.try_get("name").unwrap_or_default(),
+                depth: r.try_get("depth").unwrap_or(0),
+                path: r.try_get("path").ok().flatten(),
+                sort_order: r.try_get("sort_order").unwrap_or(0),
+                manager_employee_id,
+                manager_name,
+                is_active: r.try_get("is_active").unwrap_or(true),
+                is_root: r.try_get("is_root").unwrap_or(false),
+                user_count,
+                total_user_count: user_count,
+                children: Vec::new(),
+            }
         })
         .collect();
 
     Ok(Json(items))
 }
 
+/// Cycle-safe tree assembly for departments.
+/// When `include_inactive` is false, inactive departments and all of their descendants are excluded
+/// instead of promoting orphaned active children to root.
+fn build_department_tree(flat_all: Vec<DepartmentDto>, include_inactive: bool) -> Vec<DepartmentDto> {
+    let mut inactive_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut parent_lookup: HashMap<String, Option<String>> = HashMap::new();
+    for d in &flat_all {
+        parent_lookup.insert(d.id.clone(), d.parent_id.clone());
+        if !d.is_active {
+            inactive_ids.insert(d.id.clone());
+        }
+    }
+
+    let has_inactive_ancestor = |id: &str| -> bool {
+        let mut cur = parent_lookup.get(id).and_then(|p| p.as_deref());
+        let mut seen = std::collections::HashSet::new();
+        while let Some(pid) = cur {
+            if !seen.insert(pid) {
+                break;
+            }
+            if inactive_ids.contains(pid) {
+                return true;
+            }
+            cur = parent_lookup.get(pid).and_then(|p| p.as_deref());
+        }
+        false
+    };
+
+    let filtered: Vec<DepartmentDto> = if include_inactive {
+        flat_all
+    } else {
+        flat_all
+            .into_iter()
+            .filter(|d| d.is_active && !has_inactive_ancestor(&d.id))
+            .collect()
+    };
+
+    let mut children_map: HashMap<String, Vec<DepartmentDto>> = HashMap::new();
+    let mut id_set: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for item in &filtered {
+        id_set.insert(item.id.clone());
+        if let Some(ref pid) = item.parent_id {
+            if pid != &item.id {
+                children_map.entry(pid.clone()).or_default().push(item.clone());
+            }
+        }
+    }
+
+    fn attach_children(
+        mut node: DepartmentDto,
+        map: &mut HashMap<String, Vec<DepartmentDto>>,
+        visited: &mut std::collections::HashSet<String>,
+        depth_guard: usize,
+    ) -> DepartmentDto {
+        if depth_guard >= 64 || !visited.insert(node.id.clone()) {
+            node.total_user_count = node.user_count;
+            return node;
+        }
+        if let Some(kids) = map.remove(&node.id) {
+            let mut attached = Vec::with_capacity(kids.len());
+            for k in kids {
+                if !visited.contains(&k.id) {
+                    attached.push(attach_children(k, map, visited, depth_guard + 1));
+                }
+            }
+            node.children = attached;
+        }
+        let sub_sum: i64 = node.children.iter().map(|c| c.total_user_count).sum();
+        node.total_user_count = node.user_count + sub_sum;
+        node
+    }
+
+    let mut visited = std::collections::HashSet::new();
+    filtered
+        .into_iter()
+        .filter(|d| {
+            d.parent_id
+                .as_ref()
+                .is_none_or(|pid| !id_set.contains(pid))
+        })
+        .map(|d| attach_children(d, &mut children_map, &mut visited, 0))
+        .collect()
+}
+
 #[utoipa::path(
-    post,
-    path = "/api/org/ranks",
+    get,
+    path = "/api/org/departments/tree",
     tag = "Org",
     security(("bearerAuth" = [])),
-    request_body = CreateOrgRankDto,
-    responses((status = 201, description = "직급 생성", body = OrgRankDto))
+    responses((status = 200, description = "부서 트리 조회", body = Vec<DepartmentDto>))
 )]
 pub async fn get_department_tree(
     user: AuthUser,
@@ -181,21 +343,13 @@ pub async fn get_department_tree(
     };
     let placeholders = crate::services::org_sharing::sql_in_placeholders(target_tenants.len());
 
-    let dept_sql = if include_inactive {
-        format!(
-            "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`is_active`, d.`is_root`
-             FROM `department` d
-             LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
-             WHERE d.`tenant_id` IN ({placeholders}) ORDER BY t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
-        )
-    } else {
-        format!(
-            "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`is_active`, d.`is_root`
-             FROM `department` d
-             LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
-             WHERE d.`tenant_id` IN ({placeholders}) AND d.`is_active` = TRUE ORDER BY t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
-        )
-    };
+    // Always load all departments for target_tenants so inactive-ancestor filtering never promotes orphans.
+    let dept_sql = format!(
+        "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`manager_employee_id`, d.`is_active`, d.`is_root`
+         FROM `department` d
+         LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
+         WHERE d.`tenant_id` IN ({placeholders}) ORDER BY t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
+    );
     let mut dq = sqlx::query(&dept_sql);
     for tid in &target_tenants {
         dq = dq.bind(tid);
@@ -219,14 +373,39 @@ pub async fn get_department_tree(
         }
     }
 
+    let mgr_sql = format!(
+        "SELECT `tenant_id`, `employee_id`, `name` FROM `user` WHERE `tenant_id` IN ({placeholders}) AND `employee_id` IS NOT NULL"
+    );
+    let mut mq = sqlx::query(&mgr_sql);
+    for tid in &target_tenants {
+        mq = mq.bind(tid);
+    }
+    let mgr_rows = mq.fetch_all(&state.db).await.unwrap_or_default();
+    let mut mgr_map: HashMap<(String, String), String> = HashMap::new();
+    for mr in mgr_rows {
+        if let (Ok(tid), Ok(emp), Ok(mname)) = (
+            mr.try_get::<String, _>("tenant_id"),
+            mr.try_get::<String, _>("employee_id"),
+            mr.try_get::<String, _>("name"),
+        ) {
+            mgr_map.insert((tid, emp), mname);
+        }
+    }
+
     let flat: Vec<DepartmentDto> = rows
         .into_iter()
         .map(|r| {
             let id: String = r.try_get("id").unwrap_or_default();
+            let tid: Option<String> = r.try_get("tenant_id").ok();
             let user_count = count_map.get(&id).copied().unwrap_or(0);
+            let manager_employee_id: Option<String> = r.try_get("manager_employee_id").ok().flatten();
+            let manager_name = tid
+                .as_ref()
+                .zip(manager_employee_id.as_ref())
+                .and_then(|(t, emp)| mgr_map.get(&(t.clone(), emp.clone())).cloned());
             DepartmentDto {
                 id,
-                tenant_id: r.try_get("tenant_id").ok(),
+                tenant_id: tid,
                 tenant_name: r.try_get("tenant_name").ok().flatten(),
                 code: r.try_get("code").ok().flatten(),
                 parent_id: r.try_get("parent_id").ok().flatten(),
@@ -234,47 +413,18 @@ pub async fn get_department_tree(
                 depth: r.try_get("depth").unwrap_or(0),
                 path: r.try_get("path").ok().flatten(),
                 sort_order: r.try_get("sort_order").unwrap_or(0),
+                manager_employee_id,
+                manager_name,
                 is_active: r.try_get("is_active").unwrap_or(true),
                 is_root: r.try_get("is_root").unwrap_or(false),
                 user_count,
+                total_user_count: user_count,
                 children: Vec::new(),
             }
         })
         .collect();
 
-    let mut children_map: HashMap<String, Vec<DepartmentDto>> = HashMap::new();
-    let mut id_set: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for item in &flat {
-        id_set.insert(item.id.clone());
-        if let Some(ref pid) = item.parent_id {
-            children_map.entry(pid.clone()).or_default().push(item.clone());
-        }
-    }
-
-    fn attach_children(
-        mut node: DepartmentDto,
-        map: &mut HashMap<String, Vec<DepartmentDto>>,
-    ) -> DepartmentDto {
-        if let Some(kids) = map.remove(&node.id) {
-            node.children = kids
-                .into_iter()
-                .map(|k| attach_children(k, map))
-                .collect();
-        }
-        node
-    }
-
-    let roots: Vec<DepartmentDto> = flat
-        .into_iter()
-        .filter(|d| {
-            d.parent_id
-                .as_ref()
-                .is_none_or(|pid| !id_set.contains(pid))
-        })
-        .map(|d| attach_children(d, &mut children_map))
-        .collect();
-
-    Ok(Json(roots))
+    Ok(Json(build_department_tree(flat, include_inactive)))
 }
 
 #[utoipa::path(
@@ -342,17 +492,31 @@ pub async fn create_department(
     Json(dto): Json<CreateDepartmentDto>,
 ) -> Result<(StatusCode, Json<DepartmentDto>), AppError> {
     let tenant_id = &admin.0.tenant_id;
-    if let Some(ref code) = dto.code {
-        let trimmed = code.trim();
-        if !trimmed.is_empty() {
-            let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `tenant_id` = ? AND `code` = ?")
-                .bind(tenant_id)
-                .bind(trimmed)
-                .fetch_one(&state.db)
-                .await?;
-            if dup > 0 {
-                return Err(AppError::Conflict(format!("이미 사용 중인 부서 코드({trimmed})입니다.")));
-            }
+    let trimmed_name = dto.name.trim().to_string();
+    if trimmed_name.is_empty() {
+        return Err(AppError::BadRequest("부서 이름을 입력해 주세요.".to_string()));
+    }
+    let trimmed_code = dto
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let trimmed_mgr = dto
+        .manager_employee_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    if let Some(ref c) = trimmed_code {
+        let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `tenant_id` = ? AND `code` = ?")
+            .bind(tenant_id)
+            .bind(c)
+            .fetch_one(&state.db)
+            .await?;
+        if dup > 0 {
+            return Err(AppError::Conflict(format!("이미 사용 중인 부서 코드({c})입니다.")));
         }
     }
 
@@ -387,13 +551,13 @@ pub async fn create_department(
     )
     .bind(&id)
     .bind(tenant_id)
-    .bind(&dto.code)
+    .bind(&trimmed_code)
     .bind(&resolved_parent_id)
-    .bind(dto.name.trim())
+    .bind(&trimmed_name)
     .bind(depth)
     .bind(&path)
     .bind(sort_order)
-    .bind(&dto.manager_employee_id)
+    .bind(&trimmed_mgr)
     .bind(is_active)
     .execute(&state.db)
     .await?;
@@ -404,15 +568,18 @@ pub async fn create_department(
             id,
             tenant_id: Some(tenant_id.to_string()),
             tenant_name: None,
-            code: dto.code,
+            code: trimmed_code,
             parent_id: resolved_parent_id,
-            name: dto.name,
+            name: trimmed_name,
             depth,
             path: Some(path),
             sort_order,
+            manager_employee_id: trimmed_mgr,
+            manager_name: None,
             is_active,
             is_root: false,
             user_count: 0,
+            total_user_count: 0,
             children: Vec::new(),
         }),
     ))
@@ -426,10 +593,11 @@ pub async fn create_department(
     responses((status = 200, description = "직급 목록 조회", body = Vec<OrgRankDto>))
 )]
 pub async fn list_ranks(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OrgRankDto>>, AppError> {
-    let rows = sqlx::query("SELECT `id`, `level`, `name`, `code`, `description` FROM `org_ranks` ORDER BY `level` ASC")
+    let rows = sqlx::query("SELECT `id`, `level`, `name`, `code`, `description` FROM `org_ranks` WHERE `tenant_id` = ? ORDER BY `level` ASC")
+        .bind(&user.tenant_id)
         .fetch_all(&state.db)
         .await?;
 
@@ -447,18 +615,18 @@ pub async fn list_ranks(
 }
 
 #[utoipa::path(
-    post,
-    path = "/api/org/ranks",
+    get,
+    path = "/api/org/titles",
     tag = "Org",
     security(("bearerAuth" = [])),
-    request_body = CreateOrgRankDto,
-    responses((status = 201, description = "직급 생성", body = OrgRankDto))
+    responses((status = 200, description = "직책 목록 조회", body = Vec<OrgTitleDto>))
 )]
 pub async fn list_titles(
-    _user: AuthUser,
+    user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OrgTitleDto>>, AppError> {
-    let rows = sqlx::query("SELECT `id`, `sort_order`, `name`, `description` FROM `org_titles` ORDER BY `sort_order` ASC")
+    let rows = sqlx::query("SELECT `id`, `sort_order`, `name`, `description` FROM `org_titles` WHERE `tenant_id` = ? ORDER BY `sort_order` ASC")
+        .bind(&user.tenant_id)
         .fetch_all(&state.db)
         .await?;
 
@@ -483,17 +651,30 @@ pub async fn list_titles(
     responses((status = 201, description = "직급 생성", body = OrgRankDto))
 )]
 pub async fn create_rank(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<CreateOrgRankDto>,
 ) -> Result<(StatusCode, Json<OrgRankDto>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let id = uuid::Uuid::new_v4().to_string();
     let code = dto.code.trim().to_string();
     let name = dto.name.trim().to_string();
+    if name.is_empty() || code.is_empty() {
+        return Err(AppError::BadRequest("직급 이름과 코드는 필수입니다.".to_string()));
+    }
+    let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `org_ranks` WHERE `tenant_id` = ? AND `code` = ?")
+        .bind(tenant_id)
+        .bind(&code)
+        .fetch_one(&state.db)
+        .await?;
+    if dup > 0 {
+        return Err(AppError::Conflict(format!("이미 사용 중인 직급 코드({code})입니다.")));
+    }
     sqlx::query(
-        "INSERT INTO `org_ranks` (`id`, `level`, `name`, `code`, `description`) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO `org_ranks` (`id`, `tenant_id`, `level`, `name`, `code`, `description`) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(tenant_id)
     .bind(dto.level)
     .bind(&name)
     .bind(&code)
@@ -522,29 +703,71 @@ pub async fn create_rank(
     responses((status = 200, description = "직급 수정", body = OrgRankDto))
 )]
 pub async fn update_rank(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(dto): Json<UpdateOrgRankDto>,
 ) -> Result<Json<OrgRankDto>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
+    let exists: Option<String> = sqlx::query_scalar("SELECT `id` FROM `org_ranks` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
+        .bind(&id)
+        .bind(tenant_id)
+        .fetch_optional(&state.db)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound("직급을 찾을 수 없습니다.".to_string()));
+    }
+
+    let trimmed_name = match dto.name {
+        Some(ref n) => {
+            let t = n.trim().to_string();
+            if t.is_empty() {
+                return Err(AppError::BadRequest("직급 이름은 비워둘 수 없습니다.".to_string()));
+            }
+            Some(t)
+        }
+        None => None,
+    };
+    let trimmed_code = match dto.code {
+        Some(ref c) => {
+            let t = c.trim().to_string();
+            if t.is_empty() {
+                return Err(AppError::BadRequest("직급 코드는 비워둘 수 없습니다.".to_string()));
+            }
+            let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `org_ranks` WHERE `tenant_id` = ? AND `code` = ? AND `id` <> ?")
+                .bind(tenant_id)
+                .bind(&t)
+                .bind(&id)
+                .fetch_one(&state.db)
+                .await?;
+            if dup > 0 {
+                return Err(AppError::Conflict(format!("이미 사용 중인 직급 코드({t})입니다.")));
+            }
+            Some(t)
+        }
+        None => None,
+    };
+
     sqlx::query(
         "UPDATE `org_ranks` SET
             `level` = COALESCE(?, `level`),
             `name` = COALESCE(?, `name`),
             `code` = COALESCE(?, `code`),
             `description` = COALESCE(?, `description`)
-         WHERE `id` = ?",
+         WHERE `id` = ? AND `tenant_id` = ?",
     )
     .bind(dto.level)
-    .bind(&dto.name)
-    .bind(&dto.code)
+    .bind(&trimmed_name)
+    .bind(&trimmed_code)
     .bind(&dto.description)
     .bind(&id)
+    .bind(tenant_id)
     .execute(&state.db)
     .await?;
 
-    let r = sqlx::query("SELECT `id`, `level`, `name`, `code`, `description` FROM `org_ranks` WHERE `id` = ?")
+    let r = sqlx::query("SELECT `id`, `level`, `name`, `code`, `description` FROM `org_ranks` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("직급을 찾을 수 없습니다.".to_string()))?;
@@ -558,6 +781,29 @@ pub async fn update_rank(
     }))
 }
 
+async fn bulk_delete_tenant_rows(
+    db: &sqlx::MySqlPool,
+    table: &str,
+    tenant_id: &str,
+    ids: &[String],
+) -> Result<u64, AppError> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let mut qb = sqlx::QueryBuilder::<sqlx::MySql>::new(format!(
+        "DELETE FROM `{table}` WHERE `tenant_id` = "
+    ));
+    qb.push_bind(tenant_id);
+    qb.push(" AND `id` IN (");
+    let mut sep = qb.separated(", ");
+    for id in ids {
+        sep.push_bind(id);
+    }
+    sep.push_unseparated(")");
+    let res = qb.build().execute(db).await?;
+    Ok(res.rows_affected())
+}
+
 #[utoipa::path(
     post,
     path = "/api/org/ranks/bulk-delete",
@@ -567,17 +813,12 @@ pub async fn update_rank(
     responses((status = 200, description = "직급 일괄 삭제"))
 )]
 pub async fn bulk_delete_ranks(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<BulkIdsDto>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    for id in &dto.ids {
-        let _ = sqlx::query("DELETE FROM `org_ranks` WHERE `id` = ?")
-            .bind(id)
-            .execute(&state.db)
-            .await;
-    }
-    Ok(Json(serde_json::json!({ "success": true, "deleted": dto.ids.len() })))
+    let deleted = bulk_delete_tenant_rows(&state.db, "org_ranks", &admin.0.tenant_id, &dto.ids).await?;
+    Ok(Json(serde_json::json!({ "success": true, "deletedCount": deleted, "deleted": deleted })))
 }
 
 #[utoipa::path(
@@ -589,17 +830,22 @@ pub async fn bulk_delete_ranks(
     responses((status = 201, description = "직책 생성", body = OrgTitleDto))
 )]
 pub async fn create_title(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<CreateOrgTitleDto>,
 ) -> Result<(StatusCode, Json<OrgTitleDto>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let id = uuid::Uuid::new_v4().to_string();
     let sort_order = dto.sort_order.unwrap_or(1);
     let name = dto.name.trim().to_string();
+    if name.is_empty() {
+        return Err(AppError::BadRequest("직책 이름은 필수입니다.".to_string()));
+    }
     sqlx::query(
-        "INSERT INTO `org_titles` (`id`, `sort_order`, `name`, `description`) VALUES (?, ?, ?, ?)",
+        "INSERT INTO `org_titles` (`id`, `tenant_id`, `sort_order`, `name`, `description`) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(&id)
+    .bind(tenant_id)
     .bind(sort_order)
     .bind(&name)
     .bind(&dto.description)
@@ -626,27 +872,50 @@ pub async fn create_title(
     responses((status = 200, description = "직책 수정", body = OrgTitleDto))
 )]
 pub async fn update_title(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
     Json(dto): Json<UpdateOrgTitleDto>,
 ) -> Result<Json<OrgTitleDto>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
+    let exists: Option<String> = sqlx::query_scalar("SELECT `id` FROM `org_titles` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
+        .bind(&id)
+        .bind(tenant_id)
+        .fetch_optional(&state.db)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound("직책을 찾을 수 없습니다.".to_string()));
+    }
+
+    let trimmed_name = match dto.name {
+        Some(ref n) => {
+            let t = n.trim().to_string();
+            if t.is_empty() {
+                return Err(AppError::BadRequest("직책 이름은 비워둘 수 없습니다.".to_string()));
+            }
+            Some(t)
+        }
+        None => None,
+    };
+
     sqlx::query(
         "UPDATE `org_titles` SET
             `sort_order` = COALESCE(?, `sort_order`),
             `name` = COALESCE(?, `name`),
             `description` = COALESCE(?, `description`)
-         WHERE `id` = ?",
+         WHERE `id` = ? AND `tenant_id` = ?",
     )
     .bind(dto.sort_order)
-    .bind(&dto.name)
+    .bind(&trimmed_name)
     .bind(&dto.description)
     .bind(&id)
+    .bind(tenant_id)
     .execute(&state.db)
     .await?;
 
-    let r = sqlx::query("SELECT `id`, `sort_order`, `name`, `description` FROM `org_titles` WHERE `id` = ?")
+    let r = sqlx::query("SELECT `id`, `sort_order`, `name`, `description` FROM `org_titles` WHERE `id` = ? AND `tenant_id` = ?")
         .bind(&id)
+        .bind(tenant_id)
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("직책을 찾을 수 없습니다.".to_string()))?;
@@ -659,100 +928,116 @@ pub async fn update_title(
     }))
 }
 
-#[utoipa::path(patch, path = "/api/org/departments/{id}", tag = "Org", security(("bearerAuth" = [])), responses((status = 200, description = "부서 수정")))]
-pub async fn update_department(
-    _admin: AdminUser,
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(body): Json<serde_json::Value>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let existing = sqlx::query("SELECT `is_root` FROM `department` WHERE `id` = ? LIMIT 1")
-        .bind(&id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("부서를 찾을 수 없습니다.".to_string()))?;
-    let is_root = existing.try_get::<bool, _>("is_root").unwrap_or(false);
-
-    let name = body.get("name").and_then(|v| v.as_str());
-    let code = body.get("code").and_then(|v| v.as_str());
-    let sort_order = body.get("sortOrder").and_then(|v| v.as_i64()).map(|n| n as i32);
-    let is_active = body.get("isActive").and_then(|v| v.as_bool());
-    let manager_employee_id = body.get("managerEmployeeId").and_then(|v| v.as_str());
-
-    if is_root && (name.is_some() || is_active == Some(false)) {
-        return Err(AppError::BadRequest(
-            "최상위 부서의 이름이나 활성 상태는 변경할 수 없습니다.".to_string(),
-        ));
-    }
-
-    if let Some(c) = code.map(str::trim).filter(|s| !s.is_empty()) {
-        let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `code` = ? AND `id` <> ?")
-            .bind(c)
-            .bind(&id)
-            .fetch_one(&state.db)
-            .await?;
-        if dup > 0 {
-            return Err(AppError::Conflict(format!("이미 사용 중인 부서 코드({c})입니다.")));
-        }
-    }
-
-    sqlx::query(
-        "UPDATE `department` SET `name` = COALESCE(?, `name`), `code` = COALESCE(?, `code`), `sort_order` = COALESCE(?, `sort_order`), `is_active` = COALESCE(?, `is_active`), `manager_employee_id` = COALESCE(?, `manager_employee_id`) WHERE `id` = ?",
+async fn fetch_department_dto(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+    id: &str,
+) -> Result<DepartmentDto, AppError> {
+    let r = sqlx::query(
+        "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`manager_employee_id`, d.`is_active`, d.`is_root`
+         FROM `department` d
+         LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
+         WHERE d.`id` = ? AND d.`tenant_id` = ? LIMIT 1",
     )
-    .bind(name)
-    .bind(code)
-    .bind(sort_order)
-    .bind(is_active)
-    .bind(manager_employee_id)
-    .bind(&id)
-    .execute(&state.db)
-    .await?;
+    .bind(id)
+    .bind(tenant_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("부서를 찾을 수 없습니다.".to_string()))?;
 
-    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+    let user_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM `user` WHERE `tenant_id` = ? AND `department_id` = ? AND `is_active` = TRUE",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .fetch_one(db)
+    .await
+    .unwrap_or(0);
+
+    let manager_employee_id: Option<String> = r.try_get("manager_employee_id").ok().flatten();
+    let manager_name = if let Some(ref emp) = manager_employee_id {
+        sqlx::query_scalar::<_, String>(
+            "SELECT `name` FROM `user` WHERE `tenant_id` = ? AND `employee_id` = ? LIMIT 1",
+        )
+        .bind(tenant_id)
+        .bind(emp)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
+
+    Ok(DepartmentDto {
+        id: r.try_get("id").unwrap_or_default(),
+        tenant_id: r.try_get("tenant_id").ok(),
+        tenant_name: r.try_get("tenant_name").ok().flatten(),
+        code: r.try_get("code").ok().flatten(),
+        parent_id: r.try_get("parent_id").ok().flatten(),
+        name: r.try_get("name").unwrap_or_default(),
+        depth: r.try_get("depth").unwrap_or(0),
+        path: r.try_get("path").ok().flatten(),
+        sort_order: r.try_get("sort_order").unwrap_or(0),
+        manager_employee_id,
+        manager_name,
+        is_active: r.try_get("is_active").unwrap_or(true),
+        is_root: r.try_get("is_root").unwrap_or(false),
+        user_count,
+        total_user_count: user_count,
+        children: Vec::new(),
+    })
 }
 
-#[utoipa::path(patch, path = "/api/org/departments/{id}/move", tag = "Org", security(("bearerAuth" = [])), responses((status = 200, description = "부서 이동")))]
-pub async fn move_department(
-    _admin: AdminUser,
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    Json(body): Json<serde_json::Value>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let dept_row = sqlx::query("SELECT `is_root`, `path`, `parent_id` FROM `department` WHERE `id` = ? LIMIT 1")
-        .bind(&id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("부서를 찾을 수 없습니다.".to_string()))?;
+async fn move_department_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    tenant_id: &str,
+    id: &str,
+    target_parent_id: Option<&str>,
+    target_index: Option<usize>,
+) -> Result<(), AppError> {
+    let dept_row = sqlx::query(
+        "SELECT `is_root`, `path`, `parent_id` FROM `department` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+    )
+    .bind(id)
+    .bind(tenant_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound("부서를 찾을 수 없습니다.".to_string()))?;
+
     if dept_row.try_get::<bool, _>("is_root").unwrap_or(false) {
         return Err(AppError::BadRequest("최상위 부서는 이동할 수 없습니다.".to_string()));
     }
     let old_path: String = dept_row.try_get("path").unwrap_or_else(|_| format!("/{id}"));
     let old_parent_id: Option<String> = dept_row.try_get("parent_id").unwrap_or(None);
 
-    let raw_parent = body
-        .get("targetParentId")
-        .or_else(|| body.get("parentId"))
-        .and_then(|v| v.as_str())
+    let raw_parent = target_parent_id
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
+        .map(str::to_string);
     let resolved_parent_id = match raw_parent {
         Some(p) => Some(p),
-        None => sqlx::query_scalar::<_, String>("SELECT `id` FROM `department` WHERE `is_root` = TRUE LIMIT 1")
-            .fetch_optional(&state.db)
-            .await?,
+        None => sqlx::query_scalar::<_, String>(
+            "SELECT `id` FROM `department` WHERE `tenant_id` = ? AND `is_root` = TRUE LIMIT 1",
+        )
+        .bind(tenant_id)
+        .fetch_optional(&mut **tx)
+        .await?,
     };
 
-    if resolved_parent_id.as_deref() == Some(id.as_str()) {
+    if resolved_parent_id.as_deref() == Some(id) {
         return Err(AppError::BadRequest("자기 자신을 상위 부서로 이동할 수 없습니다.".to_string()));
     }
 
     let (new_depth, new_path) = if let Some(ref pid) = resolved_parent_id {
-        let parent_row = sqlx::query("SELECT `depth`, `path` FROM `department` WHERE `id` = ? LIMIT 1")
-            .bind(pid)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| AppError::NotFound("대상 상위 부서를 찾을 수 없습니다.".to_string()))?;
+        let parent_row = sqlx::query(
+            "SELECT `depth`, `path` FROM `department` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+        )
+        .bind(pid)
+        .bind(tenant_id)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("대상 상위 부서를 찾을 수 없습니다.".to_string()))?;
         let p_depth: i32 = parent_row.try_get("depth").unwrap_or(0);
         let p_path: String = parent_row.try_get("path").unwrap_or_else(|_| format!("/{pid}"));
         if p_path == old_path || p_path.starts_with(&format!("{old_path}/")) {
@@ -763,64 +1048,58 @@ pub async fn move_department(
         (0, format!("/{id}"))
     };
 
-    let target_index = body
-        .get("targetIndex")
-        .or_else(|| body.get("sortOrder"))
-        .and_then(|v| v.as_i64())
-        .map(|n| n.max(0) as usize);
-
-    let mut tx = state.db.begin().await?;
-
     sqlx::query(
-        "UPDATE `department` SET `parent_id` = ?, `depth` = ?, `path` = ? WHERE `id` = ? AND `is_root` = FALSE",
+        "UPDATE `department` SET `parent_id` = ?, `depth` = ?, `path` = ? WHERE `id` = ? AND `tenant_id` = ? AND `is_root` = FALSE",
     )
     .bind(&resolved_parent_id)
     .bind(new_depth)
     .bind(&new_path)
-    .bind(&id)
-    .execute(&mut *tx)
+    .bind(id)
+    .bind(tenant_id)
+    .execute(&mut **tx)
     .await?;
 
-    // Re-index sibling sort_order values when targetIndex is given or parent changed
     if target_index.is_some() || old_parent_id != resolved_parent_id {
         let mut siblings: Vec<String> = if let Some(ref pid) = resolved_parent_id {
             sqlx::query_scalar::<_, String>(
-                "SELECT `id` FROM `department` WHERE `parent_id` = ? AND `id` != ? ORDER BY `sort_order` ASC, `name` ASC",
+                "SELECT `id` FROM `department` WHERE `tenant_id` = ? AND `parent_id` = ? AND `id` != ? ORDER BY `sort_order` ASC, `name` ASC",
             )
+            .bind(tenant_id)
             .bind(pid)
-            .bind(&id)
-            .fetch_all(&mut *tx)
+            .bind(id)
+            .fetch_all(&mut **tx)
             .await?
         } else {
             sqlx::query_scalar::<_, String>(
-                "SELECT `id` FROM `department` WHERE `parent_id` IS NULL AND `is_root` = FALSE AND `id` != ? ORDER BY `sort_order` ASC, `name` ASC",
+                "SELECT `id` FROM `department` WHERE `tenant_id` = ? AND `parent_id` IS NULL AND `is_root` = FALSE AND `id` != ? ORDER BY `sort_order` ASC, `name` ASC",
             )
-            .bind(&id)
-            .fetch_all(&mut *tx)
+            .bind(tenant_id)
+            .bind(id)
+            .fetch_all(&mut **tx)
             .await?
         };
 
         if let Some(idx) = target_index {
             let pos = idx.min(siblings.len());
-            siblings.insert(pos, id.clone());
+            siblings.insert(pos, id.to_string());
         } else {
-            siblings.push(id.clone());
+            siblings.push(id.to_string());
         }
 
         for (i, sib_id) in siblings.iter().enumerate() {
-            sqlx::query("UPDATE `department` SET `sort_order` = ? WHERE `id` = ?")
+            sqlx::query("UPDATE `department` SET `sort_order` = ? WHERE `id` = ? AND `tenant_id` = ?")
                 .bind(i as i32)
                 .bind(sib_id)
-                .execute(&mut *tx)
+                .bind(tenant_id)
+                .execute(&mut **tx)
                 .await?;
         }
     }
 
-    tx.commit().await?;
-
-    // Rebuild depth & path for all descendants
-    let all_depts = sqlx::query("SELECT `id`, `parent_id` FROM `department`")
-        .fetch_all(&state.db)
+    // Rebuild depth & path for all descendants atomically inside the same transaction
+    let all_depts = sqlx::query("SELECT `id`, `parent_id` FROM `department` WHERE `tenant_id` = ?")
+        .bind(tenant_id)
+        .fetch_all(&mut **tx)
         .await?;
     let mut children_map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     for d in all_depts {
@@ -829,32 +1108,162 @@ pub async fn move_department(
             children_map.entry(pid).or_default().push(did);
         }
     }
-    let mut queue = std::collections::VecDeque::from([(id.clone(), new_depth, new_path)]);
+    let mut seen = std::collections::HashSet::from([id.to_string()]);
+    let mut queue = std::collections::VecDeque::from([(id.to_string(), new_depth, new_path)]);
     while let Some((cur_id, cur_depth, cur_path)) = queue.pop_front() {
         if let Some(kids) = children_map.get(&cur_id) {
             for kid in kids {
+                if !seen.insert(kid.clone()) {
+                    continue;
+                }
                 let k_depth = cur_depth + 1;
                 let k_path = format!("{cur_path}/{kid}");
-                let _ = sqlx::query("UPDATE `department` SET `depth` = ?, `path` = ? WHERE `id` = ?")
+                sqlx::query("UPDATE `department` SET `depth` = ?, `path` = ? WHERE `id` = ? AND `tenant_id` = ?")
                     .bind(k_depth)
                     .bind(&k_path)
                     .bind(kid)
-                    .execute(&state.db)
-                    .await;
+                    .bind(tenant_id)
+                    .execute(&mut **tx)
+                    .await?;
                 queue.push_back((kid.clone(), k_depth, k_path));
             }
         }
     }
 
-    Ok(Json(serde_json::json!({ "success": true, "id": id })))
+    Ok(())
+}
+
+#[utoipa::path(patch, path = "/api/org/departments/{id}", tag = "Org", security(("bearerAuth" = [])), request_body = UpdateDepartmentDto, responses((status = 200, description = "부서 수정", body = DepartmentDto)))]
+pub async fn update_department(
+    admin: AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(dto): Json<UpdateDepartmentDto>,
+) -> Result<Json<DepartmentDto>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
+    let existing = sqlx::query("SELECT `is_root`, `parent_id` FROM `department` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
+        .bind(&id)
+        .bind(tenant_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("부서를 찾을 수 없습니다.".to_string()))?;
+    let is_root = existing.try_get::<bool, _>("is_root").unwrap_or(false);
+    let current_parent_id: Option<String> = existing.try_get("parent_id").unwrap_or(None);
+
+    let trimmed_name = match dto.name {
+        Some(ref n) => {
+            let t = n.trim().to_string();
+            if t.is_empty() {
+                return Err(AppError::BadRequest("부서 이름은 비워둘 수 없습니다.".to_string()));
+            }
+            Some(t)
+        }
+        None => None,
+    };
+
+    if is_root && (trimmed_name.is_some() || dto.is_active == Some(false) || dto.parent_id.is_some()) {
+        return Err(AppError::BadRequest(
+            "최상위 부서의 이름, 활성 상태, 상위 부서는 변경할 수 없습니다.".to_string(),
+        ));
+    }
+
+    let code_patch: Option<Option<String>> = dto.code.map(|opt| {
+        opt.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    });
+    if let Some(Some(ref c)) = code_patch {
+        let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `department` WHERE `tenant_id` = ? AND `code` = ? AND `id` <> ?")
+            .bind(tenant_id)
+            .bind(c)
+            .bind(&id)
+            .fetch_one(&state.db)
+            .await?;
+        if dup > 0 {
+            return Err(AppError::Conflict(format!("이미 사용 중인 부서 코드({c})입니다.")));
+        }
+    }
+
+    let mgr_patch: Option<Option<String>> = dto.manager_employee_id.map(|opt| {
+        opt.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    });
+
+    let mut tx = state.db.begin().await?;
+
+    let mut qb = sqlx::QueryBuilder::<sqlx::MySql>::new("UPDATE `department` SET ");
+    let mut has_set = false;
+    if let Some(ref n) = trimmed_name {
+        qb.push("`name` = ").push_bind(n);
+        has_set = true;
+    }
+    if let Some(ref c_opt) = code_patch {
+        if has_set { qb.push(", "); }
+        qb.push("`code` = ").push_bind(c_opt);
+        has_set = true;
+    }
+    if let Some(so) = dto.sort_order {
+        if has_set { qb.push(", "); }
+        qb.push("`sort_order` = ").push_bind(so);
+        has_set = true;
+    }
+    if let Some(active) = dto.is_active {
+        if has_set { qb.push(", "); }
+        qb.push("`is_active` = ").push_bind(active);
+        has_set = true;
+    }
+    if let Some(ref m_opt) = mgr_patch {
+        if has_set { qb.push(", "); }
+        qb.push("`manager_employee_id` = ").push_bind(m_opt);
+        has_set = true;
+    }
+    if has_set {
+        qb.push(" WHERE `id` = ").push_bind(&id).push(" AND `tenant_id` = ").push_bind(tenant_id);
+        qb.build().execute(&mut *tx).await?;
+    }
+
+    if let Some(ref new_parent_opt) = dto.parent_id {
+        let normalized_new = new_parent_opt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if normalized_new != current_parent_id.as_deref() {
+            move_department_in_tx(&mut tx, tenant_id, &id, normalized_new, None).await?;
+        }
+    }
+
+    tx.commit().await?;
+
+    Ok(Json(fetch_department_dto(&state.db, tenant_id, &id).await?))
+}
+
+#[utoipa::path(patch, path = "/api/org/departments/{id}/move", tag = "Org", security(("bearerAuth" = [])), request_body = MoveDepartmentDto, responses((status = 200, description = "부서 이동", body = DepartmentDto)))]
+pub async fn move_department(
+    admin: AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(dto): Json<MoveDepartmentDto>,
+) -> Result<Json<DepartmentDto>, AppError> {
+    let tenant_id = &admin.0.tenant_id;
+    let target_index = dto.target_index.map(|n| n.max(0) as usize);
+
+    let mut tx = state.db.begin().await?;
+    move_department_in_tx(&mut tx, tenant_id, &id, dto.target_parent_id.as_deref(), target_index).await?;
+    tx.commit().await?;
+
+    Ok(Json(fetch_department_dto(&state.db, tenant_id, &id).await?))
 }
 
 #[utoipa::path(post, path = "/api/org/ranks/preset", tag = "Org", security(("bearerAuth" = [])), responses((status = 201, description = "직급 업종 템플릿 추가")))]
 pub async fn preset_ranks(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(body): Json<serde_json::Value>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let tenant_id = &admin.0.tenant_id;
     let preset = body.get("preset").and_then(|v| v.as_str()).unwrap_or("GENERAL");
     let entries: Vec<(i32, &str, &str)> = match preset {
         "PUBLIC_RESEARCH" => vec![
@@ -902,15 +1311,17 @@ pub async fn preset_ranks(
     let mut created = 0;
     let mut skipped = 0;
     for (lvl, name, code) in entries {
-        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `org_ranks` WHERE `code` = ? OR `name` = ?")
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `org_ranks` WHERE `tenant_id` = ? AND (`code` = ? OR `name` = ?)")
+            .bind(tenant_id)
             .bind(code)
             .bind(name)
             .fetch_one(&state.db)
             .await
             .unwrap_or(0);
         if exists == 0 {
-            let _ = sqlx::query("INSERT INTO `org_ranks` (`id`, `level`, `name`, `code`, `description`) VALUES (?, ?, ?, ?, '프리셋 기본 직급')")
+            let _ = sqlx::query("INSERT INTO `org_ranks` (`id`, `tenant_id`, `level`, `name`, `code`, `description`) VALUES (?, ?, ?, ?, ?, '프리셋 기본 직급')")
                 .bind(uuid::Uuid::new_v4().to_string())
+                .bind(tenant_id)
                 .bind(lvl)
                 .bind(name)
                 .bind(code)
@@ -1464,15 +1875,65 @@ pub async fn pull_sync(
     responses((status = 200, description = "직책 일괄 삭제"))
 )]
 pub async fn bulk_delete_titles(
-    _admin: AdminUser,
+    admin: AdminUser,
     State(state): State<AppState>,
     Json(dto): Json<BulkIdsDto>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    for id in &dto.ids {
-        let _ = sqlx::query("DELETE FROM `org_titles` WHERE `id` = ?")
-            .bind(id)
-            .execute(&state.db)
-            .await;
+    let deleted = bulk_delete_tenant_rows(&state.db, "org_titles", &admin.0.tenant_id, &dto.ids).await?;
+    Ok(Json(serde_json::json!({ "success": true, "deletedCount": deleted, "deleted": deleted })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_dept(id: &str, parent_id: Option<&str>, is_active: bool, user_count: i64) -> DepartmentDto {
+        DepartmentDto {
+            id: id.to_string(),
+            tenant_id: Some("t1".to_string()),
+            tenant_name: Some("Tenant 1".to_string()),
+            code: None,
+            parent_id: parent_id.map(str::to_string),
+            name: id.to_string(),
+            depth: 0,
+            path: None,
+            sort_order: 0,
+            manager_employee_id: None,
+            manager_name: None,
+            is_active,
+            is_root: parent_id.is_none(),
+            user_count,
+            total_user_count: user_count,
+            children: Vec::new(),
+        }
     }
-    Ok(Json(serde_json::json!({ "success": true, "deleted": dto.ids.len() })))
+
+    #[test]
+    fn tree_excludes_active_children_of_inactive_parent() {
+        let flat = vec![
+            mk_dept("root", None, true, 1),
+            mk_dept("inactive_div", Some("root"), false, 2),
+            mk_dept("active_team", Some("inactive_div"), true, 3),
+        ];
+        let tree = build_department_tree(flat, false);
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].id, "root");
+        assert!(tree[0].children.is_empty());
+        assert_eq!(tree[0].total_user_count, 1);
+    }
+
+    #[test]
+    fn tree_aggregates_total_user_count_and_guards_cycles() {
+        let flat = vec![
+            mk_dept("root", None, true, 1),
+            mk_dept("div", Some("root"), true, 2),
+            mk_dept("team", Some("div"), true, 4),
+            mk_dept("cyc_a", Some("cyc_b"), true, 1),
+            mk_dept("cyc_b", Some("cyc_a"), true, 1),
+        ];
+        let tree = build_department_tree(flat, false);
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].total_user_count, 7);
+        assert_eq!(tree[0].children[0].total_user_count, 6);
+    }
 }

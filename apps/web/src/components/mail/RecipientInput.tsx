@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, KeyboardEvent, ClipboardEvent, DragEvent } from 'react';
-import { X, AlertCircle, User, Building2, Star } from 'lucide-react';
+import { X, AlertCircle, User, Building2, Star, Loader2 } from 'lucide-react';
 import { contactsApi } from '@/lib/api';
 import { ContactSearchResultDto } from '@lemail/shared-types';
 
@@ -96,13 +96,17 @@ export const RecipientInput: React.FC<RecipientInputProps> = React.memo(({
     if (!trimmed || trimmed.includes(',')) {
       setSuggestions([]);
       setShowSuggestions(false);
+      setSearching(false);
       return;
     }
 
+    let cancelled = false;
+    setSearching(true);
+    setShowSuggestions(true);
     const timer = setTimeout(async () => {
       try {
-        setSearching(true);
         const results = await contactsApi.search(trimmed);
+        if (cancelled) return;
         // 이미 추가된 이메일은 제안 목록에서 제외
         const pureCurrentEmails = recipients.map(extractPureEmail).map((e) => e.toLowerCase());
         const filtered = results.filter(
@@ -113,13 +117,19 @@ export const RecipientInput: React.FC<RecipientInputProps> = React.memo(({
         setShowSuggestions(filtered.length > 0);
         setSelectedIndex(filtered.length > 0 ? 0 : -1);
       } catch (err) {
-        // ignore search failure
+        if (!cancelled) {
+          setSuggestions([]);
+          setShowSuggestions(false);
+        }
       } finally {
-        setSearching(false);
+        if (!cancelled) setSearching(false);
       }
     }, 150);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [inputValue, recipients]);
 
   const addEmails = (rawText: string) => {
@@ -469,7 +479,7 @@ export const RecipientInput: React.FC<RecipientInputProps> = React.memo(({
       </div>
 
       {/* 자동완성 제안 팝오버 드롭다운 */}
-      {showSuggestions && suggestions.length > 0 && (
+      {(searching || (showSuggestions && suggestions.length > 0)) && (
         <div className="absolute left-24 top-full mt-1 w-full max-w-lg rounded-2xl bg-white border border-slate-200 shadow-2xl py-1.5 z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
           <div className="px-3.5 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100 flex items-center justify-between">
             <span>주소록 및 사내 사용자 추천</span>
@@ -477,6 +487,12 @@ export const RecipientInput: React.FC<RecipientInputProps> = React.memo(({
               ↑↓ 키로 이동, Enter/Tab 선택
             </span>
           </div>
+          {searching && (
+            <div className="flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs text-slate-500 border-b border-slate-50">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+              <span>연락처 조회 중...</span>
+            </div>
+          )}
           <div className="max-h-60 overflow-y-auto divide-y divide-slate-50">
             {suggestions.map((item, idx) => {
               const isSelected = idx === selectedIndex;

@@ -4644,14 +4644,23 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": {}
+              "schema": {
+                "$ref": "#/components/schemas/CheckEmailsRequestDto"
+              }
             }
           },
           "required": true
         },
         "responses": {
           "200": {
-            "description": "이메일 등록 여부 일괄 확인"
+            "description": "이메일 등록 여부 일괄 확인",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckEmailsResponseDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4669,7 +4678,17 @@
         "operationId": "list_company_users",
         "responses": {
           "200": {
-            "description": "사내 임직원 주소록 조회"
+            "description": "사내 임직원 주소록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompanyUserDto"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4837,7 +4856,17 @@
         "operationId": "search_contacts",
         "responses": {
           "200": {
-            "description": "연락처 및 사내 사용자 자동완성 검색"
+            "description": "연락처 및 사내 사용자 자동완성 검색",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContactSearchResultDto"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9384,6 +9413,34 @@
         ]
       }
     },
+    "/api/org/departments/tree": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "operationId": "get_department_tree",
+        "responses": {
+          "200": {
+            "description": "부서 트리 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepartmentDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/org/departments/{id}": {
       "delete": {
         "tags": [
@@ -9429,14 +9486,23 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": {}
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDepartmentDto"
+              }
             }
           },
           "required": true
         },
         "responses": {
           "200": {
-            "description": "부서 수정"
+            "description": "부서 수정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9465,14 +9531,23 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": {}
+              "schema": {
+                "$ref": "#/components/schemas/MoveDepartmentDto"
+              }
             }
           },
           "required": true
         },
         "responses": {
           "200": {
-            "description": "부서 이동"
+            "description": "부서 이동",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -9513,7 +9588,7 @@
         "tags": [
           "Org"
         ],
-        "operationId": "get_department_tree",
+        "operationId": "create_rank",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9739,6 +9814,32 @@
       }
     },
     "/api/org/titles": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "operationId": "list_titles",
+        "responses": {
+          "200": {
+            "description": "직책 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrgTitleDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "Org"
@@ -12790,6 +12891,114 @@
           }
         }
       },
+      "CheckEmailsRequestDto": {
+        "type": "object",
+        "required": [
+          "emails"
+        ],
+        "properties": {
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CheckEmailsResponseDto": {
+        "type": "object",
+        "required": [
+          "statuses"
+        ],
+        "properties": {
+          "statuses": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EmailStatusDto"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CompanyUserDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "email",
+          "name"
+        ],
+        "properties": {
+          "departmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "employeeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "jobTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mobile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "tenantName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ContactDto": {
         "type": "object",
         "required": [
@@ -12848,6 +13057,59 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ContactSearchResultDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "source"
+        ],
+        "properties": {
+          "company": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "jobTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
           }
         }
       },
@@ -14373,6 +14635,7 @@
           "isActive",
           "isRoot",
           "userCount",
+          "totalUserCount",
           "children"
         ],
         "properties": {
@@ -14400,6 +14663,18 @@
           },
           "isRoot": {
             "type": "boolean"
+          },
+          "managerEmployeeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "managerName": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "name": {
             "type": "string"
@@ -14431,6 +14706,10 @@
               "string",
               "null"
             ]
+          },
+          "totalUserCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "userCount": {
             "type": "integer",
@@ -15137,6 +15416,35 @@
           },
           "updatedAt": {
             "type": "string"
+          }
+        }
+      },
+      "EmailStatusDto": {
+        "type": "object",
+        "required": [
+          "email",
+          "inContacts",
+          "isCompanyUser",
+          "isSelf"
+        ],
+        "properties": {
+          "contactId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "inContacts": {
+            "type": "boolean"
+          },
+          "isCompanyUser": {
+            "type": "boolean"
+          },
+          "isSelf": {
+            "type": "boolean"
           }
         }
       },
@@ -16270,6 +16578,24 @@
           },
           "isStarred": {
             "type": "boolean"
+          }
+        }
+      },
+      "MoveDepartmentDto": {
+        "type": "object",
+        "properties": {
+          "targetIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "targetParentId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -18134,6 +18460,48 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "UpdateDepartmentDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "managerEmployeeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },

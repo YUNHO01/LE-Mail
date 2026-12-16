@@ -18,6 +18,10 @@ pub struct UserQuery {
     pub role: Option<String>,
     pub department_id: Option<String>,
     pub include_sub_departments: Option<String>,
+    pub employment_status: Option<String>,
+    pub is_active: Option<String>,
+    pub sort_by: Option<String>,
+    pub sort_order: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -217,6 +221,61 @@ pub async fn ensure_user_system_folders(
     Ok(())
 }
 
+fn push_user_filters<'a>(
+    qb: &mut sqlx::QueryBuilder<'a, sqlx::MySql>,
+    tenant_id: &'a str,
+    search_pattern: &'a Option<String>,
+    role_filter: &'a Option<String>,
+    employment_status: &'a Option<String>,
+    is_active: Option<bool>,
+    only_unassigned: bool,
+    target_dept_ids: &'a Option<Vec<String>>,
+) {
+    qb.push(" WHERE u.`tenant_id` = ");
+    qb.push_bind(tenant_id);
+    if let Some(ref pat) = search_pattern {
+        qb.push(" AND (u.`email` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`name` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`employee_id` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR d.`name` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`position` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`job_title` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`phone` LIKE ");
+        qb.push_bind(pat);
+        qb.push(" OR u.`mobile` LIKE ");
+        qb.push_bind(pat);
+        qb.push(")");
+    }
+    if let Some(ref r) = role_filter {
+        qb.push(" AND u.`role` = ");
+        qb.push_bind(r);
+    }
+    if let Some(ref status) = employment_status {
+        qb.push(" AND u.`employment_status` = ");
+        qb.push_bind(status);
+    }
+    if let Some(active) = is_active {
+        qb.push(" AND u.`is_active` = ");
+        qb.push_bind(active);
+    }
+    if only_unassigned {
+        qb.push(" AND u.`department_id` IS NULL");
+    } else if let Some(ref ids) = target_dept_ids {
+        qb.push(" AND u.`department_id` IN (");
+        let mut sep = qb.separated(", ");
+        for id in ids {
+            sep.push_bind(id);
+        }
+        sep.push_unseparated(")");
+    }
+}
+
 #[utoipa::path(
     get,
     path = "/api/users",
@@ -237,28 +296,39 @@ pub async fn list_users(
     let search_pattern = query
         .search
         .as_deref()
-        .map(|s| s.trim())
+        .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{s}%"));
     let role_filter = query
         .role
         .as_deref()
-        .map(|s| s.trim())
+        .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
+        .map(str::to_string);
+    let employment_status = query
+        .employment_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_uppercase());
+    let is_active = query.is_active.as_deref().and_then(|v| match v.trim() {
+        "true" | "1" => Some(true),
+        "false" | "0" => Some(false),
+        _ => None,
+    });
     let dept_filter = query
         .department_id
         .as_deref()
-        .map(|s| s.trim())
+        .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_string());
+        .map(str::to_string);
     let include_sub = query
         .include_sub_departments
         .as_deref()
         .map(|v| v != "false" && v != "0")
         .unwrap_or(true);
 
-    // Resolve department IDs (single or with all descendants)
+    // Resolve department IDs using department.path prefix when possible
     let mut target_dept_ids: Option<Vec<String>> = None;
     let mut only_unassigned = false;
 
@@ -266,94 +336,81 @@ pub async fn list_users(
         if did == "unassigned" {
             only_unassigned = true;
         } else if include_sub {
-            let all_depts = sqlx::query("SELECT `id`, `parent_id` FROM `department` WHERE `tenant_id` = ?")
+            let dept_path: Option<String> = sqlx::query_scalar(
+                "SELECT `path` FROM `department` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+            )
+            .bind(did)
+            .bind(tenant_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+
+            if let Some(path) = dept_path.filter(|p| !p.is_empty()) {
+                let prefix_pat = format!("{path}/%");
+                let mut ids: Vec<String> = sqlx::query_scalar(
+                    "SELECT `id` FROM `department` WHERE `tenant_id` = ? AND (`id` = ? OR `path` LIKE ?)",
+                )
                 .bind(tenant_id)
+                .bind(did)
+                .bind(&prefix_pat)
                 .fetch_all(&state.db)
                 .await
                 .unwrap_or_default();
-            let mut children_map: std::collections::HashMap<String, Vec<String>> =
-                std::collections::HashMap::new();
-            for r in all_depts {
-                let id: String = r.try_get("id").unwrap_or_default();
-                if let Ok(Some(pid)) = r.try_get::<Option<String>, _>("parent_id") {
-                    children_map.entry(pid).or_default().push(id);
+                if !ids.iter().any(|x| x == did) {
+                    ids.push(did.clone());
                 }
+                target_dept_ids = Some(ids);
+            } else {
+                target_dept_ids = Some(vec![did.clone()]);
             }
-            let mut collected = vec![did.clone()];
-            let mut queue = std::collections::VecDeque::from([did.clone()]);
-            while let Some(curr) = queue.pop_front() {
-                if let Some(kids) = children_map.get(&curr) {
-                    for kid in kids {
-                        if !collected.contains(kid) {
-                            collected.push(kid.clone());
-                            queue.push_back(kid.clone());
-                        }
-                    }
-                }
-            }
-            target_dept_ids = Some(collected);
         } else {
             target_dept_ids = Some(vec![did.clone()]);
         }
     }
 
     let mut count_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "SELECT COUNT(*) FROM `user` u WHERE u.`tenant_id` = ",
+        "SELECT COUNT(*) FROM `user` u LEFT JOIN `department` d ON d.`id` = u.`department_id`",
     );
-    count_qb.push_bind(tenant_id);
-    if let Some(ref pat) = search_pattern {
-        count_qb.push(" AND (u.`email` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(" OR u.`name` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(" OR u.`employee_id` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(")");
-    }
-    if let Some(ref r) = role_filter {
-        count_qb.push(" AND u.`role` = ");
-        count_qb.push_bind(r);
-    }
-    if only_unassigned {
-        count_qb.push(" AND u.`department_id` IS NULL");
-    } else if let Some(ref ids) = target_dept_ids {
-        count_qb.push(" AND u.`department_id` IN (");
-        let mut sep = count_qb.separated(", ");
-        for id in ids {
-            sep.push_bind(id);
-        }
-        sep.push_unseparated(")");
-    }
+    push_user_filters(
+        &mut count_qb,
+        tenant_id,
+        &search_pattern,
+        &role_filter,
+        &employment_status,
+        is_active,
+        only_unassigned,
+        &target_dept_ids,
+    );
     let total: i64 = count_qb.build_query_scalar().fetch_one(&state.db).await?;
 
     let mut list_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "SELECT u.*, d.`name` AS department_name FROM `user` u LEFT JOIN `department` d ON d.`id` = u.`department_id` WHERE u.`tenant_id` = ",
+        "SELECT u.*, d.`name` AS department_name FROM `user` u LEFT JOIN `department` d ON d.`id` = u.`department_id`",
     );
-    list_qb.push_bind(tenant_id);
-    if let Some(ref pat) = search_pattern {
-        list_qb.push(" AND (u.`email` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(" OR u.`name` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(" OR u.`employee_id` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(")");
-    }
-    if let Some(ref r) = role_filter {
-        list_qb.push(" AND u.`role` = ");
-        list_qb.push_bind(r);
-    }
-    if only_unassigned {
-        list_qb.push(" AND u.`department_id` IS NULL");
-    } else if let Some(ref ids) = target_dept_ids {
-        list_qb.push(" AND u.`department_id` IN (");
-        let mut sep = list_qb.separated(", ");
-        for id in ids {
-            sep.push_bind(id);
-        }
-        sep.push_unseparated(")");
-    }
-    list_qb.push(" ORDER BY u.`created_at` DESC LIMIT ");
+    push_user_filters(
+        &mut list_qb,
+        tenant_id,
+        &search_pattern,
+        &role_filter,
+        &employment_status,
+        is_active,
+        only_unassigned,
+        &target_dept_ids,
+    );
+
+    let sort_col = match query.sort_by.as_deref() {
+        Some("name") => "u.`name`",
+        Some("email") => "u.`email`",
+        Some("employeeId") => "u.`employee_id`",
+        Some("departmentName") => "d.`name`",
+        Some("position") => "u.`position`",
+        _ => "u.`created_at`",
+    };
+    let sort_dir = match query.sort_order.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        Some("asc") => "ASC",
+        _ => "DESC",
+    };
+    list_qb.push(format!(" ORDER BY {sort_col} {sort_dir} LIMIT "));
     list_qb.push_bind(limit);
     list_qb.push(" OFFSET ");
     list_qb.push_bind(offset);

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Bell, Plus, Trash2, User as UserIcon } from 'lucide-react';
+import { AlertTriangle, Bell, Loader2, Plus, Trash2, User as UserIcon } from 'lucide-react';
 import type { DepartmentDto, FacilityApprovalPolicy } from '@lemail/shared-types';
 import type { DepartmentTreeNodeDto } from '@/lib/api';
 import { SearchInput } from '@/components/common/SearchInput';
@@ -27,6 +27,7 @@ interface FacilityManagerPickerProps {
   departments?: DepartmentDto[];
   departmentTree?: DepartmentTreeNodeDto[];
   users: FacilityUserItem[];
+  loadingUsers?: boolean;
   value: SelectedFacilityManager[];
   onChange: (next: SelectedFacilityManager[]) => void;
   approvalPolicy: FacilityApprovalPolicy;
@@ -36,6 +37,7 @@ interface FacilityManagerPickerProps {
 
 export const FacilityManagerPicker: React.FC<FacilityManagerPickerProps> = ({
   users,
+  loadingUsers = false,
   value,
   onChange,
   approvalPolicy,
@@ -121,7 +123,12 @@ export const FacilityManagerPicker: React.FC<FacilityManagerPickerProps> = ({
       {/* 후보 사용자 드롭다운 목록 (최대 8건) */}
       {userQuery.trim().length > 0 && (
         <div className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 p-2">
-          {candidateUsers.length === 0 ? (
+          {loadingUsers ? (
+            <div className="flex items-center justify-center gap-1.5 px-2 py-2 text-xs text-[#86868b]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+              <span>담당자 조회 중...</span>
+            </div>
+          ) : candidateUsers.length === 0 ? (
             <div className="px-2 py-2 text-center text-xs text-[#86868b]">
               조건에 일치하는 추가 가능한 사용자가 없습니다.
             </div>

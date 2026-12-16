@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, Globe, Plus, Save, Search, Trash2, User as UserIcon, ShieldCheck } from 'lucide-react';
+import { Building2, Globe, Loader2, Plus, Save, Search, Trash2, User as UserIcon, ShieldCheck } from 'lucide-react';
 import type {
   BoardPermissionDto,
   BoardPermissionLevel,
@@ -25,6 +25,7 @@ interface BoardPermissionPanelProps {
   departments: DepartmentDto[];
   departmentTree: DepartmentTreeNodeDto[];
   users: SimpleUserItem[];
+  loadingUsers?: boolean;
   onSaved: (updated: BoardPermissionDto[]) => void;
 }
 
@@ -49,6 +50,7 @@ export const BoardPermissionPanel: React.FC<BoardPermissionPanelProps> = ({
   departments,
   departmentTree,
   users,
+  loadingUsers = false,
   onSaved,
 }) => {
   const [tenantLevel, setTenantLevel] = useState<'none' | BoardPermissionLevel>('none');
@@ -382,29 +384,43 @@ export const BoardPermissionPanel: React.FC<BoardPermissionPanelProps> = ({
               value={userQuery}
               onChange={(e) => setUserQuery(e.target.value)}
               placeholder="사용자 이름, 이메일 또는 부서명으로 검색..."
-              className="w-full rounded-xl border border-black/[0.12] py-2 pl-8 pr-3 text-xs focus:border-[#0071e3] focus:outline-none"
+              className="w-full rounded-xl border border-black/[0.12] py-2 pl-8 pr-8 text-xs focus:border-[#0071e3] focus:outline-none"
             />
-            {filteredUsers.length > 0 && (
+            {loadingUsers && (
+              <Loader2 className="absolute right-3 top-2.5 h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+            )}
+            {userQuery.trim().length > 0 && (
               <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-52 overflow-y-auto rounded-xl border border-black/[0.1] bg-white py-1 shadow-lg">
-                {filteredUsers.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => handleAddUserRule(u)}
-                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-[#007aff]/[0.06]"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#1d1d1f]">{u.name}</div>
-                      <div className="text-[11px] text-[#86868b]">
-                        {u.email}
-                        {u.departmentName ? ` · ${u.departmentName}` : ''}
+                {loadingUsers ? (
+                  <div className="flex items-center justify-center gap-1.5 px-3 py-3 text-xs text-[#86868b]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+                    <span>사용자 조회 중...</span>
+                  </div>
+                ) : filteredUsers.length === 0 ? (
+                  <div className="px-3 py-3 text-center text-xs text-[#86868b]">
+                    일치하는 사용자가 없습니다.
+                  </div>
+                ) : (
+                  filteredUsers.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => handleAddUserRule(u)}
+                      className="flex w-full items-center justify-between px-3 py-2 text-left text-xs hover:bg-[#007aff]/[0.06]"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#1d1d1f]">{u.name}</div>
+                        <div className="text-[11px] text-[#86868b]">
+                          {u.email}
+                          {u.departmentName ? ` · ${u.departmentName}` : ''}
+                        </div>
                       </div>
-                    </div>
-                    <span className="rounded-md bg-[#0071e3]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0071e3]">
-                      추가
-                    </span>
-                  </button>
-                ))}
+                      <span className="rounded-md bg-[#0071e3]/10 px-2 py-0.5 text-[10px] font-semibold text-[#0071e3]">
+                        추가
+                      </span>
+                    </button>
+                  ))
+                )}
               </div>
             )}
           </div>
