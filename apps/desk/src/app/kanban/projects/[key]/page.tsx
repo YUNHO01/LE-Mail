@@ -79,6 +79,9 @@ export default function ProjectSpacePage() {
   const [addingLaneId, setAddingLaneId] = useState<string | null>(null);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null);
+  const [isBoardScrolled, setIsBoardScrolled] = useState(false);
+  const boardScrollRef = useRef<HTMLDivElement>(null);
   const [detailWidth, setDetailWidth] = useState<number>(380);
 
   const handleStartResizeDetail = (e: React.PointerEvent) => {
@@ -290,6 +293,7 @@ export default function ProjectSpacePage() {
   };
 
   const handleDropOnLane = async (targetLaneId: string) => {
+    setDragOverLaneId(null);
     if (!draggedTaskId || !canWrite) return;
     const targetTask = tasks.find((t) => t.id === draggedTaskId);
     setDraggedTaskId(null);
@@ -649,19 +653,63 @@ export default function ProjectSpacePage() {
       {/* 보드 뷰 */}
       {activeTab === 'board' && (
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          <div className="flex-1 overflow-auto bg-[#f5f5f7]/40 p-4">
-            <div className="flex gap-4 min-h-full items-start">
-              {lanes.map((lane) => {
-                const laneTasks = filteredTasks.filter((t) => t.laneId === lane.id);
-                const showInlineDetailHere =
-                  selectedTask && selectedTask.laneId === lane.id;
-                return (
+          <div
+            ref={boardScrollRef}
+            onScroll={(e) => {
+              const scrolled = e.currentTarget.scrollTop > 40;
+              if (scrolled !== isBoardScrolled) {
+                setIsBoardScrolled(scrolled);
+              }
+            }}
+            className="flex-1 overflow-auto bg-[#f5f5f7]/40 p-4"
+          >
+            <div className="flex gap-4 min-h-full items-stretch">
+              {(() => {
+                const draggedTask = draggedTaskId
+                  ? tasks.find((t) => t.id === draggedTaskId) ?? null
+                  : null;
+                const isDragActive = Boolean(draggedTask && canWrite);
+
+                return lanes.map((lane) => {
+                  const laneTasks = filteredTasks.filter((t) => t.laneId === lane.id);
+                  const showInlineDetailHere =
+                    selectedTask && selectedTask.laneId === lane.id;
+                  const isOtherLaneTarget = Boolean(
+                    isDragActive && draggedTask && draggedTask.laneId !== lane.id,
+                  );
+                  const isDragOverThisLane = isDragActive && dragOverLaneId === lane.id;
+                  const showVirtualLaneDrop = isOtherLaneTarget && isBoardScrolled;
+                  return (
                   <React.Fragment key={lane.id}>
                   <div
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => handleDropOnLane(lane.id)}
-                    className="flex w-72 shrink-0 flex-col rounded-xl border border-black/[0.08] bg-white/95 p-3 shadow-xs min-h-[360px]"
+                    onDragOver={(e) => {
+                      if (!isDragActive) return;
+                      e.preventDefault();
+                      if (e.dataTransfer) {
+                        e.dataTransfer.dropEffect = 'move';
+                      }
+                      if (dragOverLaneId !== lane.id) {
+                        setDragOverLaneId(lane.id);
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        setDragOverLaneId((prev) => (prev === lane.id ? null : prev));
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      handleDropOnLane(lane.id);
+                    }}
+                    className="relative flex w-72 shrink-0 flex-col self-stretch"
                   >
+                    <div
+                      className={`flex flex-col rounded-xl border p-3 shadow-xs min-h-[360px] transition-colors ${
+                        isDragOverThisLane && isOtherLaneTarget
+                          ? 'border-[#0071e3] bg-[#0071e3]/[0.04] ring-2 ring-[#0071e3]/20'
+                          : 'border-black/[0.08] bg-white/95'
+                      }`}
+                    >
                     <div className="mb-3 flex h-6 items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-[#1d1d1f]">{lane.name}</span>
@@ -759,7 +807,16 @@ export default function ProjectSpacePage() {
                             <div
                               key={t.id}
                               draggable={canWrite}
-                              onDragStart={() => setDraggedTaskId(t.id)}
+                              onDragStart={(e) => {
+                                if (!canWrite) return;
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', t.id);
+                                setDraggedTaskId(t.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedTaskId(null);
+                                setDragOverLaneId(null);
+                              }}
                               onClick={() => setSelectedTask(t)}
                               className={`cursor-pointer rounded-xl border transition ${padCls} ${
                                 selectedTask?.id === t.id
@@ -860,6 +917,33 @@ export default function ProjectSpacePage() {
                         })
                       )}
                     </div>
+                    </div>
+
+                    {showVirtualLaneDrop && (
+                      <div className="sticky bottom-4 z-20 mt-auto pt-3">
+                        <div
+                          className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-3 py-5 text-center backdrop-blur-md transition-all ${
+                            isDragOverThisLane
+                              ? 'border-[#0071e3] bg-[#0071e3]/15 text-[#0071e3] shadow-lg scale-[1.02]'
+                              : 'border-[#0071e3]/35 bg-white/90 text-[#1d1d1f] shadow-md'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold">{lane.name}</span>
+                            <span className="rounded-full bg-black/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]">
+                              {laneTasks.length}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[11px] font-medium ${
+                              isDragOverThisLane ? 'text-[#0071e3]' : 'text-[#86868b]'
+                            }`}
+                          >
+                            {isDragOverThisLane ? '놓아서 이 레인으로 이동' : '여기로 드롭하여 이동'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   {showInlineDetailHere && selectedTask && (
                     <div
@@ -908,8 +992,9 @@ export default function ProjectSpacePage() {
                     </div>
                   )}
                   </React.Fragment>
-                );
-              })}
+                  );
+                });
+              })()}
 
               {/* 새 레인 추가 카드 */}
               {canWrite && addingNewLane && (
