@@ -46,6 +46,13 @@ const SCOPE_OPTIONS: Array<{
 
 export function McpApiKeySettingsTab() {
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyItem[]>([]);
+  const [oauthConnections, setOauthConnections] = useState<
+    Array<{
+      clientId: string;
+      clientName: string;
+      scopes: string[];
+    }>
+  >([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -64,8 +71,12 @@ export function McpApiKeySettingsTab() {
   const loadKeys = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchApi<IntegrationApiKeyItem[]>('/auth/api-keys');
+      const [data, conns] = await Promise.all([
+        fetchApi<IntegrationApiKeyItem[]>('/auth/api-keys'),
+        fetchApi<any[]>('/oauth/connections').catch(() => []),
+      ]);
       setApiKeys(Array.isArray(data) ? data : []);
+      setOauthConnections(Array.isArray(conns) ? conns : []);
     } catch (err: any) {
       setNotice({
         type: 'error',
@@ -79,6 +90,17 @@ export function McpApiKeySettingsTab() {
   useEffect(() => {
     loadKeys();
   }, [loadKeys]);
+
+  const handleRevokeOAuthConnection = async (clientId: string, clientName: string) => {
+    if (!confirm(`'${clientName}' 앱 연결을 해제하시겠습니까?`)) return;
+    try {
+      await fetchApi(`/oauth/connections/${encodeURIComponent(clientId)}`, { method: 'DELETE' });
+      setNotice({ type: 'success', text: `'${clientName}' 연결이 해제되었습니다.` });
+      await loadKeys();
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || '연결 해제에 실패했습니다.' });
+    }
+  };
 
   const toggleScope = (scope: McpApiKeyScope) => {
     setSelectedScopes((prev) =>
@@ -305,17 +327,53 @@ export function McpApiKeySettingsTab() {
         </div>
       </div>
 
-      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5 text-[11px] text-slate-600">
+      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2 text-[11px] text-slate-600">
         <div className="flex items-center gap-1.5 font-bold text-slate-800">
           <Terminal className="h-3.5 w-3.5" />
-          <span>원격 MCP SSE 엔드포인트</span>
+          <span>원격 MCP 엔드포인트</span>
         </div>
-        <code className="block break-all rounded bg-white px-2 py-1 border border-slate-200 font-mono text-[10px]">
-          {sseUrl}
-        </code>
-        <p className="text-[10px] text-slate-500">
-          요청 헤더에 <code>X-API-Key: 발급받은_키</code>를 포함해 연결하세요.
-        </p>
+        <div className="space-y-1">
+          <div className="text-[10px] font-semibold text-slate-700">Gemini / Streamable HTTP (OAuth 2.1)</div>
+          <code className="block break-all rounded bg-white px-2 py-1 border border-slate-200 font-mono text-[10px]">
+            {sseUrl.replace(/\/api\/mcp\/sse$/, '/api/mcp')}
+          </code>
+        </div>
+        <div className="space-y-1">
+          <div className="text-[10px] font-semibold text-slate-700">기존 SSE 엔드포인트 (X-API-Key)</div>
+          <code className="block break-all rounded bg-white px-2 py-1 border border-slate-200 font-mono text-[10px]">
+            {sseUrl}
+          </code>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-2 text-[11px]">
+        <div className="font-bold text-slate-800">연결된 AI 에이전트 / OAuth 앱</div>
+        {oauthConnections.length === 0 ? (
+          <p className="text-[10px] text-slate-500">연결된 OAuth AI 앱이 없습니다.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {oauthConnections.map((conn) => (
+              <div
+                key={conn.clientId}
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-2.5 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 truncate">{conn.clientName}</div>
+                  <div className="text-[10px] text-slate-500 font-mono truncate">
+                    {(conn.scopes || []).join(', ')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRevokeOAuthConnection(conn.clientId, conn.clientName)}
+                  className="shrink-0 rounded-lg bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-600"
+                >
+                  해제
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-2 text-[11px]">

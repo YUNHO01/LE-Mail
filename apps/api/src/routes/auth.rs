@@ -240,6 +240,8 @@ async fn authenticate_and_issue(
         role: role.clone(),
         exp: (now.timestamp() as usize) + ttl_secs,
         is_mcp: false,
+        scopes: Vec::new(),
+        client_id: None,
     };
 
     let access_token = encode(
@@ -591,6 +593,14 @@ pub async fn exchange_api_key(
         .execute(&state.db)
         .await;
 
+    let scope_list: Vec<String> = scopes
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_else(|| vec!["mcp:read".to_string()]);
     let expires_in: i64 = parse_jwt_ttl_seconds(&state.config.auth.jwt_expires_in) as i64;
     let claims = JwtClaims {
         sub: user_id.clone(),
@@ -599,6 +609,8 @@ pub async fn exchange_api_key(
         role: role.clone(),
         exp: (Utc::now().timestamp() + expires_in) as usize,
         is_mcp: true,
+        scopes: scope_list,
+        client_id: None,
     };
     let access_token = encode(
         &Header::default(),
@@ -1041,6 +1053,8 @@ pub async fn webauthn_login_options(
         role: "CHALLENGE".to_string(),
         exp: (Utc::now().timestamp() as usize) + 300,
         is_mcp: false,
+        scopes: Vec::new(),
+        client_id: None,
     };
     let challenge_token = encode(
         &Header::default(),
@@ -1173,6 +1187,8 @@ pub async fn webauthn_login_verify(
         role: role.clone(),
         exp: (Utc::now().timestamp() as usize) + ttl_secs,
         is_mcp: false,
+        scopes: Vec::new(),
+        client_id: None,
     };
     let access_token = encode(
         &Header::default(),

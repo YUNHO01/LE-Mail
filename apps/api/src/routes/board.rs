@@ -3894,6 +3894,9 @@ async fn resolve_mentioned_user_ids(
                 name: r.get("name"),
                 role: r.get("role"),
                 is_active: r.try_get("is_active").unwrap_or(true),
+                is_mcp: false,
+                scopes: Vec::new(),
+                client_id: None,
             };
             if matches!(resolve_board_permission(state, board_id, &candidate).await, Ok(Some(_))) {
                 target_ids.push(uid);
@@ -4019,6 +4022,9 @@ async fn notify_on_post_published(
                 name: r.get("name"),
                 role: r.get("role"),
                 is_active: r.try_get("is_active").unwrap_or(true),
+                is_mcp: false,
+                scopes: Vec::new(),
+                client_id: None,
             };
             if matches!(resolve_board_permission(state, board_id, &candidate).await, Ok(Some(_))) {
                 notified.insert(uid.clone());

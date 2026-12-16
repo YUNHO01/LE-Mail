@@ -3,7 +3,8 @@ use crate::error::AppError;
 use crate::state::AppState;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::header;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use jsonwebtoken::{decode, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -33,6 +34,10 @@ pub struct JwtClaims {
     pub exp: usize,
     #[serde(default)]
     pub is_mcp: bool,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,6 +49,26 @@ pub struct AuthUser {
     pub name: String,
     pub role: String,
     pub is_active: bool,
+    #[serde(skip_serializing)]
+    pub is_mcp: bool,
+    #[serde(skip_serializing)]
+    pub scopes: Vec<String>,
+    #[serde(skip_serializing)]
+    pub client_id: Option<String>,
+}
+
+impl AuthUser {
+    pub fn has_mcp_scope(&self, required: &str) -> bool {
+        if !self.is_mcp {
+            return true;
+        }
+        if self.scopes.is_empty() {
+            return required == "mcp:read";
+        }
+        self.scopes
+            .iter()
+            .any(|s| s == required || s == "*" || s == "mcp:*")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -126,8 +151,28 @@ impl FromRequestParts<AppState> for AuthUser {
             .try_get::<String, _>("tenant_id")
             .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string());
 
+        if let Some(ref cid) = decoded.claims.client_id {
+            let active_conn = sqlx::query_scalar::<_, i64>(
+                "SELECT 1 FROM `oauth_refresh_tokens`
+                 WHERE `user_id` = ? AND `client_id` = ? AND `revoked_at` IS NULL AND `expires_at` > NOW()
+                 LIMIT 1",
+            )
+            .bind(&decoded.claims.sub)
+            .bind(cid)
+            .fetch_optional(&state.db)
+            .await?;
+            if active_conn.is_none() {
+                return Err(AppError::Unauthorized(
+                    "연결이 해제되었거나 만료된 OAuth 토큰입니다.".to_string(),
+                ));
+            }
+        }
+
         let path = parts.uri.path();
-        let is_mcp_endpoint = path.starts_with("/mcp/") || path.starts_with("/api/mcp/");
+        let is_mcp_endpoint = path == "/mcp"
+            || path == "/api/mcp"
+            || path.starts_with("/mcp/")
+            || path.starts_with("/api/mcp/");
         let has_mcp_client_header = parts
             .headers
             .get("x-mcp-client")
@@ -157,6 +202,9 @@ impl FromRequestParts<AppState> for AuthUser {
             name: row.try_get("name").unwrap_or_default(),
             role,
             is_active,
+            is_mcp: decoded.claims.is_mcp,
+            scopes: decoded.claims.scopes,
+            client_id: decoded.claims.client_id,
         })
     }
 }
@@ -182,6 +230,50 @@ impl FromRequestParts<AppState> for PlatformAdminUser {
             return Err(AppError::Forbidden("플랫폼 운영자 권한이 필요합니다.".to_string()));
         }
         Ok(PlatformAdminUser(user))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct McpAuthUser(pub AuthUser);
+
+impl FromRequestParts<AppState> for McpAuthUser {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+        match AuthUser::from_request_parts(parts, state).await {
+            Ok(user) => Ok(McpAuthUser(user)),
+            Err(AppError::Unauthorized(msg)) => {
+                let proto = parts
+                    .headers
+                    .get("x-forwarded-proto")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.split(',').next().unwrap_or("https").trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("https");
+                let base = parts
+                    .headers
+                    .get("x-forwarded-host")
+                    .or_else(|| parts.headers.get(header::HOST))
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.split(',').next().unwrap_or("").trim())
+                    .filter(|s| !s.is_empty())
+                    .map(|h| format!("{proto}://{h}"))
+                    .unwrap_or_else(|| format!("http://localhost:{}", state.config.port));
+                let www_auth = format!(
+                    "Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource\""
+                );
+                let mut resp = (
+                    StatusCode::UNAUTHORIZED,
+                    axum::Json(serde_json::json!({ "error": msg })),
+                )
+                    .into_response();
+                if let Ok(val) = HeaderValue::from_str(&www_auth) {
+                    resp.headers_mut().insert(header::WWW_AUTHENTICATE, val);
+                }
+                Err(resp)
+            }
+            Err(err) => Err(err.into_response()),
+        }
     }
 }
 

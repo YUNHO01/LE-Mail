@@ -14,6 +14,7 @@ pub mod mail_folder;
 pub mod mailbox;
 pub mod mcp;
 pub mod monitoring;
+pub mod oauth;
 pub mod org;
 pub mod platform;
 pub mod push;
@@ -271,8 +272,20 @@ impl Modify for SecurityAddon {
         ai::parse_calendar_ai,
         ai::parse_desk_task_ai,
         mcp::mcp_health,
+        mcp::mcp_streamable_post,
+        mcp::mcp_streamable_get,
+        mcp::mcp_streamable_delete,
         mcp::mcp_sse,
         mcp::mcp_messages,
+        oauth::oauth_protected_resource,
+        oauth::oauth_authorization_server,
+        oauth::oauth_register_client,
+        oauth::oauth_authorize,
+        oauth::oauth_authorize_info,
+        oauth::oauth_authorize_approve,
+        oauth::oauth_token,
+        oauth::oauth_list_connections,
+        oauth::oauth_revoke_connection,
         mcp::download_mcp_skill,
         platform::get_platform_overview,
         platform::list_tenants,
@@ -983,10 +996,27 @@ pub fn api_router() -> Router<AppState> {
         .route("/ai/calendar/parse", post(ai::parse_calendar_ai))
         .route("/ai/desk/parse", post(ai::parse_desk_task_ai))
         // MCP
+        .route(
+            "/mcp",
+            post(mcp::mcp_streamable_post)
+                .get(mcp::mcp_streamable_get)
+                .delete(mcp::mcp_streamable_delete),
+        )
         .route("/mcp/health", get(mcp::mcp_health))
         .route("/mcp/sse", get(mcp::mcp_sse))
         .route("/mcp/messages", post(mcp::mcp_messages))
         .route("/mcp/skills/{skill_name}", get(mcp::download_mcp_skill))
+        // OAuth 2.1 (MCP)
+        .route("/oauth/register", post(oauth::oauth_register_client))
+        .route("/oauth/authorize", get(oauth::oauth_authorize))
+        .route("/oauth/authorize/info", get(oauth::oauth_authorize_info))
+        .route("/oauth/authorize/approve", post(oauth::oauth_authorize_approve))
+        .route("/oauth/token", post(oauth::oauth_token))
+        .route("/oauth/connections", get(oauth::oauth_list_connections))
+        .route(
+            "/oauth/connections/{clientId}",
+            axum::routing::delete(oauth::oauth_revoke_connection),
+        )
         // Platform & Billing
         .route("/platform/overview", get(platform::get_platform_overview))
         .route("/platform/monitoring/infra", get(monitoring::get_platform_infra_overview))
@@ -1435,6 +1465,18 @@ pub fn api_router() -> Router<AppState> {
             "/public/visitors/walk-in/{siteToken}",
             get(visitor_public::public_get_walk_in_site)
                 .post(visitor_public::public_submit_walk_in),
+        )
+}
+
+pub fn well_known_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(oauth::oauth_protected_resource),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(oauth::oauth_authorization_server),
         )
 }
 

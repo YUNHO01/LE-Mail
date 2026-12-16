@@ -134,6 +134,7 @@ async fn main() -> anyhow::Result<()> {
     let cors = CorsLayer::very_permissive();
 
     let app = Router::new()
+        .merge(routes::well_known_router())
         .nest("/api", routes::api_router())
         .merge(SwaggerUi::new("/api/docs").url("/api/docs/openapi.json", openapi))
         .layer(axum::middleware::from_fn_with_state(

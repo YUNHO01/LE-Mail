@@ -5001,6 +5001,8 @@ mod tests {
             role: "USER".to_string(),
             exp: future_exp,
             is_mcp: false,
+            scopes: Vec::new(),
+            client_id: None,
         };
         let token = encode(
             &Header::default(),
@@ -5295,6 +5297,8 @@ mod tests {
                 role: role.to_string(),
                 exp: (Utc::now() + Duration::hours(1)).timestamp() as usize,
                 is_mcp: false,
+                scopes: Vec::new(),
+                client_id: None,
             };
             encode(
                 &Header::default(),

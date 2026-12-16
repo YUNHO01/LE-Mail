@@ -1,0 +1,19 @@
+{
+  "projectId": "afa9b31e-88dd-438d-8b03-81cfba0e95fb",
+  "projectKey": "MCP",
+  "projectName": "LEMail MCP 고도화 및 Gemini Agent 연동",
+  "lanes": {
+    "backlog": "8ada3379-0fc1-4edd-86a5-f409a89f2571",
+    "ready": "95d7fb17-7a5e-43e5-976a-813745c75387",
+    "inProgress": "3459fea4-5389-47af-939e-74018982308d",
+    "review": "5e4f44fa-b3d4-4049-8daf-08b1d93a6d88",
+    "done": "df25efad-d705-48cc-8767-b1faf9e1a076",
+    "blocked": "4513659e-5bea-4e0b-a852-03cfade20958"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

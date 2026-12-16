@@ -2,6 +2,8 @@
 
 LEMail(메일·주소록·캘린더·업무 데스크 Desk)을 Antigravity IDE, Antigravity CLI, Claude Desktop, Cursor 등 AI 클라이언트와 연동하기 위한 Model Context Protocol (MCP) Stdio 서버입니다.
 
+> **참고 (원격 Gemini Custom Apps 연동)**: 브라우저/모바일 Gemini 앱에서 직접 연결하려면 Stdio 서버 대신 LEMail API 서버의 Streamable HTTP 엔드포인트(`https://<도메인>/api/mcp`)와 OAuth 2.1 연동을 사용하세요. 자세한 내용은 [gemini-mcp-connection-guide.md](../../docs/gemini-mcp-connection-guide.md)를 참고하세요.
+
 ## 환경 변수
 - `LEMAIL_API_URL`: LEMail API 주소 (기본값: `http://[IP_ADDRESS:PORT or HOST.DOMAIN]/api`)
 - `LEMAIL_API_KEY`: 웹메일 **환경설정 > MCP 연동**에서 발급받은 개인 API Key (`lem_...`)

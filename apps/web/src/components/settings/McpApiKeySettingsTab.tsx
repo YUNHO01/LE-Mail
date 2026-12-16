@@ -48,6 +48,15 @@ const SCOPE_OPTIONS: Array<{
 
 export function McpApiKeySettingsTab() {
   const [apiKeys, setApiKeys] = useState<IntegrationApiKeyItem[]>([]);
+  const [oauthConnections, setOauthConnections] = useState<
+    Array<{
+      clientId: string;
+      clientName: string;
+      scopes: string[];
+      connectedAt?: string | null;
+      lastUsedAt?: string | null;
+    }>
+  >([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
@@ -71,8 +80,12 @@ export function McpApiKeySettingsTab() {
   const loadKeys = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchApi<IntegrationApiKeyItem[]>('/auth/api-keys');
+      const [data, conns] = await Promise.all([
+        fetchApi<IntegrationApiKeyItem[]>('/auth/api-keys'),
+        fetchApi<any[]>('/oauth/connections').catch(() => []),
+      ]);
       setApiKeys(Array.isArray(data) ? data : []);
+      setOauthConnections(Array.isArray(conns) ? conns : []);
     } catch (err: any) {
       setNotice({
         type: 'error',
@@ -86,6 +99,17 @@ export function McpApiKeySettingsTab() {
   useEffect(() => {
     loadKeys();
   }, [loadKeys]);
+
+  const handleRevokeOAuthConnection = async (clientId: string, clientName: string) => {
+    if (!confirm(`'${clientName}' 앱과의 OAuth 연결을 해제하시겠습니까?`)) return;
+    try {
+      await fetchApi(`/oauth/connections/${encodeURIComponent(clientId)}`, { method: 'DELETE' });
+      setNotice({ type: 'success', text: `'${clientName}' 연결이 해제되었습니다.` });
+      await loadKeys();
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || '연결 해제에 실패했습니다.' });
+    }
+  };
 
   const filteredKeys = useMemo(() => {
     return apiKeys.filter((item) => {
@@ -488,15 +512,68 @@ export function McpApiKeySettingsTab() {
                     <span>{copiedConfig ? '복사됨' : '설정 JSON 복사'}</span>
                   </button>
                 </div>
-                <div className="text-xs text-[#6e6e73] space-y-1">
+                <div className="text-xs text-[#6e6e73] space-y-1.5">
                   <p>
-                    원격 SSE 엔드포인트: <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">{sseEndpointUrl}</code> (헤더 <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">X-API-Key</code>)
+                    Gemini / Streamable HTTP (OAuth 2.1):{' '}
+                    <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">
+                      {`${apiOrigin}/api/mcp`}
+                    </code>
+                  </p>
+                  <p>
+                    원격 SSE 엔드포인트:{' '}
+                    <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">
+                      {sseEndpointUrl}
+                    </code>{' '}
+                    (헤더{' '}
+                    <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">
+                      X-API-Key
+                    </code>
+                    )
                   </p>
                   <p>Claude Desktop / Cursor 설정 예시 (<code className="font-mono">claude_desktop_config.json</code>):</p>
                 </div>
                 <pre className="overflow-x-auto rounded-lg bg-[#1d1d1f] p-3 text-[11px] font-mono text-[#f5f5f7]">
                   {clientConfigSnippet}
                 </pre>
+              </div>
+
+              <div className="border-t border-black/[0.06] pt-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-xs font-bold text-[#1d1d1f]">연결된 AI 에이전트 / OAuth 앱 (Gemini 등)</h4>
+                    <p className="text-[11px] text-[#6e6e73] mt-0.5">
+                      OAuth 2.1로 연결된 외부 에이전트의 접근 권한을 확인하고 언제든 해제할 수 있습니다.
+                    </p>
+                  </div>
+                </div>
+                {oauthConnections.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-black/[0.1] bg-[#f5f5f7]/40 px-3 py-3 text-xs text-[#86868b]">
+                    현재 OAuth 2.1로 연결된 외부 AI 앱이 없습니다.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {oauthConnections.map((conn) => (
+                      <div
+                        key={conn.clientId}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-black/[0.08] bg-white px-3 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#1d1d1f] truncate">{conn.clientName}</div>
+                          <div className="text-[11px] text-[#6e6e73] font-mono truncate">
+                            스코프: {(conn.scopes || []).join(', ')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeOAuthConnection(conn.clientId, conn.clientName)}
+                          className="shrink-0 rounded-lg border border-[#ff3b30]/25 bg-[#ff3b30]/[0.06] px-2.5 py-1.5 text-[11px] font-semibold text-[#d70015] hover:bg-[#ff3b30]/15 transition"
+                        >
+                          연결 해제
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="border-t border-black/[0.06] pt-4 space-y-3">
