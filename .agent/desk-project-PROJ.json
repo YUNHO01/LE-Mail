@@ -1,0 +1,19 @@
+{
+  "projectId": "2d923f2a-6733-4cf9-9d53-196581c751b8",
+  "projectKey": "PROJ",
+  "projectName": "업무 보드 프로젝트 보관 및 사이드바 표시 개선",
+  "lanes": {
+    "backlog": "8f6ec753-3beb-4e76-8868-d6e72a1502e5",
+    "ready": "677bbd84-9f07-478d-9c1a-b5835ed32f3a",
+    "inProgress": "2fa62799-5dfd-4d06-a3d1-35e13df7880b",
+    "review": "fc5ccfef-b198-40b0-b013-d5520fac0f49",
+    "done": "cfe25748-5f12-4f9d-b1c4-d4ec94308fb6",
+    "blocked": "5fb9f238-ec98-43b3-bdd7-8e4b171681bf"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

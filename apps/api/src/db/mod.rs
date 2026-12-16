@@ -555,6 +555,21 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     CONSTRAINT `fk_dpm_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_dpm_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `desk_project_user_prefs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `project_id` VARCHAR(36) NOT NULL,
+    `is_favorite` BOOLEAN NOT NULL DEFAULT FALSE,
+    `is_hidden` BOOLEAN NOT NULL DEFAULT FALSE,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE INDEX `uq_dpup_user_project` (`user_id`, `project_id`),
+    INDEX `idx_dpup_project` (`project_id`),
+    CONSTRAINT `fk_dpup_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_dpup_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_dpup_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `desk_lanes` (
     `id` VARCHAR(36) PRIMARY KEY,
     `project_id` VARCHAR(36) NOT NULL,

@@ -14,6 +14,8 @@ import {
   X,
   RefreshCw,
   Loader2,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -146,6 +148,7 @@ export default function ProjectSpacePage() {
   const [deleteConfirmKey, setDeleteConfirmKey] = useState('');
   const [deletingProject, setDeletingProject] = useState(false);
   const [deleteProjectError, setDeleteProjectError] = useState('');
+  const [togglingArchive, setTogglingArchive] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -266,9 +269,27 @@ export default function ProjectSpacePage() {
     }
   }, [activeTab, project]);
 
-  const canWrite = project?.myRole === 'owner' || project?.myRole === 'member';
-  const isOwner = project?.myRole === 'owner';
+  const isArchived = Boolean(project?.archived);
+  const canWrite = !isArchived && (project?.myRole === 'owner' || project?.myRole === 'member');
+  const isOwner = !isArchived && project?.myRole === 'owner';
+  const canManageArchive = project?.myRole === 'owner';
   const isOriginalOwner = Boolean(project && currentUser && project.ownerId === currentUser.id);
+
+  const handleToggleProjectArchived = async (nextArchived: boolean) => {
+    if (!project || !canManageArchive) return;
+    setTogglingArchive(true);
+    try {
+      const updated = await deskApi.updateProject(project.id, { archived: nextArchived });
+      setProject((prev) =>
+        prev ? { ...updated, isFavorite: prev.isFavorite, isHidden: prev.isHidden } : updated,
+      );
+      window.dispatchEvent(new Event('desk:refresh-projects'));
+    } catch {
+      // ignore
+    } finally {
+      setTogglingArchive(false);
+    }
+  };
   const assignableUserIds = project
     ? Array.from(
         new Set([
@@ -492,6 +513,29 @@ export default function ProjectSpacePage() {
           )}
         </div>
       </div>
+
+      {/* 보관된 프로젝트 읽기 전용 안내 배너 */}
+      {isArchived && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-900 shrink-0">
+          <div className="flex items-center gap-2">
+            <Archive className="h-4 w-4 text-amber-700 shrink-0" />
+            <span className="font-medium">
+              종료(보관)된 프로젝트입니다. 내용을 열람할 수 있지만 수정할 수 없습니다.
+            </span>
+          </div>
+          {canManageArchive && (
+            <button
+              type="button"
+              disabled={togglingArchive}
+              onClick={() => handleToggleProjectArchived(false)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0071e3] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0062c4] transition disabled:opacity-50"
+            >
+              <ArchiveRestore className="h-3.5 w-3.5" />
+              <span>{togglingArchive ? '복원 중...' : '보관 해제(복원)'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 캘린더 스타일 서브 필터 & 표시 옵션 바 */}
       {(activeTab === 'board' || activeTab === 'list') && (
@@ -1416,6 +1460,78 @@ export default function ProjectSpacePage() {
                 </div>
               </div>
 
+              {canManageArchive && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-5 shadow-xs">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-amber-800">
+                        {isArchived ? (
+                          <ArchiveRestore className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <Archive className="h-4 w-4 shrink-0" />
+                        )}
+                        <span>{isArchived ? '프로젝트 보관 해제(복원)' : '프로젝트 보관(종료)'}</span>
+                      </div>
+                      <p className="text-xs text-[#6e6e73]">
+                        {isArchived
+                          ? '보관된 프로젝트를 복원하면 사이드바 내 프로젝트에 다시 노출되고 편집할 수 있습니다.'
+                          : '종료된 프로젝트를 보관하면 사이드바 내 프로젝트 및 내 업무 홈에서 제외되며, 전체 프로젝트의 보관됨 탭에서 읽기 전용으로 열람할 수 있습니다.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={togglingArchive}
+                      onClick={() => handleToggleProjectArchived(!isArchived)}
+                      className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                        isArchived
+                          ? 'bg-[#0071e3] text-white hover:bg-[#0062c4]'
+                          : 'border border-amber-300 bg-white text-amber-800 hover:bg-amber-600 hover:text-white'
+                      }`}
+                    >
+                      {isArchived ? (
+                        <>
+                          <ArchiveRestore className="h-3.5 w-3.5" />
+                          <span>{togglingArchive ? '복원 중...' : '프로젝트 복원'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="h-3.5 w-3.5" />
+                          <span>{togglingArchive ? '보관 중...' : '프로젝트 보관'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isOriginalOwner && (
+                <div className="rounded-xl border border-red-200 bg-red-50/40 p-5 shadow-xs">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-red-700">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        <span>위험 구역 · 프로젝트 삭제</span>
+                      </div>
+                      <p className="text-xs text-[#6e6e73]">
+                        프로젝트를 영구 삭제하면 포함된 모든 업무(보관함 포함), 댓글, 첨부파일, 레인·라벨·모듈·사이클 설정이 함께 삭제되며 복구할 수 없습니다. (원 소유자 전용)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteConfirmKey('');
+                        setDeleteProjectError('');
+                        setShowDeleteProjectModal(true);
+                      }}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-600 hover:text-white transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>프로젝트 삭제</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* 업무 유형 관리 */}
               <div className="rounded-xl border border-black/[0.08] bg-white p-5 shadow-xs space-y-4">
                 <div>
@@ -1951,34 +2067,6 @@ export default function ProjectSpacePage() {
                   ))}
                 </div>
               </div>
-              </div>
-            </div>
-          )}
-
-          {isOriginalOwner && (
-            <div className="mx-auto mt-5 max-w-6xl rounded-xl border border-red-200 bg-red-50/40 p-5 shadow-xs">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-sm font-bold text-red-700">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    <span>위험 구역 · 프로젝트 삭제</span>
-                  </div>
-                  <p className="text-xs text-[#6e6e73]">
-                    프로젝트를 영구 삭제하면 포함된 모든 업무(보관함 포함), 댓글, 첨부파일, 레인·라벨·모듈·사이클 설정이 함께 삭제되며 복구할 수 없습니다. (원 소유자 전용)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDeleteConfirmKey('');
-                    setDeleteProjectError('');
-                    setShowDeleteProjectModal(true);
-                  }}
-                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-600 hover:text-white transition"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>프로젝트 삭제</span>
-                </button>
               </div>
             </div>
           )}

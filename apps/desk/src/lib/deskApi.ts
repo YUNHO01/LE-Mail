@@ -14,6 +14,7 @@ import type {
   DeskTaskDto,
   DeskTaskKindDto,
   ServiceLinksDto,
+  UpdateDeskProjectPreferenceDto,
 } from '@lemail/shared-types';
 
 function authHeaders(): Record<string, string> {
@@ -74,6 +75,12 @@ export const deskApi = {
 
   getProject: (idOrKey: string) =>
     request<DeskProjectDto>(`/desk/projects/${encodeURIComponent(idOrKey)}`),
+
+  updateProjectPreference: (projectId: string, body: UpdateDeskProjectPreferenceDto) =>
+    request<DeskProjectDto>(`/desk/projects/${encodeURIComponent(projectId)}/preference`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
 
   deleteProject: (projectId: string) =>
     request<void>(`/desk/projects/${projectId}`, { method: 'DELETE' }),
@@ -172,6 +179,7 @@ export const deskApi = {
       themeMode?: string;
       themeIntensity?: number;
       themeGrain?: number;
+      archived?: boolean;
     },
   ) =>
     request<DeskProjectDto>(`/desk/projects/${projectId}`, {

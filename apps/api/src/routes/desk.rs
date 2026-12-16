@@ -78,6 +78,15 @@ pub struct DeskProjectDto {
     pub created_at: String,
     pub updated_at: String,
     pub my_role: Option<String>,
+    pub is_favorite: bool,
+    pub is_hidden: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDeskProjectPreferenceDto {
+    pub is_favorite: Option<bool>,
+    pub is_hidden: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -378,6 +387,23 @@ fn require_owner_role(role: &str) -> Result<(), AppError> {
     }
 }
 
+async fn require_project_not_archived(
+    state: &AppState,
+    project_id: &str,
+) -> Result<(), AppError> {
+    let archived: Option<bool> =
+        sqlx::query_scalar("SELECT `archived` FROM `desk_projects` WHERE `id` = ?")
+            .bind(project_id)
+            .fetch_optional(&state.db)
+            .await?;
+    if archived == Some(true) {
+        return Err(AppError::Forbidden(
+            "보관된 프로젝트는 읽기 전용입니다.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 async fn validate_project_assignees(
     state: &AppState,
     project_id: &str,
@@ -514,6 +540,8 @@ fn row_to_project(row: &sqlx::mysql::MySqlRow, my_role: Option<String>) -> DeskP
         created_at: row_dt_iso(row, "created_at"),
         updated_at: row_dt_iso(row, "updated_at"),
         my_role,
+        is_favorite: row.try_get::<bool, _>("is_favorite").unwrap_or(false),
+        is_hidden: row.try_get::<bool, _>("is_hidden").unwrap_or(false),
     }
 }
 
@@ -684,14 +712,19 @@ pub async fn list_projects(
 ) -> Result<Json<Vec<DeskProjectDto>>, AppError> {
     let user_dept = get_user_department_id(&state, &user.id).await;
     let rows = sqlx::query(
-        "SELECT p.*, COALESCE(pm.role, IF(p.owner_id = ?, 'owner', 'viewer')) AS my_role
+        "SELECT p.*,
+                COALESCE(pm.role, IF(p.owner_id = ?, 'owner', 'viewer')) AS my_role,
+                COALESCE(up.is_favorite, FALSE) AS is_favorite,
+                COALESCE(up.is_hidden, FALSE) AS is_hidden
          FROM `desk_projects` p
          LEFT JOIN `desk_project_members` pm ON pm.project_id = p.id AND pm.user_id = ?
+         LEFT JOIN `desk_project_user_prefs` up ON up.project_id = p.id AND up.user_id = ?
          WHERE p.tenant_id = ?
            AND (p.owner_id = ? OR pm.user_id IS NOT NULL OR p.visibility = 'tenant'
                 OR (p.visibility = 'department' AND p.department_id IS NOT NULL AND p.department_id = ?))
-         ORDER BY p.archived ASC, p.sort_order ASC, p.created_at DESC",
+         ORDER BY p.archived ASC, COALESCE(up.is_favorite, FALSE) DESC, p.sort_order ASC, p.created_at DESC",
     )
+    .bind(&user.id)
     .bind(&user.id)
     .bind(&user.id)
     .bind(&user.tenant_id)
@@ -843,8 +876,15 @@ pub async fn get_project(
     State(state): State<AppState>,
 ) -> Result<Json<DeskProjectDto>, AppError> {
     let row = sqlx::query(
-        "SELECT * FROM `desk_projects` WHERE (`id` = ? OR `project_key` = ?) AND `tenant_id` = ? LIMIT 1",
+        "SELECT p.*,
+                COALESCE(up.is_favorite, FALSE) AS is_favorite,
+                COALESCE(up.is_hidden, FALSE) AS is_hidden
+         FROM `desk_projects` p
+         LEFT JOIN `desk_project_user_prefs` up ON up.project_id = p.id AND up.user_id = ?
+         WHERE (p.id = ? OR p.project_key = ?) AND p.tenant_id = ?
+         LIMIT 1",
     )
+    .bind(&user.id)
     .bind(&id_or_key)
     .bind(id_or_key.to_ascii_uppercase())
     .bind(&user.tenant_id)
@@ -854,6 +894,65 @@ pub async fn get_project(
 
     let project_id: String = row.get("id");
     let role = resolve_project_role(&state, &project_id, &user).await?;
+    Ok(Json(row_to_project(&row, Some(role))))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/desk/projects/{id}/preference",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = UpdateDeskProjectPreferenceDto,
+    responses((status = 200, description = "사용자별 프로젝트 즐겨찾기/숨김 설정 변경", body = DeskProjectDto))
+)]
+pub async fn update_project_preference(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<UpdateDeskProjectPreferenceDto>,
+) -> Result<Json<DeskProjectDto>, AppError> {
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+
+    let existing: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT `is_favorite`, `is_hidden` FROM `desk_project_user_prefs` WHERE `user_id` = ? AND `project_id` = ?",
+    )
+    .bind(&user.id)
+    .bind(&project_id)
+    .fetch_optional(&state.db)
+    .await?;
+
+    let (prev_fav, prev_hidden) = existing.unwrap_or((false, false));
+    let next_fav = body.is_favorite.unwrap_or(prev_fav);
+    let next_hidden = body.is_hidden.unwrap_or(prev_hidden);
+
+    let pref_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_project_user_prefs` (`id`, `tenant_id`, `user_id`, `project_id`, `is_favorite`, `is_hidden`)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE `is_favorite` = VALUES(`is_favorite`), `is_hidden` = VALUES(`is_hidden`)",
+    )
+    .bind(&pref_id)
+    .bind(&user.tenant_id)
+    .bind(&user.id)
+    .bind(&project_id)
+    .bind(next_fav)
+    .bind(next_hidden)
+    .execute(&state.db)
+    .await?;
+
+    let row = sqlx::query(
+        "SELECT p.*,
+                COALESCE(up.is_favorite, FALSE) AS is_favorite,
+                COALESCE(up.is_hidden, FALSE) AS is_hidden
+         FROM `desk_projects` p
+         LEFT JOIN `desk_project_user_prefs` up ON up.project_id = p.id AND up.user_id = ?
+         WHERE p.id = ?",
+    )
+    .bind(&user.id)
+    .bind(&project_id)
+    .fetch_one(&state.db)
+    .await?;
+
     Ok(Json(row_to_project(&row, Some(role))))
 }
 
@@ -873,6 +972,9 @@ pub async fn update_project(
 ) -> Result<Json<DeskProjectDto>, AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_owner_role(&role)?;
+    if body.archived != Some(false) {
+        require_project_not_archived(&state, &project_id).await?;
+    }
 
     if let Some(name) = body.name {
         sqlx::query("UPDATE `desk_projects` SET `name` = ? WHERE `id` = ?")
@@ -1101,6 +1203,7 @@ pub async fn upsert_member(
 ) -> Result<StatusCode, AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_owner_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     if !matches!(body.role.as_str(), "owner" | "member" | "viewer") {
         return Err(AppError::BadRequest("유효하지 않은 역할입니다.".to_string()));
     }
@@ -1251,6 +1354,7 @@ pub async fn create_lane(
 ) -> Result<(StatusCode, Json<DeskLaneDto>), AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     if !matches!(body.status.as_str(), "backlog" | "todo" | "doing" | "done") {
         return Err(AppError::BadRequest("유효하지 않은 상태값입니다.".to_string()));
     }
@@ -1340,6 +1444,7 @@ pub async fn create_task(
 ) -> Result<(StatusCode, Json<DeskTaskDto>), AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     let title = body.title.trim();
     if title.is_empty() {
         return Err(AppError::BadRequest("업무 제목을 입력해 주세요.".to_string()));
@@ -1482,6 +1587,7 @@ pub async fn update_task(
     let project_id: String = existing.get("project_id");
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
 
     if let Some(title) = body.title {
         let old_title: String = existing.get("title");
@@ -1686,6 +1792,7 @@ pub async fn archive_task(
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     sqlx::query("UPDATE `desk_tasks` SET `archived_at` = NOW() WHERE `id` = ?")
         .bind(&task_id)
         .execute(&state.db)
@@ -1713,6 +1820,7 @@ pub async fn restore_task(
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     sqlx::query("UPDATE `desk_tasks` SET `archived_at` = NULL WHERE `id` = ?")
         .bind(&task_id)
         .execute(&state.db)
@@ -1790,6 +1898,7 @@ pub async fn create_comment(
         .await?
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let _ = resolve_project_role(&state, &project_id, &user).await?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let content = body.content.trim().to_string();
     if content.is_empty() {
@@ -1846,6 +1955,7 @@ pub async fn update_comment(
         .await?
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let existing = sqlx::query(
         "SELECT c.`user_id`, c.`mentions`, c.`created_at`, u.`name` AS `user_name`
@@ -1928,6 +2038,7 @@ pub async fn delete_comment(
         .await?
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let author_id: String = sqlx::query_scalar(
         "SELECT `user_id` FROM `desk_task_comments` WHERE `id` = ? AND `task_id` = ?",
@@ -2118,6 +2229,7 @@ pub async fn create_module(
 ) -> Result<(StatusCode, Json<DeskModuleDto>), AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     let id = uuid::Uuid::new_v4().to_string();
     let desc = body.description.unwrap_or_default();
     sqlx::query("INSERT INTO `desk_modules` (`id`, `project_id`, `name`, `description`) VALUES (?, ?, ?, ?)")
@@ -2186,6 +2298,7 @@ pub async fn create_cycle(
 ) -> Result<(StatusCode, Json<DeskCycleDto>), AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO `desk_cycles` (`id`, `project_id`, `name`, `start_date`, `end_date`) VALUES (?, ?, ?, ?, ?)",
@@ -2256,6 +2369,7 @@ pub async fn create_label(
 ) -> Result<(StatusCode, Json<DeskLabelDto>), AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     let id = uuid::Uuid::new_v4().to_string();
     let color = body.color.unwrap_or_else(|| "blue".to_string());
     sqlx::query("INSERT INTO `desk_labels` (`id`, `project_id`, `name`, `color`) VALUES (?, ?, ?, ?)")
@@ -2530,6 +2644,7 @@ pub async fn create_task_from_mail(
 ) -> Result<(StatusCode, Json<DeskTaskDto>), AppError> {
     let role = resolve_project_role(&state, &body.project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &body.project_id).await?;
 
     // 1. 메일 첨부파일 메타 조회 및 권한 검증
     let mut mail_atts: Vec<(String, String, u64, String)> = Vec::new();
@@ -2822,6 +2937,7 @@ pub async fn register_attachment(
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let add_bytes = i64::try_from(body.file_size).unwrap_or(i64::MAX);
     crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, add_bytes).await?;
@@ -2892,6 +3008,7 @@ pub async fn delete_attachment(
     let project_id: String = row.get("project_id");
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let file_size: u64 = row.get("file_size");
     let storage_path: String = row.get("storage_path");
@@ -3011,6 +3128,7 @@ pub async fn update_lane(
         .ok_or_else(|| AppError::NotFound("레인을 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
 
     if let Some(name) = body.name {
         sqlx::query("UPDATE `desk_lanes` SET `name` = ? WHERE `id` = ?")
@@ -3069,6 +3187,7 @@ pub async fn delete_lane(
         .ok_or_else(|| AppError::NotFound("레인을 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let task_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `desk_tasks` WHERE `lane_id` = ?")
         .bind(&lane_id)
@@ -3106,6 +3225,7 @@ pub async fn delete_module(
         .ok_or_else(|| AppError::NotFound("모듈을 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     sqlx::query("DELETE FROM `desk_modules` WHERE `id` = ?")
         .bind(&module_id)
         .execute(&state.db)
@@ -3132,6 +3252,7 @@ pub async fn delete_cycle(
         .ok_or_else(|| AppError::NotFound("사이클을 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     sqlx::query("DELETE FROM `desk_cycles` WHERE `id` = ?")
         .bind(&cycle_id)
         .execute(&state.db)
@@ -3158,6 +3279,7 @@ pub async fn delete_label(
         .ok_or_else(|| AppError::NotFound("라벨을 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     sqlx::query("DELETE FROM `desk_labels` WHERE `id` = ?")
         .bind(&label_id)
         .execute(&state.db)
@@ -3194,6 +3316,7 @@ pub async fn upload_attachment(
         .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
 
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(body.content_base64.trim())
@@ -3497,6 +3620,7 @@ pub async fn create_task_kind(
 ) -> Result<(StatusCode, Json<DeskTaskKindDto>), AppError> {
     let role = resolve_project_role(&state, &project_id, &user).await?;
     require_owner_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
     let name = body.name.trim().to_string();
     if name.is_empty() {
         return Err(AppError::BadRequest("유형 이름을 입력해 주세요.".to_string()));

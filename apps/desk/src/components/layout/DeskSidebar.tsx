@@ -17,6 +17,8 @@ import {
   X,
   Pin,
   ExternalLink,
+  Star,
+  FolderKanban,
 } from 'lucide-react';
 import type {
   BoardWithMyPermissionDto,
@@ -301,33 +303,61 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
                     </div>
                   )}
 
-                  {projects.length > 0 && (
-                    <div className="pt-1.5">
-                      <div className="px-3 py-1 text-[10px] font-semibold text-[#86868b]">
-                        내 프로젝트
-                      </div>
-                      {projects.slice(0, 8).map((p) => {
-                        const active = pathname === `/kanban/projects/${p.projectKey}`;
-                        return (
-                          <Link
-                            key={p.id}
-                            href={`/kanban/projects/${p.projectKey}`}
-                            onClick={() => setSidebarOpen(false)}
-                            className={`flex items-center justify-between px-3 py-1 rounded-lg text-[11px] transition ${
-                              active
-                                ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
-                                : 'text-[#424245] hover:bg-black/[0.04]'
+                  {(() => {
+                    const visibleProjects = projects
+                      .filter((p) => !p.archived && !p.isHidden)
+                      .sort((a, b) => Number(Boolean(b.isFavorite)) - Number(Boolean(a.isFavorite)))
+                      .slice(0, 8);
+
+                    return (
+                      <div className="pt-1.5">
+                        <div className="px-3 py-1 text-[10px] font-semibold text-[#86868b]">
+                          내 프로젝트
+                        </div>
+                        {visibleProjects.map((p) => {
+                          const active = pathname === `/kanban/projects/${p.projectKey}`;
+                          return (
+                            <Link
+                              key={p.id}
+                              href={`/kanban/projects/${p.projectKey}`}
+                              onClick={() => setSidebarOpen(false)}
+                              className={`flex items-center justify-between px-3 py-1 rounded-lg text-[11px] transition ${
+                                active
+                                  ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                                  : 'text-[#424245] hover:bg-black/[0.04]'
+                              }`}
+                            >
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                {p.isFavorite && (
+                                  <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />
+                                )}
+                                <span className="truncate">{p.name}</span>
+                              </span>
+                              <span className="font-mono text-[10px] text-[#86868b] ml-1 shrink-0">
+                                {p.projectKey}
+                              </span>
+                            </Link>
+                          );
+                        })}
+                        <Link
+                          href="/kanban/projects"
+                          onClick={() => setSidebarOpen(false)}
+                          className={`mt-1 flex items-center gap-2 px-3 py-1.5 rounded-lg text-[11px] font-medium transition ${
+                            pathname === '/kanban/projects'
+                              ? 'bg-[#007aff]/12 text-[#0071e3] font-semibold'
+                              : 'text-[#6e6e73] hover:text-[#1d1d1f] hover:bg-black/[0.04]'
+                          }`}
+                        >
+                          <FolderKanban
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              pathname === '/kanban/projects' ? 'text-[#0071e3]' : 'text-[#86868b]'
                             }`}
-                          >
-                            <span className="truncate">{p.name}</span>
-                            <span className="font-mono text-[10px] text-[#86868b] ml-1 shrink-0">
-                              {p.projectKey}
-                            </span>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  )}
+                          />
+                          <span>전체 프로젝트 보기</span>
+                        </Link>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>

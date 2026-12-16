@@ -1322,6 +1322,13 @@ export interface DeskProjectDto {
   createdAt: string;
   updatedAt: string;
   myRole?: DeskProjectRole;
+  isFavorite?: boolean;
+  isHidden?: boolean;
+}
+
+export interface UpdateDeskProjectPreferenceDto {
+  isFavorite?: boolean;
+  isHidden?: boolean;
 }
 
 export interface DeskProjectMemberDto {

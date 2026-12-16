@@ -298,6 +298,7 @@ impl Modify for SecurityAddon {
         desk::bootstrap_project,
         desk::get_project,
         desk::update_project,
+        desk::update_project_preference,
         desk::delete_project,
         desk::list_members,
         desk::upsert_member,
@@ -1049,6 +1050,10 @@ pub fn api_router() -> Router<AppState> {
             get(desk::get_project)
                 .patch(desk::update_project)
                 .delete(desk::delete_project),
+        )
+        .route(
+            "/desk/projects/{id}/preference",
+            put(desk::update_project_preference),
         )
         .route(
             "/desk/projects/{id}/members",

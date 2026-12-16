@@ -6917,6 +6917,51 @@
         ]
       }
     },
+    "/api/desk/projects/{id}/preference": {
+      "put": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "update_project_preference",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDeskProjectPreferenceDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "사용자별 프로젝트 즐겨찾기/숨김 설정 변경",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskProjectDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/projects/{id}/tasks": {
       "get": {
         "tags": [
@@ -15026,7 +15071,9 @@
           "archived",
           "sortOrder",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "isFavorite",
+          "isHidden"
         ],
         "properties": {
           "archived": {
@@ -15049,6 +15096,12 @@
           },
           "id": {
             "type": "string"
+          },
+          "isFavorite": {
+            "type": "boolean"
+          },
+          "isHidden": {
+            "type": "boolean"
           },
           "myRole": {
             "type": [
@@ -18772,6 +18825,23 @@
           "visibility": {
             "type": [
               "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateDeskProjectPreferenceDto": {
+        "type": "object",
+        "properties": {
+          "isFavorite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "isHidden": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
