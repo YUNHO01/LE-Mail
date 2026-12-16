@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.8](https://github.com/YUNHO01/LE-Mail/compare/v1.7.7...v1.7.8) (2026-12-16)
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 데스크 칸반 상세보기 넓이 조정 ([28319e8](https://github.com/YUNHO01/LE-Mail/commit/28319e8d9d45d21e7d3f64fb6f48ca33a091b69b))
+
+
+### ✨ Features (기능 추가)
+
+* add desk project configuration for LEMail drive service ([77662cb](https://github.com/YUNHO01/LE-Mail/commit/77662cbaa077e624e6fa6bfad4a6d590d9b1f882))
+* initialize API backend and MCP integration server with core database schema and authentication ([2755356](https://github.com/YUNHO01/LE-Mail/commit/27553562597a5f675d938ec24e15b0ffb7da697d))
+
 ### [1.7.7](https://github.com/YUNHO01/LE-Mail/compare/v1.7.6...v1.7.7) (2026-12-16)
 
 
