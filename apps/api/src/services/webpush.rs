@@ -175,6 +175,126 @@ fn encrypt_aes128gcm(
     Some(body)
 }
 
+fn is_desk_route_path(path: &str) -> bool {
+    path == "/board"
+        || path.starts_with("/board/")
+        || path == "/booking"
+        || path.starts_with("/booking/")
+        || path == "/visitor"
+        || path.starts_with("/visitor/")
+        || path == "/kanban"
+        || path.starts_with("/kanban/")
+}
+
+async fn enrich_push_payload_links(
+    db: &MySqlPool,
+    user_id: &str,
+    payload: &serde_json::Value,
+) -> serde_json::Value {
+    let mut enriched = payload.clone();
+    let Some(obj) = enriched.as_object_mut() else {
+        return enriched;
+    };
+
+    let raw_url = obj
+        .get("url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("/mail/inbox")
+        .trim()
+        .to_string();
+
+    let default_webmail = std::env::var("WEB_URL")
+        .or_else(|_| std::env::var("NEXT_PUBLIC_WEB_URL"))
+        .unwrap_or_else(|_| "http://localhost:9000".to_string())
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let default_desk = std::env::var("DESK_URL")
+        .or_else(|_| std::env::var("NEXT_PUBLIC_DESK_URL"))
+        .unwrap_or_else(|_| "http://localhost:9500".to_string())
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+
+    let mut webmail_base = default_webmail;
+    let mut desk_base = default_desk;
+
+    if let Ok(Some(tenant_id)) =
+        sqlx::query_scalar::<_, String>("SELECT `tenant_id` FROM `user` WHERE `id` = ? LIMIT 1")
+            .bind(user_id)
+            .fetch_optional(db)
+            .await
+    {
+        if let Ok(rows) = sqlx::query(
+            "SELECT `key`, `value` FROM `system_settings`
+             WHERE `tenant_id` = ? AND `key` IN ('SERVICE_WEBMAIL_URL', 'SERVICE_DESK_URL')",
+        )
+        .bind(&tenant_id)
+        .fetch_all(db)
+        .await
+        {
+            for row in rows {
+                let k: String = row.try_get("key").unwrap_or_default();
+                let v: String = row
+                    .try_get::<Option<String>, _>("value")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                if v.is_empty() {
+                    continue;
+                }
+                if k == "SERVICE_WEBMAIL_URL" {
+                    webmail_base = v;
+                } else if k == "SERVICE_DESK_URL" {
+                    desk_base = v;
+                }
+            }
+        }
+    }
+
+    if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        let app = if !desk_base.is_empty() && raw_url.starts_with(&desk_base) {
+            "desk"
+        } else {
+            "mail"
+        };
+        obj.insert("app".to_string(), serde_json::json!(app));
+        if app == "desk" {
+            obj.insert("deskUrl".to_string(), serde_json::json!(raw_url));
+        } else {
+            obj.insert("mailUrl".to_string(), serde_json::json!(raw_url));
+        }
+        return enriched;
+    }
+
+    let normalized_path = if raw_url.starts_with('/') {
+        raw_url
+    } else {
+        format!("/{raw_url}")
+    };
+
+    if is_desk_route_path(&normalized_path) {
+        obj.insert("app".to_string(), serde_json::json!("desk"));
+        obj.insert("path".to_string(), serde_json::json!(normalized_path));
+        obj.insert(
+            "deskUrl".to_string(),
+            serde_json::json!(format!("{desk_base}{normalized_path}")),
+        );
+    } else {
+        obj.insert("app".to_string(), serde_json::json!("mail"));
+        obj.insert("path".to_string(), serde_json::json!(normalized_path));
+        obj.insert(
+            "mailUrl".to_string(),
+            serde_json::json!(format!("{webmail_base}{normalized_path}")),
+        );
+    }
+
+    enriched
+}
+
 pub async fn send_web_push_to_user(
     db: &MySqlPool,
     crypto: &CryptoService,
@@ -194,7 +314,8 @@ pub async fn send_web_push_to_user(
     }
 
     let (vapid_pub, vapid_priv, subject) = ensure_vapid_keys(db, crypto).await;
-    let payload_bytes = payload.to_string().into_bytes();
+    let enriched_payload = enrich_push_payload_links(db, user_id, payload).await;
+    let payload_bytes = enriched_payload.to_string().into_bytes();
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(8))
         .build()

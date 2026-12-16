@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lemail-web-v4';
+const CACHE_VERSION = 'lemail-web-v5';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = '/offline';
 
@@ -145,6 +145,10 @@ self.addEventListener('push', (event) => {
       renotify: true,
       data: {
         url: payload.url || '/mail/inbox',
+        path: payload.path || payload.url || '/mail/inbox',
+        app: payload.app || 'mail',
+        deskUrl: payload.deskUrl || '',
+        mailUrl: payload.mailUrl || '',
       },
     }),
   );
@@ -152,18 +156,27 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetPath = (event.notification.data && event.notification.data.url) || '/mail/inbox';
-  const targetUrl = new URL(targetPath, self.location.origin).href;
+  const data = event.notification.data || {};
+  let targetUrl;
+  if (data.app === 'desk' && data.deskUrl) {
+    targetUrl = data.deskUrl;
+  } else {
+    const targetPath = data.path || data.url || '/mail/inbox';
+    targetUrl = new URL(targetPath, self.location.origin).href;
+  }
+  const targetOrigin = new URL(targetUrl).origin;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
-      for (const client of clientList) {
-        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          await client.focus();
-          if ('navigate' in client) {
-            return client.navigate(targetUrl);
+      if (targetOrigin === self.location.origin) {
+        for (const client of clientList) {
+          if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+            await client.focus();
+            if ('navigate' in client) {
+              return client.navigate(targetUrl);
+            }
+            return client;
           }
-          return client;
         }
       }
       if (self.clients.openWindow) {

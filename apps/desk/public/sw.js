@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lemail-desk-v1';
+const CACHE_VERSION = 'lemail-desk-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = '/offline';
 
@@ -116,4 +116,73 @@ self.addEventListener('fetch', (event) => {
       }),
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: '새 알림',
+    body: '새로운 알림이 도착했습니다.',
+    url: '/kanban',
+    tag: 'lemail-desk-notify',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      const text = event.data.text();
+      if (text) payload.body = text;
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/icons/icon-192x192.png',
+      badge: '/icons/icon-192x192.png',
+      tag: payload.tag || 'lemail-desk-notify',
+      renotify: true,
+      data: {
+        url: payload.url || '/kanban',
+        path: payload.path || payload.url || '/kanban',
+        app: payload.app || 'desk',
+        deskUrl: payload.deskUrl || '',
+        mailUrl: payload.mailUrl || '',
+      },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  let targetUrl;
+  if (data.app === 'mail' && data.mailUrl) {
+    targetUrl = data.mailUrl;
+  } else {
+    const targetPath = data.path || data.url || '/kanban';
+    targetUrl = new URL(targetPath, self.location.origin).href;
+  }
+  const targetOrigin = new URL(targetUrl).origin;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      if (targetOrigin === self.location.origin) {
+        for (const client of clientList) {
+          if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+            await client.focus();
+            if ('navigate' in client) {
+              return client.navigate(targetUrl);
+            }
+            return client;
+          }
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    }),
+  );
 });

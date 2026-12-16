@@ -514,7 +514,7 @@ pub async fn notify_approval_requested(
         "type": "FACILITY_APPROVAL_REQUEST",
         "title": format!("[시설 예약 승인 요청] {}", info.facility_name),
         "body": format!("{}님이 '{}' 예약을 신청했습니다 ({})", info.requester_name, info.title, time_range),
-        "url": "/desk/facilities",
+        "url": "/booking/approvals",
         "tag": format!("facility-booking-{}", info.booking_id),
     });
 
@@ -601,7 +601,7 @@ pub async fn notify_booking_approved(
         "type": "FACILITY_BOOKING_APPROVED",
         "title": format!("[시설 예약 확정] {}", info.facility_name),
         "body": format!("'{}' 예약이 승인되었습니다 ({})", info.title, time_range),
-        "url": "/desk/facilities",
+        "url": "/booking/my",
         "tag": format!("facility-booking-{}", info.booking_id),
     });
     dispatch_facility_notification(
@@ -675,7 +675,7 @@ pub async fn notify_booking_terminated(
         "type": push_type,
         "title": format!("[시설 예약 {}] {}", action_label, info.facility_name),
         "body": format!("'{}' 예약이 {}되었습니다. 사유: {}", info.title, action_label, info.reason),
-        "url": "/desk/facilities",
+        "url": "/booking/my",
         "tag": format!("facility-booking-{}", info.booking_id),
     });
     dispatch_facility_notification(
