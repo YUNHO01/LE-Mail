@@ -84,7 +84,7 @@ export default function ProjectSpacePage() {
   const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null);
   const [isBoardScrolled, setIsBoardScrolled] = useState(false);
   const boardScrollRef = useRef<HTMLDivElement>(null);
-  const [detailWidth, setDetailWidth] = useState<number>(380);
+  const [detailWidth, setDetailWidth] = useState<number>(860);
 
   const handleStartResizeDetail = (e: React.PointerEvent) => {
     e.preventDefault();
