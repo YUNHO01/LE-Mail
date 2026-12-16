@@ -1,40 +1,33 @@
-use crate::db::DEFAULT_TENANT_ID;
 use crate::error::AppError;
 use sqlx::MySqlPool;
 
-pub const SETTING_KEY_SHARE_ORG_ACROSS_TENANTS: &str = "org.shareAcrossTenants";
-
-/// 플랫폼 전역 시스템 설정에서 테넌트 간 조직정보 공유 기본값을 조회합니다.
-pub async fn get_global_share_org_info(db: &MySqlPool) -> bool {
-    let raw: Option<String> = sqlx::query_scalar(
-        "SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = ? LIMIT 1",
-    )
-    .bind(DEFAULT_TENANT_ID)
-    .bind(SETTING_KEY_SHARE_ORG_ACROSS_TENANTS)
-    .fetch_optional(db)
-    .await
-    .ok()
-    .flatten();
-
-    matches!(raw.as_deref(), Some("true") | Some("1"))
-}
-
-/// 현재 테넌트가 조회할 수 있는 테넌트 ID 목록을 반환합니다.
+/// 현재 테넌트(`current_tenant_id`)가 조회할 수 있는 테넌트 ID 목록을
+/// 플랫폼 전역 `sort_order ASC, name ASC` 순으로 반환합니다.
 ///
 /// - 자사 테넌트(`current_tenant_id`)는 항상 포함됩니다.
-/// - 실효 공유 여부(`COALESCE(share_org_info, global_default)`)가 true인 ACTIVE 테넌트의 조직정보가
-///   모든 테넌트에 노출됩니다.
+/// - 단방향 공유 매핑(`tenant_org_sharing.target_tenant_id = current_tenant_id`)에 등록되어 있고
+///   `source` 테넌트가 `ACTIVE` 상태인 테넌트의 조직정보가 함께 노출됩니다.
 pub async fn get_visible_tenant_ids(
     db: &MySqlPool,
     current_tenant_id: &str,
 ) -> Result<Vec<String>, AppError> {
-    let global_default = get_global_share_org_info(db).await;
-
     let mut ids: Vec<String> = sqlx::query_scalar(
-        "SELECT `id` FROM `tenants` WHERE `id` = ? OR (`status` = 'ACTIVE' AND COALESCE(`share_org_info`, ?) = TRUE)",
+        "SELECT t.`id`
+         FROM `tenants` t
+         WHERE t.`id` = ?
+            OR (
+                t.`status` = 'ACTIVE'
+                AND EXISTS (
+                    SELECT 1
+                    FROM `tenant_org_sharing` s
+                    WHERE s.`source_tenant_id` = t.`id`
+                      AND s.`target_tenant_id` = ?
+                )
+            )
+         ORDER BY t.`sort_order` ASC, t.`name` ASC",
     )
     .bind(current_tenant_id)
-    .bind(global_default)
+    .bind(current_tenant_id)
     .fetch_all(db)
     .await?;
 

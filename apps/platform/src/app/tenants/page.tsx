@@ -9,6 +9,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { SystemLicenseInfo } from '@lemail/shared-types';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Building2,
   CheckCircle2,
   Eye,
@@ -16,6 +18,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   ShieldAlert,
   UserCheck,
   Users,
@@ -41,26 +44,28 @@ interface TenantItem {
   storageLimitBytes: number | null;
   storageOverrideMode: 'INHERIT' | 'TOTAL' | 'PER_USER' | 'UNLIMITED';
   storageOverrideBytes: number | null;
-  shareOrgInfo?: boolean | null;
-  effectiveShareOrgInfo?: boolean;
+  sortOrder: number;
+  sharedOrgCount: number;
   mcpCallCount: number;
   createdAt: string;
 }
 
+interface OrgSharingTargetItem {
+  tenantId: string;
+  slug: string;
+  name: string;
+  status: string;
+  sortOrder: number;
+  enabled: boolean;
+}
+
 type StorageOverrideMode = 'INHERIT' | 'TOTAL' | 'PER_USER' | 'UNLIMITED';
-type ShareOrgInfoMode = 'INHERIT' | 'SHARE' | 'ISOLATE';
 
 const STORAGE_OVERRIDE_OPTIONS: SelectDropdownOption<StorageOverrideMode>[] = [
   { value: 'INHERIT', label: '요금제 기본값 사용' },
   { value: 'TOTAL', label: '총 용량 직접 지정 (GB)' },
   { value: 'PER_USER', label: '1인당 용량 직접 지정 (GB)' },
   { value: 'UNLIMITED', label: '무제한' },
-];
-
-const SHARE_ORG_INFO_OPTIONS: SelectDropdownOption<ShareOrgInfoMode>[] = [
-  { value: 'INHERIT', label: '플랫폼 기본값 따름' },
-  { value: 'SHARE', label: '공유 허용 (타 테넌트에 노출)' },
-  { value: 'ISOLATE', label: '비공유 (타 테넌트에 미노출)' },
 ];
 
 const GB_BYTES = 1024 ** 3;
@@ -95,8 +100,15 @@ const STATUS_OPTIONS: SelectDropdownOption[] = [
 export default function PlatformTenantsPage() {
   const router = useRouter();
   const [items, setItems] = useState<TenantItem[]>([]);
-  const [globalShareOrgInfo, setGlobalShareOrgInfo] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [reordering, setReordering] = useState(false);
+
+  // 조직공유 팝업 상태
+  const [orgSharingTenant, setOrgSharingTenant] = useState<TenantItem | null>(null);
+  const [orgSharingTargets, setOrgSharingTargets] = useState<OrgSharingTargetItem[]>([]);
+  const [orgSharingLoading, setOrgSharingLoading] = useState(false);
+  const [orgSharingSaving, setOrgSharingSaving] = useState(false);
+  const [orgSharingError, setOrgSharingError] = useState('');
   const [totalTenants, setTotalTenants] = useState(0);
   const [totalAllocatedSeats, setTotalAllocatedSeats] = useState(0);
   const [plans, setPlans] = useState<PlanItem[]>([]);
@@ -124,7 +136,6 @@ export default function PlatformTenantsPage() {
     seatCount: '10',
     storageOverrideMode: 'INHERIT' as StorageOverrideMode,
     storageGb: '50',
-    shareOrgInfoMode: 'INHERIT' as ShareOrgInfoMode,
   });
   const [createError, setCreateError] = useState('');
 
@@ -140,7 +151,6 @@ export default function PlatformTenantsPage() {
     adminPassword: '',
     storageOverrideMode: 'INHERIT' as StorageOverrideMode,
     storageGb: '50',
-    shareOrgInfoMode: 'INHERIT' as ShareOrgInfoMode,
   });
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editError, setEditError] = useState('');
@@ -159,7 +169,6 @@ export default function PlatformTenantsPage() {
       const json = await res.json().catch(() => null);
       if (json?.items) {
         setItems(json.items);
-        setGlobalShareOrgInfo(Boolean(json.globalShareOrgInfo));
         setTotalTenants(json.total ?? json.items.length);
         const fallbackSum = (json.items as TenantItem[]).reduce(
           (acc, t) => acc + (t.seatCount || 0),
@@ -221,9 +230,98 @@ export default function PlatformTenantsPage() {
       seatCount: '10',
       storageOverrideMode: 'INHERIT',
       storageGb: '50',
-      shareOrgInfoMode: 'INHERIT',
     });
     setShowCreate(true);
+  };
+
+  const openOrgSharingModal = async (t: TenantItem) => {
+    setOrgSharingTenant(t);
+    setOrgSharingTargets([]);
+    setOrgSharingError('');
+    setOrgSharingLoading(true);
+    try {
+      const res = await fetch(`/api/platform/tenants/${t.id}/org-sharing`);
+      if (res.status === 401 || res.status === 403) {
+        router.push('/login');
+        return;
+      }
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setOrgSharingError(json?.message || '조직공유 설정을 불러오지 못했습니다.');
+        return;
+      }
+      setOrgSharingTargets(Array.isArray(json) ? json : []);
+    } finally {
+      setOrgSharingLoading(false);
+    }
+  };
+
+  const handleToggleOrgSharingTarget = (targetTenantId: string) => {
+    setOrgSharingTargets((prev) =>
+      prev.map((item) =>
+        item.tenantId === targetTenantId ? { ...item, enabled: !item.enabled } : item,
+      ),
+    );
+  };
+
+  const handleSaveOrgSharing = async () => {
+    if (!orgSharingTenant || orgSharingSaving) return;
+    setOrgSharingSaving(true);
+    setOrgSharingError('');
+    try {
+      const targetTenantIds = orgSharingTargets
+        .filter((item) => item.enabled)
+        .map((item) => item.tenantId);
+      const res = await fetch(`/api/platform/tenants/${orgSharingTenant.id}/org-sharing`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetTenantIds }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setOrgSharingError(json?.message || '조직공유 설정 저장에 실패했습니다.');
+        return;
+      }
+      const savedName = orgSharingTenant.name;
+      setOrgSharingTenant(null);
+      setPageNotice({
+        type: 'success',
+        text: `'${savedName}' 테넌트의 조직공유 설정(${targetTenantIds.length}개 대상)을 저장했습니다.`,
+      });
+      await loadTenants();
+    } finally {
+      setOrgSharingSaving(false);
+    }
+  };
+
+  const handleMoveTenant = async (index: number, direction: -1 | 1) => {
+    if (reordering) return;
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= items.length) return;
+    const prevItems = items;
+    const nextItems = [...items];
+    const [moved] = nextItems.splice(index, 1);
+    nextItems.splice(targetIdx, 0, moved);
+    setItems(nextItems.map((item, idx) => ({ ...item, sortOrder: idx })));
+    setReordering(true);
+    try {
+      const res = await fetch('/api/platform/tenants/reorder', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tenantIds: nextItems.map((item) => item.id) }),
+      });
+      if (!res.ok) {
+        setItems(prevItems);
+        setPageNotice({ type: 'error', text: '테넌트 순서 저장에 실패했습니다.' });
+        return;
+      }
+      setPageNotice({ type: 'success', text: '테넌트 표시 순서를 저장했습니다.' });
+    } catch {
+      setItems(prevItems);
+      setPageNotice({ type: 'error', text: '테넌트 순서 저장 중 오류가 발생했습니다.' });
+    } finally {
+      setReordering(false);
+    }
   };
 
   const openEditModal = (t: TenantItem) => {
@@ -242,8 +340,6 @@ export default function PlatformTenantsPage() {
       t.storageOverrideBytes && t.storageOverrideBytes > 0
         ? Math.max(1, Math.round(t.storageOverrideBytes / GB_BYTES))
         : 50;
-    const shareMode: ShareOrgInfoMode =
-      t.shareOrgInfo === true ? 'SHARE' : t.shareOrgInfo === false ? 'ISOLATE' : 'INHERIT';
     setEditForm({
       name: t.name,
       status: t.status,
@@ -252,7 +348,6 @@ export default function PlatformTenantsPage() {
       adminPassword: '',
       storageOverrideMode: mode,
       storageGb: String(gb),
-      shareOrgInfoMode: shareMode,
     });
   };
 
@@ -307,7 +402,6 @@ export default function PlatformTenantsPage() {
           seatCount: Math.round(requestedSeats),
           storageOverrideMode: createForm.storageOverrideMode,
           storageOverrideBytes,
-          shareOrgInfoMode: createForm.shareOrgInfoMode,
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -444,7 +538,6 @@ export default function PlatformTenantsPage() {
         seatCount: Math.round(requestedSeats),
         storageOverrideMode: editForm.storageOverrideMode,
         storageOverrideBytes,
-        shareOrgInfoMode: editForm.shareOrgInfoMode,
       };
       if (trimmedPw.length > 0) {
         payload.adminPassword = trimmedPw;
@@ -706,6 +799,7 @@ export default function PlatformTenantsPage() {
             <table className="w-full min-w-[960px] text-left text-sm">
               <thead className="bg-slate-50/80 text-xs font-semibold uppercase text-[#86868b] border-b border-black/[0.06]">
                 <tr>
+                  <th className="px-3 py-3 w-20 text-center">순서</th>
                   <th className="px-4 py-3">조직명 (slug)</th>
                   <th className="px-4 py-3">플랜</th>
                   <th className="px-4 py-3">활성 / 할당 사용자</th>
@@ -722,13 +816,39 @@ export default function PlatformTenantsPage() {
               <tbody className="divide-y divide-black/[0.05]">
                 {loading && items.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-10 text-center text-xs text-[#86868b]">
+                    <td colSpan={12} className="px-4 py-10 text-center text-xs text-[#86868b]">
                       테넌트 목록을 불러오는 중...
                     </td>
                   </tr>
                 ) : (
-                  filteredItems.map((t) => (
+                  filteredItems.map((t, idx) => {
+                    const isFiltered = Boolean(
+                      searchQuery || statusFilter !== 'ALL' || planFilter !== 'ALL',
+                    );
+                    return (
                     <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-3 py-3 text-center">
+                        <div className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={isFiltered || reordering || idx === 0}
+                            onClick={() => handleMoveTenant(idx, -1)}
+                            title={isFiltered ? '검색/필터 해제 후 순서를 변경할 수 있습니다' : '위로 이동'}
+                            className="rounded p-1 text-[#6e6e73] hover:bg-slate-100 hover:text-[#1d1d1f] disabled:opacity-30 disabled:pointer-events-none"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isFiltered || reordering || idx === filteredItems.length - 1}
+                            onClick={() => handleMoveTenant(idx, 1)}
+                            title={isFiltered ? '검색/필터 해제 후 순서를 변경할 수 있습니다' : '아래로 이동'}
+                            className="rounded p-1 text-[#6e6e73] hover:bg-slate-100 hover:text-[#1d1d1f] disabled:opacity-30 disabled:pointer-events-none"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
                       <td className="px-4 py-3 font-medium text-[#1d1d1f]">
                         {t.name} <span className="text-xs text-[#86868b]">({t.slug})</span>
                       </td>
@@ -778,30 +898,22 @@ export default function PlatformTenantsPage() {
                       </td>
                       <td className="px-4 py-3 text-[#1d1d1f]">{t.mcpCallCount.toLocaleString()}건</td>
                       <td className="px-4 py-3">
-                        {(() => {
-                          const effective =
-                            t.effectiveShareOrgInfo ??
-                            (t.shareOrgInfo !== null && t.shareOrgInfo !== undefined
-                              ? t.shareOrgInfo
-                              : globalShareOrgInfo);
-                          const isInherit = t.shareOrgInfo === null || t.shareOrgInfo === undefined;
-                          const label = isInherit
-                            ? `기본값 (${effective ? '공유' : '비공유'})`
-                            : effective
-                              ? '공유 허용'
-                              : '비공유';
-                          return (
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium border ${
-                                effective
-                                  ? 'bg-sky-50 text-sky-700 border-sky-200/70'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200/70'
-                              }`}
-                            >
-                              {label}
-                            </span>
-                          );
-                        })()}
+                        <button
+                          type="button"
+                          onClick={() => openOrgSharingModal(t)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border transition ${
+                            (t.sharedOrgCount ?? 0) > 0
+                              ? 'bg-sky-50 text-sky-700 border-sky-200/70 hover:bg-sky-100'
+                              : 'bg-slate-100 text-slate-600 border-slate-200/70 hover:bg-slate-200/70'
+                          }`}
+                        >
+                          <Share2 className="h-3 w-3" />
+                          <span>
+                            {(t.sharedOrgCount ?? 0) > 0
+                              ? `${t.sharedOrgCount}개 공유`
+                              : '공유 설정'}
+                          </span>
+                        </button>
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -840,7 +952,8 @@ export default function PlatformTenantsPage() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
                 {!loading && filteredItems.length === 0 && (
                   <tr>
@@ -972,21 +1085,6 @@ export default function PlatformTenantsPage() {
                 }
                 onChange={(e) => setCreateForm({ ...createForm, storageGb: e.target.value })}
                 className="form-input w-full disabled:bg-slate-100 disabled:text-slate-400"
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <label className="block text-xs font-semibold text-[#1d1d1f]">
-                조직정보 공유 여부{' '}
-                <span className="font-normal text-[#86868b]">
-                  (현재 플랫폼 기본값: {globalShareOrgInfo ? '공유' : '비공유'})
-                </span>
-              </label>
-              <SelectDropdown
-                options={SHARE_ORG_INFO_OPTIONS}
-                value={createForm.shareOrgInfoMode}
-                onChange={(val) => setCreateForm({ ...createForm, shareOrgInfoMode: val })}
-                size="md"
-                fullWidth
               />
             </div>
           </div>
@@ -1124,27 +1222,12 @@ export default function PlatformTenantsPage() {
                     className="form-input w-full disabled:bg-slate-100 disabled:text-slate-400"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 sm:col-span-2">
                   <label className="block text-xs font-semibold text-[#1d1d1f]">상태</label>
                   <SelectDropdown
                     options={STATUS_OPTIONS}
                     value={editForm.status}
                     onChange={(val) => setEditForm({ ...editForm, status: val })}
-                    size="md"
-                    fullWidth
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-[#1d1d1f]">
-                    조직정보 공유 여부{' '}
-                    <span className="font-normal text-[#86868b]">
-                      (기본값: {globalShareOrgInfo ? '공유' : '비공유'})
-                    </span>
-                  </label>
-                  <SelectDropdown
-                    options={SHARE_ORG_INFO_OPTIONS}
-                    value={editForm.shareOrgInfoMode}
-                    onChange={(val) => setEditForm({ ...editForm, shareOrgInfoMode: val })}
                     size="md"
                     fullWidth
                   />
@@ -1268,6 +1351,100 @@ export default function PlatformTenantsPage() {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* 조직공유 설정 팝업 모달 */}
+      <Modal
+        open={Boolean(orgSharingTenant)}
+        onClose={() => setOrgSharingTenant(null)}
+        title="조직도 공유 설정"
+        subtitle={
+          orgSharingTenant ? (
+            <>
+              <strong>{orgSharingTenant.name}</strong> ({orgSharingTenant.slug})의 조직도를 아래
+              선택된 테넌트에 공유합니다. (단방향 공유)
+            </>
+          ) : undefined
+        }
+        closeDisabled={orgSharingSaving}
+      >
+        {orgSharingTenant && (
+          <div className="p-6 space-y-4">
+            {orgSharingError && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{orgSharingError}</span>
+              </div>
+            )}
+
+            {orgSharingLoading ? (
+              <div className="py-8 text-center text-xs text-[#86868b]">
+                테넌트 목록을 불러오는 중...
+              </div>
+            ) : orgSharingTargets.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-black/10 bg-slate-50/70 py-8 text-center text-xs text-[#86868b]">
+                공유할 수 있는 다른 활성(ACTIVE) 테넌트가 없습니다.
+              </div>
+            ) : (
+              <div className="max-h-[360px] overflow-y-auto divide-y divide-black/[0.06] rounded-xl border border-black/[0.08]">
+                {orgSharingTargets.map((target) => (
+                  <div
+                    key={target.tenantId}
+                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50/70"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[#1d1d1f] truncate">
+                        {target.name}
+                      </div>
+                      <div className="text-xs text-[#86868b]">{target.slug}</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={target.enabled}
+                      onClick={() => handleToggleOrgSharingTarget(target.tenantId)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                        target.enabled ? 'bg-[#0071e3]' : 'bg-slate-200'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition-transform ${
+                          target.enabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between pt-2 border-t border-black/[0.06]">
+              <span className="text-xs text-[#86868b]">
+                ON 상태인 테넌트의 조직도/자동완성에{' '}
+                <strong className="text-[#1d1d1f]">{orgSharingTenant.name}</strong> 조직이
+                표시됩니다.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={orgSharingSaving}
+                  onClick={() => setOrgSharingTenant(null)}
+                  className="btn btn-secondary"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={orgSharingLoading || orgSharingSaving}
+                  onClick={handleSaveOrgSharing}
+                  className="btn btn-primary px-5"
+                >
+                  {orgSharingSaving ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </Modal>
 

@@ -287,6 +287,9 @@ impl Modify for SecurityAddon {
         platform::get_platform_tenant_storage,
         platform::reconcile_platform_tenant_storage,
         platform::bulk_update_platform_tenant_mailbox_quota,
+        platform::get_tenant_org_sharing,
+        platform::update_tenant_org_sharing,
+        platform::reorder_tenants,
         platform::list_public_plans,
         desk::get_desk_home,
         desk::search_desk,
@@ -530,6 +533,9 @@ impl Modify for SecurityAddon {
         platform::UpdateTenantSubscriptionDto,
         platform::UpdatePlanDto,
         platform::BulkPlatformTenantMailboxQuotaDto,
+        platform::TenantOrgSharingTargetDto,
+        platform::UpdateTenantOrgSharingDto,
+        platform::ReorderTenantsDto,
         desk::DeskProjectDto,
         desk::CreateDeskProjectDto,
         desk::UpdateDeskProjectDto,
@@ -992,8 +998,16 @@ pub fn api_router() -> Router<AppState> {
             get(platform::list_tenants).post(platform::create_tenant),
         )
         .route(
+            "/platform/tenants/reorder",
+            axum::routing::put(platform::reorder_tenants),
+        )
+        .route(
             "/platform/tenants/{id}",
             axum::routing::patch(platform::update_tenant),
+        )
+        .route(
+            "/platform/tenants/{id}/org-sharing",
+            get(platform::get_tenant_org_sharing).put(platform::update_tenant_org_sharing),
         )
         .route(
             "/platform/tenants/{id}/status",

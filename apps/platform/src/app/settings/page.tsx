@@ -156,12 +156,6 @@ const FIELD_HELP: Record<string, { title: string; desc: string; recommended: str
     desc: '공휴일 데이터 동기화가 가장 최근에 실행된 시각(ISO 8601 UTC)입니다. 시스템에 의해 자동 갱신됩니다.',
     recommended: '시스템 자동 기록 (수동 수정 불필요)',
   },
-  'org.shareAcrossTenants': {
-    title: '테넌트 간 조직정보 공유 여부 (전역 기본값)',
-    desc: '메일 쓰기 수신자 자동완성, 캘린더 일정 참석자 자동완성, 주소록 사내 임직원 정보 조회 시 테넌트의 조직정보를 다른 테넌트에도 노출할지 기본값을 설정합니다.',
-    recommended: 'false (비공유 / 타 테넌트에 미노출)',
-    tip: '테넌트 관리 화면에서 개별 테넌트마다 플랫폼 기본값 따름 / 공유 허용(타 테넌트에 노출) / 비공유(미노출)로 예외 설정할 수 있습니다.',
-  },
   HOLIDAY_LAST_SYNC_STATUS: {
     title: '공휴일 마지막 동기화 결과',
     desc: '가장 최근 실행된 공휴일 동기화 작업의 성공 여부 및 반영 건수 요약입니다. 시스템에 의해 자동 갱신됩니다.',

@@ -46,10 +46,33 @@ pub struct PlatformTenantDto {
     pub storage_limit_bytes: Option<i64>,
     pub storage_override_mode: String,
     pub storage_override_bytes: Option<i64>,
-    pub share_org_info: Option<bool>,
-    pub effective_share_org_info: bool,
+    pub sort_order: i32,
+    pub shared_org_count: i64,
     pub mcp_call_count: i32,
     pub created_at: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TenantOrgSharingTargetDto {
+    pub tenant_id: String,
+    pub slug: String,
+    pub name: String,
+    pub status: String,
+    pub sort_order: i32,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTenantOrgSharingDto {
+    pub target_tenant_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderTenantsDto {
+    pub tenant_ids: Vec<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -78,7 +101,6 @@ pub struct CreatePlatformTenantDto {
     pub seat_count: Option<i32>,
     pub storage_override_mode: Option<String>,
     pub storage_override_bytes: Option<i64>,
-    pub share_org_info_mode: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -105,7 +127,6 @@ pub struct UpdatePlatformTenantDto {
     pub admin_password: Option<String>,
     pub storage_override_mode: Option<String>,
     pub storage_override_bytes: Option<i64>,
-    pub share_org_info_mode: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -261,7 +282,7 @@ pub async fn list_tenants(
     .await?;
 
     let rows = sqlx::query(
-        "SELECT t.`id`, t.`slug`, t.`name`, t.`status`, t.`deployment_mode`, t.`share_org_info`, t.`created_at`,
+        "SELECT t.`id`, t.`slug`, t.`name`, t.`status`, t.`deployment_mode`, t.`sort_order`, t.`created_at`,
                 COALESCE(p.`code`, 'FREE') AS `plan_code`,
                 COALESCE(p.`name`, 'Free') AS `plan_name`,
                 p.`storage_limit_total_bytes`,
@@ -273,7 +294,8 @@ pub async fn list_tenants(
                 COALESCE(tss_mail.`used_bytes`, 0) AS `mail_used_bytes`,
                 CASE WHEN tuc.`mcp_month_key` = DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m') THEN COALESCE(tuc.`mcp_call_count`, 0) ELSE 0 END AS `mcp_call_count`,
                 (SELECT COUNT(*) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `active_users`,
-                (SELECT CAST(COALESCE(SUM(u.`mailbox_quota_mb`), 0) AS SIGNED) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `mailbox_quota_total_mb`
+                (SELECT CAST(COALESCE(SUM(u.`mailbox_quota_mb`), 0) AS SIGNED) FROM `user` u WHERE u.`tenant_id` = t.`id` AND u.`is_active` = TRUE) AS `mailbox_quota_total_mb`,
+                (SELECT COUNT(*) FROM `tenant_org_sharing` tos INNER JOIN `tenants` tt ON tt.`id` = tos.`target_tenant_id` WHERE tos.`source_tenant_id` = t.`id` AND tt.`status` = 'ACTIVE') AS `shared_org_count`
          FROM `tenants` t
          LEFT JOIN `tenant_subscriptions` ts ON ts.`tenant_id` = t.`id` AND ts.`status` IN ('ACTIVE', 'TRIAL')
          LEFT JOIN `plans` p ON p.`id` = ts.`plan_id`
@@ -281,7 +303,7 @@ pub async fn list_tenants(
          LEFT JOIN `tenant_service_storage` tss_mail ON tss_mail.`tenant_id` = t.`id` AND tss_mail.`service_code` = 'MAIL'
          WHERE (? IS NULL OR t.`name` LIKE ? OR t.`slug` LIKE ?)
            AND (? IS NULL OR t.`status` = ?)
-         ORDER BY t.`created_at` DESC
+         ORDER BY t.`sort_order` ASC, t.`name` ASC, t.`created_at` DESC
          LIMIT ? OFFSET ?",
     )
     .bind(search.as_deref())
@@ -293,8 +315,6 @@ pub async fn list_tenants(
     .bind(offset)
     .fetch_all(&state.db)
     .await?;
-
-    let global_share_org_info = crate::services::org_sharing::get_global_share_org_info(&state.db).await;
 
     let items: Vec<PlatformTenantDto> = rows
         .into_iter()
@@ -348,12 +368,8 @@ pub async fn list_tenants(
                 storage_limit_bytes,
                 storage_override_mode: override_mode,
                 storage_override_bytes: override_bytes,
-                share_org_info: r.try_get::<Option<bool>, _>("share_org_info").ok().flatten(),
-                effective_share_org_info: r
-                    .try_get::<Option<bool>, _>("share_org_info")
-                    .ok()
-                    .flatten()
-                    .unwrap_or(global_share_org_info),
+                sort_order: r.try_get("sort_order").unwrap_or(0),
+                shared_org_count: r.try_get("shared_org_count").unwrap_or(0),
                 mcp_call_count: r.try_get("mcp_call_count").unwrap_or(0),
                 created_at: dt_to_iso(r.try_get("created_at").ok().flatten()),
             }
@@ -369,19 +385,7 @@ pub async fn list_tenants(
         "limit": limit,
         "totalPages": ((total as f64) / (limit as f64)).ceil().max(1.0) as i64,
         "totalAllocatedSeats": total_allocated_seats,
-        "globalShareOrgInfo": global_share_org_info,
     })))
-}
-
-fn parse_share_org_info_mode(mode: &str) -> Result<Option<bool>, AppError> {
-    match mode.trim().to_uppercase().as_str() {
-        "INHERIT" | "DEFAULT" => Ok(None),
-        "SHARE" | "ALLOW" | "TRUE" => Ok(Some(true)),
-        "ISOLATE" | "DENY" | "FALSE" => Ok(Some(false)),
-        _ => Err(AppError::BadRequest(
-            "유효하지 않은 조직정보 공유 설정입니다. (INHERIT, SHARE, ISOLATE)".to_string(),
-        )),
-    }
 }
 
 #[utoipa::path(
@@ -455,21 +459,23 @@ pub async fn create_tenant(
     let pw_hash = bcrypt::hash(&dto.admin_password, 10)
         .map_err(|e| AppError::Internal(format!("비밀번호 해시 오류: {e}")))?;
 
-    let share_org_info = match dto.share_org_info_mode.as_deref() {
-        Some(mode) => parse_share_org_info_mode(mode)?,
-        None => None,
-    };
+    let next_sort_order: i32 = sqlx::query_scalar(
+        "SELECT CAST(COALESCE(MAX(`sort_order`), -1) + 1 AS SIGNED) FROM `tenants`",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
 
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO `tenants` (`id`, `slug`, `name`, `status`, `deployment_mode`, `owner_user_id`, `share_org_info`) VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)",
+        "INSERT INTO `tenants` (`id`, `slug`, `name`, `status`, `deployment_mode`, `owner_user_id`, `sort_order`) VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)",
     )
     .bind(&tenant_id)
     .bind(&slug)
     .bind(name)
     .bind(if state.config.deployment_mode == DeploymentMode::Saas { "SAAS" } else { "ONPREM" })
     .bind(&user_id)
-    .bind(share_org_info)
+    .bind(next_sort_order)
     .execute(&mut *tx)
     .await?;
 
@@ -684,15 +690,6 @@ pub async fn update_tenant(
         }
         sqlx::query("UPDATE `tenants` SET `status` = ? WHERE `id` = ?")
             .bind(&st)
-            .bind(&id)
-            .execute(&state.db)
-            .await?;
-    }
-
-    if let Some(ref raw_mode) = dto.share_org_info_mode {
-        let share_org_info = parse_share_org_info_mode(raw_mode)?;
-        sqlx::query("UPDATE `tenants` SET `share_org_info` = ? WHERE `id` = ?")
-            .bind(share_org_info)
             .bind(&id)
             .execute(&state.db)
             .await?;
@@ -1141,4 +1138,156 @@ pub async fn get_my_storage_breakdown(
 ) -> Result<Json<TenantStorageBreakdownDto>, AppError> {
     let breakdown = get_tenant_storage_breakdown(&state, &admin.tenant_id).await?;
     Ok(Json(breakdown))
+}
+
+async fn load_tenant_org_sharing_targets(
+    db: &sqlx::MySqlPool,
+    source_tenant_id: &str,
+) -> Result<Vec<TenantOrgSharingTargetDto>, AppError> {
+    let rows = sqlx::query(
+        "SELECT t.`id`, t.`slug`, t.`name`, t.`status`, t.`sort_order`,
+                (s.`target_tenant_id` IS NOT NULL) AS `enabled`
+         FROM `tenants` t
+         LEFT JOIN `tenant_org_sharing` s
+           ON s.`source_tenant_id` = ? AND s.`target_tenant_id` = t.`id`
+         WHERE t.`id` != ? AND t.`status` = 'ACTIVE'
+         ORDER BY t.`sort_order` ASC, t.`name` ASC",
+    )
+    .bind(source_tenant_id)
+    .bind(source_tenant_id)
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| TenantOrgSharingTargetDto {
+            tenant_id: r.try_get("id").unwrap_or_default(),
+            slug: r.try_get("slug").unwrap_or_default(),
+            name: r.try_get("name").unwrap_or_default(),
+            status: r.try_get("status").unwrap_or_else(|_| "ACTIVE".to_string()),
+            sort_order: r.try_get("sort_order").unwrap_or(0),
+            enabled: r.try_get::<i64, _>("enabled").unwrap_or(0) != 0,
+        })
+        .collect())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/platform/tenants/{id}/org-sharing",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "테넌트별 단방향 조직공유 대상 목록 조회 (자기 자신 제외 ACTIVE 테넌트)", body = Vec<TenantOrgSharingTargetDto>))
+)]
+pub async fn get_tenant_org_sharing(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<TenantOrgSharingTargetDto>>, AppError> {
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `tenants` WHERE `id` = ?")
+        .bind(&id)
+        .fetch_one(&state.db)
+        .await?;
+    if exists == 0 {
+        return Err(AppError::NotFound("테넌트를 찾을 수 없습니다.".to_string()));
+    }
+
+    let targets = load_tenant_org_sharing_targets(&state.db, &id).await?;
+    Ok(Json(targets))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/platform/tenants/{id}/org-sharing",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    request_body = UpdateTenantOrgSharingDto,
+    responses((status = 200, description = "테넌트별 단방향 조직공유 대상 저장", body = Vec<TenantOrgSharingTargetDto>))
+)]
+pub async fn update_tenant_org_sharing(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(dto): Json<UpdateTenantOrgSharingDto>,
+) -> Result<Json<Vec<TenantOrgSharingTargetDto>>, AppError> {
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `tenants` WHERE `id` = ?")
+        .bind(&id)
+        .fetch_one(&state.db)
+        .await?;
+    if exists == 0 {
+        return Err(AppError::NotFound("테넌트를 찾을 수 없습니다.".to_string()));
+    }
+
+    let mut seen = std::collections::HashSet::<String>::new();
+    let unique_targets: Vec<String> = dto
+        .target_tenant_ids
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != &id && seen.insert(s.clone()))
+        .collect();
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM `tenant_org_sharing` WHERE `source_tenant_id` = ?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+
+    if !unique_targets.is_empty() {
+        let mut active_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+            "SELECT `id` FROM `tenants` WHERE `status` = 'ACTIVE' AND `id` IN (",
+        );
+        {
+            let mut sep = active_qb.separated(", ");
+            for tid in &unique_targets {
+                sep.push_bind(tid);
+            }
+            sep.push_unseparated(")");
+        }
+        let valid_ids: Vec<String> = active_qb.build_query_scalar().fetch_all(&mut *tx).await?;
+        for tid in valid_ids {
+            sqlx::query(
+                "INSERT IGNORE INTO `tenant_org_sharing` (`source_tenant_id`, `target_tenant_id`) VALUES (?, ?)",
+            )
+            .bind(&id)
+            .bind(&tid)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+
+    tx.commit().await?;
+
+    let targets = load_tenant_org_sharing_targets(&state.db, &id).await?;
+    Ok(Json(targets))
+}
+
+#[utoipa::path(
+    put,
+    path = "/api/platform/tenants/reorder",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    request_body = ReorderTenantsDto,
+    responses((status = 200, description = "테넌트 전역 표시 순서 일괄 저장"))
+)]
+pub async fn reorder_tenants(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Json(dto): Json<ReorderTenantsDto>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let mut tx = state.db.begin().await?;
+    let mut seen = std::collections::HashSet::<String>::new();
+    let mut order = 0i32;
+    for raw_id in dto.tenant_ids {
+        let tid = raw_id.trim().to_string();
+        if tid.is_empty() || !seen.insert(tid.clone()) {
+            continue;
+        }
+        sqlx::query("UPDATE `tenants` SET `sort_order` = ? WHERE `id` = ?")
+            .bind(order)
+            .bind(&tid)
+            .execute(&mut *tx)
+            .await?;
+        order += 1;
+    }
+    tx.commit().await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
 }

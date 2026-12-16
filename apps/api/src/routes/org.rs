@@ -348,7 +348,7 @@ pub async fn get_department_tree(
         "SELECT d.`id`, d.`tenant_id`, t.`name` AS tenant_name, d.`code`, d.`parent_id`, d.`name`, d.`depth`, d.`path`, d.`sort_order`, d.`manager_employee_id`, d.`is_active`, d.`is_root`
          FROM `department` d
          LEFT JOIN `tenants` t ON t.`id` = d.`tenant_id`
-         WHERE d.`tenant_id` IN ({placeholders}) ORDER BY t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
+         WHERE d.`tenant_id` IN ({placeholders}) ORDER BY t.`sort_order` ASC, t.`name` ASC, d.`depth` ASC, d.`sort_order` ASC, d.`name` ASC"
     );
     let mut dq = sqlx::query(&dept_sql);
     for tid in &target_tenants {

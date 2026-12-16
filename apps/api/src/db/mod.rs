@@ -14,10 +14,21 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `status` ENUM('ACTIVE', 'SUSPENDED', 'PENDING', 'DELETED') NOT NULL DEFAULT 'ACTIVE',
     `deployment_mode` ENUM('ONPREM', 'SAAS') NOT NULL DEFAULT 'ONPREM',
     `owner_user_id` VARCHAR(36) NULL,
+    `sort_order` INT NOT NULL DEFAULT 0,
     `share_org_info` TINYINT(1) NULL DEFAULT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX `idx_tenants_status` (`status`)
+    INDEX `idx_tenants_status` (`status`),
+    INDEX `idx_tenants_sort` (`sort_order`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `tenant_org_sharing` (
+    `source_tenant_id` VARCHAR(36) NOT NULL,
+    `target_tenant_id` VARCHAR(36) NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`source_tenant_id`, `target_tenant_id`),
+    INDEX `idx_tos_target` (`target_tenant_id`),
+    CONSTRAINT `fk_tos_source` FOREIGN KEY (`source_tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_tos_target` FOREIGN KEY (`target_tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `plans` (
     `id` VARCHAR(36) PRIMARY KEY,
@@ -1318,6 +1329,7 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `tenant_subscriptions` ADD COLUMN `storage_override_bytes` BIGINT NULL AFTER `storage_override_mode`;",
     "ALTER TABLE `tenant_usage_counters` ADD COLUMN `last_reconciled_at` DATETIME NULL AFTER `mcp_call_count`;",
     "ALTER TABLE `tenants` ADD COLUMN `share_org_info` TINYINT(1) NULL DEFAULT NULL AFTER `owner_user_id`;",
+    "ALTER TABLE `tenants` ADD COLUMN `sort_order` INT NOT NULL DEFAULT 0 AFTER `owner_user_id`;",
     "ALTER TABLE `desk_tasks` MODIFY COLUMN `kind` VARCHAR(64) NOT NULL DEFAULT 'task';",
     "ALTER TABLE `visitor_policies` MODIFY COLUMN `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
     "ALTER TABLE `visitor_requests` MODIFY COLUMN `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
@@ -1516,14 +1528,6 @@ async fn seed_tenant_baseline(pool: &MySqlPool) {
 
     let _ = sqlx::query(
         "INSERT IGNORE INTO `tenant_subscriptions` (`id`, `tenant_id`, `plan_id`, `status`, `billing_cycle`, `seat_count`, `started_at`) VALUES ('00000000-0000-0000-0000-000000000201', ?, '00000000-0000-0000-0000-000000000103', 'ACTIVE', 'CUSTOM', 200, NOW())",
-    )
-    .bind(DEFAULT_TENANT_ID)
-    .execute(pool)
-    .await;
-
-    let _ = sqlx::query(
-        "INSERT IGNORE INTO `system_settings` (`id`, `tenant_id`, `category`, `key`, `value`, `value_type`, `is_encrypted`, `is_secret`, `restart_required`, `target_module`, `description`)
-         VALUES ('00000000-0000-0000-0000-000000000301', ?, 'SERVER', 'org.shareAcrossTenants', 'false', 'boolean', FALSE, FALSE, 'NONE', 'NONE', '테넌트 간 조직정보 공유 여부 기본값 (false: 테넌트 격리, true: 허용 테넌트 간 공유)')",
     )
     .bind(DEFAULT_TENANT_ID)
     .execute(pool)

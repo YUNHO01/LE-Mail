@@ -352,7 +352,7 @@ pub async fn list_company_users(
         qb.push(")");
     }
 
-    qb.push(" ORDER BY u.`name` ASC");
+    qb.push(" ORDER BY t.`sort_order` ASC, t.`name` ASC, u.`name` ASC");
 
     if query.page.is_some() || query.limit.is_some() {
         let page = query.page.unwrap_or(1).max(1);
@@ -468,13 +468,13 @@ pub async fn search_contacts(
     .fetch_all(&state.db);
 
     let user_sql = format!(
-        "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, u.`job_title`, d.`name` AS department_name
+        "SELECT u.`id`, u.`tenant_id`, t.`name` AS tenant_name, t.`sort_order` AS tenant_sort_order, u.`name`, u.`email`, u.`mobile`, u.`phone`, u.`position`, u.`job_title`, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
          LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
          WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'
            AND (u.`name` LIKE ? OR u.`email` LIKE ? OR d.`name` LIKE ? OR u.`position` LIKE ? OR u.`job_title` LIKE ? OR u.`employee_id` LIKE ? OR u.`phone` LIKE ? OR u.`mobile` LIKE ?)
-         ORDER BY CASE WHEN u.`name` LIKE ? OR u.`email` LIKE ? THEN 0 ELSE 1 END, u.`name` ASC
+         ORDER BY CASE WHEN u.`name` LIKE ? OR u.`email` LIKE ? THEN 0 ELSE 1 END, t.`sort_order` ASC, t.`name` ASC, u.`name` ASC
          LIMIT ?"
     );
     let mut uq = sqlx::query(&user_sql);
@@ -497,7 +497,7 @@ pub async fn search_contacts(
 
     let (contact_rows, user_rows) = tokio::try_join!(contact_fut, user_fut)?;
 
-    let mut ranked: Vec<((u8, u8, String), ContactSearchResultDto)> = Vec::new();
+    let mut ranked: Vec<((u8, u8, i32, String), ContactSearchResultDto)> = Vec::new();
     let mut seen_emails = std::collections::HashSet::<String>::new();
 
     for r in user_rows {
@@ -512,9 +512,10 @@ pub async fn search_contacts(
             .flatten()
             .or_else(|| r.try_get::<Option<String>, _>("phone").ok().flatten());
         let company: Option<String> = r.try_get::<Option<String>, _>("tenant_name").ok().flatten();
+        let tenant_sort_order: i32 = r.try_get("tenant_sort_order").unwrap_or(0);
         let rank = search_relevance_rank(&kw_lower, &name, &email, true);
         ranked.push((
-            rank,
+            (rank.0, rank.1, tenant_sort_order, rank.2),
             ContactSearchResultDto {
                 id: r.try_get("id").unwrap_or_default(),
                 name,
@@ -537,7 +538,7 @@ pub async fn search_contacts(
         let name: String = r.try_get("name").unwrap_or_default();
         let rank = search_relevance_rank(&kw_lower, &name, &email, false);
         ranked.push((
-            rank,
+            (rank.0, rank.1, i32::MAX, rank.2),
             ContactSearchResultDto {
                 id: r.try_get("id").unwrap_or_default(),
                 name,
