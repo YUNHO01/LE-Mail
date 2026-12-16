@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.7](https://github.com/YUNHO01/LE-Mail/compare/v1.7.6...v1.7.7) (2026-12-16)
+
+
+### ✨ Features (기능 추가)
+
+* 조직도 공유 기능 교체 ([9af7a57](https://github.com/YUNHO01/LE-Mail/commit/9af7a57cbceecd837e78b9d380305fbc89138344))
+* 칸반 카드 레인이동 시 가상레인 정보 표시 추가 ([bec9c51](https://github.com/YUNHO01/LE-Mail/commit/bec9c5160ba76703d34abc6a8589d5b9ba207e0c))
+* 칸반 프로젝트 관리 즐겨찾기 보관 등 관련 기능 추가 ([5d0a791](https://github.com/YUNHO01/LE-Mail/commit/5d0a791d84dd6d44d35a3a7caf843f93cddb0278))
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 조직도 API 수정 및 자동완성 기능 UI 수정 ([7f07597](https://github.com/YUNHO01/LE-Mail/commit/7f0759751594a0d33965a39c61b5c87d300e4927))
+* push 알림 링크 오류 수정 ([8f3745b](https://github.com/YUNHO01/LE-Mail/commit/8f3745bf1eeb9def78f765e4601b435f2e04923f))
+
 ### [1.7.6](https://github.com/YUNHO01/LE-Mail/compare/v1.7.5...v1.7.6) (2026-12-15)
 
 
