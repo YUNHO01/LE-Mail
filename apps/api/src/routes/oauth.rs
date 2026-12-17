@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::collections::HashMap;
 
-fn resolve_public_base_url(headers: &HeaderMap, state: &AppState) -> String {
+pub fn resolve_public_base_url(headers: &HeaderMap, state: &AppState) -> String {
     let proto = headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())

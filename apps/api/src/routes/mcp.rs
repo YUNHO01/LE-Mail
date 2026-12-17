@@ -136,6 +136,7 @@ pub async fn mcp_sse(
 pub async fn mcp_messages(
     McpAuthUser(user): McpAuthUser,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     if !is_mcp_enabled(&state.db, Some(&user.tenant_id)).await {
@@ -144,7 +145,7 @@ pub async fn mcp_messages(
         ));
     }
 
-    let response_json = handle_mcp_jsonrpc(&state, &user, &req, false).await?;
+    let response_json = handle_mcp_jsonrpc(&state, &user, &headers, &req, false).await?;
     Ok(Json(response_json))
 }
 
@@ -188,7 +189,7 @@ pub async fn mcp_streamable_post(
         return Ok(resp);
     }
 
-    let response_json = handle_mcp_jsonrpc(&state, &user, &req, true).await?;
+    let response_json = handle_mcp_jsonrpc(&state, &user, &headers, &req, true).await?;
     let mut resp = (StatusCode::OK, Json(response_json)).into_response();
     if let Ok(val) = HeaderValue::from_str(&session_id) {
         resp.headers_mut().insert("mcp-session-id", val);
@@ -248,6 +249,7 @@ pub async fn mcp_streamable_delete(McpAuthUser(_user): McpAuthUser) -> StatusCod
 async fn handle_mcp_jsonrpc(
     state: &AppState,
     user: &AuthUser,
+    headers: &HeaderMap,
     req: &serde_json::Value,
     streamable_http: bool,
 ) -> Result<serde_json::Value, AppError> {
@@ -269,15 +271,35 @@ async fn handle_mcp_jsonrpc(
                 match requested_version {
                     "2024-11-05" => "2024-11-05",
                     "2025-06-18" => "2025-06-18",
+                    "2025-11-25" => "2025-11-25",
                     _ => "2025-03-26",
                 }
             } else {
                 "2024-11-05"
             };
+            let base_url = crate::routes::oauth::resolve_public_base_url(headers, state);
             serde_json::json!({
                 "protocolVersion": protocol_version,
                 "capabilities": { "tools": {}, "resources": {}, "prompts": {} },
-                "serverInfo": { "name": "lemail-mcp", "version": env!("CARGO_PKG_VERSION") }
+                "serverInfo": {
+                    "name": "lemail-mcp",
+                    "title": "LEMail",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "description": "LEMail 메일·주소록·캘린더·업무 데스크 통합 MCP 서버",
+                    "websiteUrl": base_url,
+                    "icons": [
+                        {
+                            "src": format!("{base_url}/icons/icon-192x192.png"),
+                            "mimeType": "image/png",
+                            "sizes": ["192x192"]
+                        },
+                        {
+                            "src": format!("{base_url}/icons/icon-512x512.png"),
+                            "mimeType": "image/png",
+                            "sizes": ["512x512"]
+                        }
+                    ]
+                }
             })
         }
         "tools/list" => serde_json::json!({ "tools": mcp_tools_list() }),

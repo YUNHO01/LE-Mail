@@ -519,6 +519,9 @@ export function McpApiKeySettingsTab() {
                       {`${apiOrigin}/api/mcp`}
                     </code>
                   </p>
+                  <p className="rounded-lg bg-[#0071e3]/[0.06] border border-[#0071e3]/15 px-2.5 py-1.5 text-[11px] text-[#005bb5]">
+                    <strong>권장:</strong> Gemini 연동은 앱 대신 <strong>웹 브라우저(gemini.google.com)</strong>에서 먼저 진행하는 것을 추천합니다. 브라우저에서 한 번 연결하면 동일 Google 계정의 Gemini 앱에도 자동 동기화됩니다.
+                  </p>
                   <p>
                     원격 SSE 엔드포인트:{' '}
                     <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">

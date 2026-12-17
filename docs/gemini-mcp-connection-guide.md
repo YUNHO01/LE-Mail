@@ -12,7 +12,9 @@ LEMail은 기존 원격 SSE(`/api/mcp/sse`, `/api/mcp/messages`) 및 로컬 Stdi
 - 웹/모바일 프론트엔드(`apps/web` 또는 `apps/mobile`)에서 `/oauth/consent` 경로가 접근 가능해야 합니다 (`FRONTEND_URL` 환경 변수 기준).
 
 ## 2. Gemini 앱에 LEMail 연결하기
-1. [gemini.google.com](https://gemini.google.com) 접속 → **설정(Settings) > 연결된 앱(Connected Apps)** 이동
+> **권장**: 모바일/데스크톱 Gemini 앱에서 직접 연결 시 외부 브라우저와 앱 간 OAuth 콜백 전환이 끊길 수 있으므로, **웹 브라우저([gemini.google.com](https://gemini.google.com))에서 먼저 연결**하는 것을 추천합니다. 브라우저에서 한 번 연결하면 동일 Google 계정의 Gemini 앱에도 자동 동기화됩니다.
+
+1. 웹 브라우저로 [gemini.google.com](https://gemini.google.com) 접속 → **설정(Settings) > 연결된 앱(Connected Apps)** 이동
 2. **맞춤 앱 추가(Add a custom app)** 선택
 3. MCP 서버 URL에 아래 주소 입력:
    ```text
