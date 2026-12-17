@@ -71,10 +71,16 @@ function ConsentContent() {
     setLoggingIn(true);
     setError(null);
     try {
-      await fetchApi('/auth/login', {
+      const loginRes = await fetchApi<{ accessToken?: string; user?: unknown }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: email.trim(), password }),
       });
+      if (typeof window !== 'undefined' && loginRes?.accessToken) {
+        localStorage.setItem('lemail_token', loginRes.accessToken);
+        if (loginRes.user) {
+          localStorage.setItem('lemail_user', JSON.stringify(loginRes.user));
+        }
+      }
       await loadInfo();
     } catch (err: any) {
       setError(err?.message || '로그인에 실패했습니다.');

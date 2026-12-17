@@ -15,13 +15,16 @@ export const MobileLayout: React.FC<{ children: React.ReactNode }> = ({ children
   const { isNavigating } = useNavigation();
   const { isAuthenticated, isLoading } = useAuth();
 
+  const isStandaloneRoute =
+    pathname === '/login' || pathname === '/offline' || pathname?.startsWith('/oauth/');
+
   useEffect(() => {
-    if (!isLoading && !isAuthenticated && pathname !== '/login' && pathname !== '/offline') {
+    if (!isLoading && !isAuthenticated && !isStandaloneRoute) {
       router.replace('/login');
     }
-  }, [isLoading, isAuthenticated, pathname, router]);
+  }, [isLoading, isAuthenticated, isStandaloneRoute, router]);
 
-  if (pathname === '/login' || pathname === '/offline') {
+  if (isStandaloneRoute) {
     return <>{children}</>;
   }
 

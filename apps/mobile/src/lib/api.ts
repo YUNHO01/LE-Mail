@@ -31,7 +31,10 @@ export async function fetchApi<T>(endpoint: string, options?: RequestInit): Prom
       if (typeof window !== 'undefined') {
         localStorage.removeItem('lemail_token');
         localStorage.removeItem('lemail_user');
-        if (!window.location.pathname.startsWith('/login')) {
+        if (
+          !window.location.pathname.startsWith('/login') &&
+          !window.location.pathname.startsWith('/oauth/')
+        ) {
           window.location.href = '/login?reason=session_expired';
         }
       }

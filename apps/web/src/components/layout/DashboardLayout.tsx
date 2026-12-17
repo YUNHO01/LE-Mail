@@ -19,15 +19,18 @@ const DashboardLayoutInner: React.FC<{ children: React.ReactNode }> = ({ childre
         (typeof window !== 'undefined' &&
             (window.name.startsWith('lemail_compose_') || window.name.startsWith('lemail_mail_')));
 
-    // /login, /offline 경로가 아닐 때 세션 또는 미인증 상태 감지 시 로그인 페이지로 즉시 이동
+    const isStandaloneRoute =
+        pathname === '/login' || pathname === '/offline' || pathname?.startsWith('/oauth/');
+
+    // /login, /offline, /oauth/* 경로가 아닐 때 세션 또는 미인증 상태 감지 시 로그인 페이지로 즉시 이동
     useEffect(() => {
-        if (!isLoading && !isAuthenticated && pathname !== '/login' && pathname !== '/offline') {
+        if (!isLoading && !isAuthenticated && !isStandaloneRoute) {
             router.replace('/login');
         }
-    }, [isLoading, isAuthenticated, pathname, router]);
+    }, [isLoading, isAuthenticated, isStandaloneRoute, router]);
 
-    // /login, /offline 경로에서는 전체화면 렌더링
-    if (pathname === '/login' || pathname === '/offline') {
+    // /login, /offline, /oauth/* 경로에서는 전체화면 렌더링
+    if (isStandaloneRoute) {
         return <>{children}</>;
     }
 
