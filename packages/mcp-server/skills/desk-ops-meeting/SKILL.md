@@ -21,9 +21,9 @@ description: >-
    - 매 회의마다 새 Desk 프로젝트를 생성하지 않습니다.
    - 워크스페이스 루트에 `.agent/desk-project-<projectKey>.json`(예: `.agent/desk-project-MTG.json`)이 없을 때만 **최초 1회** `desk_bootstrap_project`로 회의 관리 보드를 생성합니다.
    - 이미 보드가 존재하면 기존 `projectId`에 `desk_create_cycle`로 **회의 일자별 사이클**을 추가하고, `desk_create_task`로 액션아이템을 누적 등록합니다.
-2. **LEMail 임시보관함(`create_draft`) 우선 연동**:
+2. **LEMail 임시보관함(`create_draft`) 우선 연동 및 첨부파일 폴백**:
    - `lemail` MCP 서버에 `create_draft(to, cc, bcc, subject, bodyHtml, bodyText, draftId)` 도구가 제공되므로, 팔로업 메일 초안은 **LEMail 임시보관함에 직접 저장**하는 것을 기본 경로로 사용합니다.
-   - 단, 담당자 이메일이 확인되지 않거나(`담당자미정` 등) `create_draft` 호출이 실패/미지원인 경우 워크스페이스 파일(`outputs/<projectKey>/followup_<YYYY-MM-DD>_<담당자>.md`)로 폴백 저장합니다.
+   - 단, 담당자 이메일이 확인되지 않거나(`담당자미정` 등) `create_draft` 호출이 실패/미지원인 경우, **로컬/서버 파일만 남기지 말고** `desk_upload_task_attachment(taskId, fileName="followup_<YYYY-MM-DD>_<담당자>.md", contentText=...)`를 호출해 해당 Desk 업무의 첨부파일로 직접 업로드합니다. (로컬 stdio MCP 워크스페이스에 `outputs/` 파일을 저장한 경우에도 동일하게 `filePath` 또는 `contentText`로 첨부 업로드 필수)
    - `send_mail` 등 실제 외부 발송은 사용자가 `발송검토` 레인 및 임시보관함에서 직접 확인·실행하며, 에이전트가 임의로 발송하지 않습니다.
 3. **공통 규약 유지**:
    - `notes` 본문은 **QuillEditor 호환 HTML**, `desk_add_task_comment` 댓글은 **순수 텍스트**(`**`, `` ` `` 같은 마크다운 기호 금지), `처리중` 레인 선점을 통한 **동시성 가드**를 기존 `desk-ops-project` / `desk-product-dev` 스킬과 동일하게 유지합니다.
@@ -156,8 +156,9 @@ description: >-
      - `desk_create_cycle(projectId, name="<YYYY-MM-DD> <회의명>", startDate="<회의일자>", endDate="<차기회의 또는 마감기준일>")`로 이번 회의 사이클을 추가합니다.
      - 각 액션아이템마다 `desk_create_task(projectId, title, laneId=lanes.backlog, kind, priority, dueDate, cycleId, moduleId, labelIds, assigneeIds, notes)`를 호출하여 `추출/검토` 레인에 누적 등록합니다. (미결/이관 안건 중 트래킹이 필요한 항목은 `이관/보류` 레인 `lanes.blocked`에 등록할 수 있습니다.)
 
-4. **회의 요약 산출물 저장 및 안내**
-   - `outputs/<projectKey>/<YYYY-MM-DD>_<안전한_회의명>_요약.md` 파일을 생성하여 회의 개요, 핵심 결정사항, 미결/이관 안건, 등록된 Desk 태스크 키(`MTG-N`) 목록을 기록합니다.
+4. **회의 요약 산출물 첨부 및 안내**
+   - 회의 개요, 핵심 결정사항, 미결/이관 안건, 등록된 Desk 태스크 키(`MTG-N`) 목록을 정리한 회의 요약(`YYYY-MM-DD_<안전한_회의명>_요약.md`)을 작성합니다.
+   - 등록된 대표/공유 태스크가 있는 경우 `desk_upload_task_attachment(taskId, fileName="<YYYY-MM-DD>_<안전한_회의명>_요약.md", contentText=...)`로 Desk 업무 첨부파일로 직접 업로드합니다. (로컬 워크스페이스에 `outputs/<projectKey>/...`로 저장한 경우에도 첨부 업로드를 함께 수행하며, 원격 MCP/웹 채팅 환경에서는 로컬 디스크에 파일을 생성하지 않고 첨부 업로드 및 대화 요약으로 제공합니다.)
    - **"LEMail Desk `추출/검토` 레인에서 담당자와 마감일을 최종 확인하신 뒤, 팔로업 독촉·확인 메일 작성이 필요한 건을 `후속대기` 레인으로 옮겨 주세요."**라고 안내합니다.
 
 ---
@@ -191,9 +192,9 @@ description: >-
    - **마감 전(`D-N` / `D-Day`)**: 일정 리마인드 및 사전 이슈 여부 확인 톤으로 작성합니다.
    - **마감 초과(`D+N` 지연) / 긴급(`urgent`)**: 현재 진행 현황, 지연 사유, 변경된 예상 완료일 회신을 정중히 요청하는 톤으로 작성합니다.
    - 통합 메일 본문에는 각 액션아이템의 `[태스크 키] 제목`, `회의 일자/회의체`, `마감일(D+N / D-N)`, `핵심 요청사항`을 한눈에 보기 쉽게 정리합니다.
-3. **LEMail 임시보관함 저장 (`create_draft`) 및 폴백 분기**:
+3. **LEMail 임시보관함 저장 (`create_draft`) 및 첨부파일 폴백 분기**:
    - **담당자 이메일 확인 시**: `list_company_users` / `search_contacts`로 확인된 수신자 이메일을 `to`에 넣어 `create_draft(to=[email], subject=..., bodyHtml=..., bodyText=...)`를 호출합니다.
-   - **담당자 이메일 미확인 또는 `create_draft` 호출 실패 시**: 워크스페이스 파일 `outputs/<projectKey>/followup_<YYYY-MM-DD>_<안전한_담당자명>.md`에 수신자(미정 시 확인 필요 표시), 메일 제목, 본문을 저장합니다.
+   - **담당자 이메일 미확인 또는 `create_draft` 호출 실패 시**: `desk_upload_task_attachment(taskId, fileName="followup_<YYYY-MM-DD>_<안전한_담당자명>.md", contentText=...)`를 호출해 그룹 내 업무(또는 대표 업무)의 Desk 첨부파일로 직접 업로드합니다. (로컬 워크스페이스 `outputs/<projectKey>/followup_...md`에 저장한 경우에도 `filePath` 또는 `contentText`로 반드시 첨부 업로드합니다.)
 4. **완료 리포트 등록 및 `발송검토` 이동**:
    - 그룹 내 각 태스크에 `desk_add_task_comment`로 순수 텍스트 완료 리포트를 등록합니다 (마크다운 기호 `**`, `` ` `` 사용 금지):
      ```text
@@ -206,7 +207,7 @@ description: >-
      • [팔로업] 주간업무회의 액션아이템 진행 현황 확인 요청 (총 2건)
 
      [저장 위치]
-     • LEMail 임시보관함 Draft ID: <draftId> (또는 outputs/MTG/followup_2026-12-11_홍길동.md)
+     • LEMail 임시보관함 Draft ID: <draftId> (또는 Desk 첨부파일: followup_2026-12-11_홍길동.md)
 
      [포함된 안건]
      • MTG-3: 견적서 수령 및 비교표 공유 (마감일 2026-12-09, D+2 지연)
@@ -228,4 +229,4 @@ description: >-
    - 프롬프트 예시: *"desk-ops-meeting 스킬의 Mode 2 절차에 따라 `후속대기` 레인을 처리하고, 전체 프로젝트에서 완료되지 않은(`status !== 'done'`) 업무 중 마감일 D-1 임박 건 및 지연(`dueDate < 오늘`) 건을 스캔해 요약 보고해 줘."*
 2. **차기 회의 직전 "미완료 안건 리포트" 자동 생성**
    - `desk_list_tasks(projectId)`에서 `status !== "done"`인 태스크 중 **지연 건**, **`이관/보류` 레인 건**, **`추출/검토`·`후속대기` 잔여 건**을 필터링합니다.
-   - 직전 회의 사이클 기준으로 `outputs/<projectKey>/pre_meeting_<YYYY-MM-DD>_미완료안건_리포트.md`를 생성해 회의 시작 전 아젠다(재논의·일정 재조정 대상)로 활용할 수 있도록 요약 보고합니다.
+   - 직전 회의 사이클 기준으로 미완료 안건 리포트를 작성하여 대화 응답으로 요약 보고하며, 관련 회의 태스크가 지정된 경우 `desk_upload_task_attachment(taskId, fileName="pre_meeting_<YYYY-MM-DD>_미완료안건_리포트.md", contentText=...)`로 첨부 업로드합니다. (로컬 워크스페이스 환경에서는 필요 시 `outputs/<projectKey>/pre_meeting_<YYYY-MM-DD>_미완료안건_리포트.md`에도 함께 저장할 수 있습니다.)

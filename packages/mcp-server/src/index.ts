@@ -907,16 +907,18 @@ async function main() {
   server.registerTool(
     'desk_upload_task_attachment',
     {
-      description: 'Desk 업무에 로컬 파일(filePath) 또는 Base64 데이터(contentBase64)를 첨부파일로 업로드합니다.',
+      description:
+        'Desk 업무에 로컬 파일(filePath), 텍스트 원문(contentText), 또는 Base64 데이터(contentBase64)를 첨부파일로 업로드합니다.',
       inputSchema: {
         taskId: z.string().min(1).describe('Desk 업무 ID'),
         filePath: z.string().optional().describe('로컬 파일 경로 (지정 시 파일명·Base64·Content-Type 자동 추출)'),
         fileName: z.string().optional().describe('첨부파일명 (filePath 미지정 시 필수)'),
-        contentBase64: z.string().optional().describe('Base64 인코딩된 파일 본문 (filePath 미지정 시 필수)'),
+        contentText: z.string().optional().describe('텍스트/마크다운 파일 본문(UTF-8). 로컬 파일 저장 없이 바로 업로드 시 사용'),
+        contentBase64: z.string().optional().describe('Base64 인코딩된 파일 본문 (filePath/contentText 미지정 시 사용)'),
         contentType: z.string().optional().describe('MIME 타입 (생략 시 파일 확장자 기준 자동 추론)'),
       },
     },
-    async ({ taskId, filePath, fileName, contentBase64, contentType }) => {
+    async ({ taskId, filePath, fileName, contentText, contentBase64, contentType }) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
 
       let resolvedName = fileName?.trim();
@@ -933,6 +935,8 @@ async function main() {
         const buf = fs.readFileSync(absPath);
         resolvedName = resolvedName || path.basename(absPath);
         resolvedBase64 = buf.toString('base64');
+      } else if (!resolvedBase64 && contentText !== undefined && contentText !== '') {
+        resolvedBase64 = Buffer.from(contentText, 'utf-8').toString('base64');
       }
 
       if (!resolvedName || !resolvedBase64) {
@@ -941,7 +945,7 @@ async function main() {
           content: [
             {
               type: 'text' as const,
-              text: 'filePath를 지정하거나, fileName과 contentBase64를 모두 전달해 주세요.',
+              text: 'filePath를 지정하거나, fileName과 함께 contentText 또는 contentBase64를 전달해 주세요.',
             },
           ],
         };

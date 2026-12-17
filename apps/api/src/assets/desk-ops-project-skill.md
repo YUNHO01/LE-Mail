@@ -22,7 +22,7 @@ description: >-
    - `desk_bootstrap_project`의 `tasks[]` 스키마에는 `assigneeIds`가 포함되지 않으므로, 일괄 생성 직후 `desk_update_task(taskId, assigneeIds=[...])`로 후속 배정합니다.
    - 백엔드 정책상 해당 프로젝트의 소유자(`owner`) 또는 멤버(`member`)로 등록된 사용자만 `assigneeIds`에 지정할 수 있습니다. (생성 직후에는 호출자 본인만 멤버이며, 다른 임직원은 Desk 웹 UI에서 프로젝트 멤버로 먼저 초대한 뒤 배정하거나 UI에서 직접 지정합니다.)
 4. **첨부파일(`attachments`) 규약**:
-   - `desk_get_task_detail`로 기존 첨부파일 목록(메타데이터)을 조회할 수 있으며, `desk_upload_task_attachment`로 로컬 파일(`filePath`) 또는 Base64 데이터를 업무 첨부파일로 직접 업로드할 수 있습니다. (단, 기존 첨부파일의 바이너리 다운로드는 지원되지 않으므로 참고 파일 내용은 본문/댓글 요약 또는 로컬 경로를 활용합니다.)
+   - `desk_get_task_detail`로 기존 첨부파일 목록(메타데이터)을 조회할 수 있으며, `desk_upload_task_attachment`로 텍스트 원문(`contentText`), Base64 데이터(`contentBase64`), 또는(로컬 stdio MCP 환경의 경우) 로컬 파일(`filePath`)을 업무 첨부파일로 직접 업로드할 수 있습니다. (단, 기존 첨부파일의 바이너리 다운로드는 지원되지 않으므로 참고 파일 내용은 본문/댓글 요약 또는 로컬 경로를 활용합니다.)
 
 ---
 
@@ -183,24 +183,25 @@ description: >-
    - `desk_get_task_detail(projectId, taskId)`로 `task` 본문, `comments`(추가 지시사항), `attachments`(첨부파일 메타데이터)를 모두 확인합니다.
    - `desk_move_task_lane(taskId, laneId=lanes.inProgress)`로 `작성중` 레인으로 이동합니다.
    - `desk_add_task_comment(taskId, "🤖 [Antigravity] 초안 작성을 시작합니다.")`를 등록합니다.
-2. **산출물 작성 및 파일 저장**:
+2. **산출물 작성 및 Desk 첨부파일 직접 업로드 (필수)**:
    - 코드 구현이나 Git 커밋 대신 업무 유형(`기획`, `문서작성`, `자료조사`, `협업/조율` 등)과 요구사항에 맞는 **실무 산출물**(기안서, 요약 보고서, 이메일/공지 초안, 업체 비교표, 운영 체크리스트 등)을 작성합니다.
-   - 작성한 산출물은 워크스페이스 내 `outputs/<projectKey>/<KEY-N>_<안전한_제목>.md` 경로에 저장한 뒤, `desk_upload_task_attachment(taskId, filePath=...)`를 호출해 해당 업무의 첨부파일로 직접 업로드합니다. (예: `outputs/OPS/OPS-3_행사장_대관_비교표.md`)
+   - 작성한 산출물은 **반드시 `desk_upload_task_attachment`를 호출해 해당 Desk 업무의 첨부파일로 직접 업로드**해야 합니다.
+     - **원격 HTTP/SSE MCP·웹 채팅 환경(권장 기본 방식)**: 로컬/서버 디스크에 파일을 생성하지 말고 `desk_upload_task_attachment(taskId, fileName="<KEY-N>_<안전한_제목>.md", contentText=<작성한 마크다운 전문>)` 형태로 바로 업로드합니다. (예: `fileName="OPS-3_행사장_대관_비교표.md"`)
+     - **로컬 stdio MCP 워크스페이스 환경**: 필요 시 워크스페이스 내 `outputs/<projectKey>/<KEY-N>_<안전한_제목>.md`에 저장한 뒤 `desk_upload_task_attachment(taskId, filePath=...)` 또는 `contentText=...`를 호출해 업로드를 완료합니다. (로컬 파일만 생성하고 업로드를 생략하면 안 됩니다.)
    - 필요 시 `lemail` 메일/캘린더 도구(`create_draft`, `create_event` 등)와 연계할 수 있으나, 외부 발송(`send_mail`) 등 대외 액션은 반드시 사용자 확인 후 수행합니다.
 3. **완료 리포트 등록 및 `검토/결재` 이동**:
    - `desk_add_task_comment`로 순수 텍스트 완료 리포트를 등록합니다 (댓글은 순수 텍스트로 렌더링되므로 `**`, `` ` `` 같은 마크다운 기호를 사용하지 않습니다):
      ```text
      ✅ [Antigravity] 산출물 초안 작성 완료
 
-     [산출물 파일]
-     • outputs/OPS/OPS-3_행사장_대관_비교표.md
+     [산출물 첨부]
+     • OPS-3_행사장_대관_비교표.md (Desk 첨부파일 업로드 완료)
 
      [핵심 요약]
      • 작성된 문서/비교표/초안의 핵심 내용 2~3줄 요약
 
      [담당자 확인 요청 사항]
      • 예산 범위 및 최종 선택안 확정 필요
-     • 필요 시 위 산출물 파일을 Desk 업무 첨부파일로 업로드해 주세요.
      ```
    - `desk_move_task_lane(taskId, laneId=lanes.review)`로 `검토/결재` 레인으로 이동합니다.
 4. **보류 / 차단 처리**:

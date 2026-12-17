@@ -22,6 +22,8 @@ description: >-
    - 업무 등록 시 담당자(`assigneeIds`)에는 **프로젝트를 생성한 사용자(`project.ownerId`)**가 반드시 포함되어야 합니다.
    - `desk_bootstrap_project`의 `tasks[]` 스키마에는 `assigneeIds`가 포함되지 않으므로, 일괄 생성 직후 응답의 `project.ownerId`(또는 `get_my_profile`로 조회한 현재 사용자 ID)를 확인하여 생성된 각 `tasks[].id`에 대해 `desk_update_task(taskId, assigneeIds=[ownerId, ...])`로 담당자를 후속 배정합니다.
    - 이후 기존 프로젝트에 `desk_create_task`로 업무를 추가 등록할 때도 `desk_get_project_context(projectId)` 등으로 확인한 프로젝트 생성자(`project.ownerId`)를 `assigneeIds`에 반드시 포함해 전달합니다. (다른 멤버를 함께 배정하는 경우에도 프로젝트 생성자 ID를 배열에 포함합니다.)
+4. **산출물 첨부파일(`attachments`) 규약**:
+   - `자료수집`, `아키텍처`, `디자인` 등 문서/설계 산출물이 생성되는 업무의 경우, 로컬 파일만 남기지 말고 `desk_upload_task_attachment(taskId, fileName="<KEY-N>_<안전한_제목>.md", contentText=...)` (로컬 stdio MCP인 경우 `filePath`도 가능)를 호출해 해당 Desk 업무의 첨부파일로 직접 업로드합니다.
 
 ---
 
@@ -168,6 +170,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
    - `desk_add_task_comment(taskId, "🤖 [Antigravity] 구현을 시작합니다.")`를 남깁니다.
 2. **구현 및 검증**:
    - 업무 본문(`상세 요구사항`, `인수 조건`)과 **댓글에 추가된 사용자 지시사항**을 빠짐없이 반영하여 코드를 작성·수정합니다.
+   - **산출물 문서 첨부 (해당 시)**: 조사 보고서, 아키텍처/API 명세, 설계 문서 등 별도 문서 산출물이 생성된 경우 `desk_upload_task_attachment(taskId, fileName="<KEY-N>_<안전한_제목>.md", contentText=...)` (또는 로컬 파일 `filePath`)로 해당 업무의 첨부파일에 직접 업로드합니다.
    - **UI 일관성 준수**: UI 태스크 구현 시 임의의 새 스타일을 만들지 않고, 태스크에 명시된 참조 화면(또는 동일 앱 내 동급 기능 화면)의 레이아웃·여백·색상 토큰·공통 컴포넌트를 그대로 재사용해 기존 화면과 100% 일관되게 구현합니다.
    - `## 검증 방법` 및 프로젝트 표준 빌드/린트/테스트 명령을 실행하여 통과 여부를 확인합니다.
    - 실패 시 최대 `execution.maxRetries`(기본 2회)까지 원인을 수정하고 재검증합니다.

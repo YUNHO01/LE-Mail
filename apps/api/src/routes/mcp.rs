@@ -15,6 +15,29 @@ const DESK_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-product-dev-sk
 const DESK_OPS_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-ops-project-skill.md");
 const DESK_MEETING_WORKFLOW_SKILL_MD: &str = include_str!("../assets/desk-ops-meeting-skill.md");
 
+fn infer_attachment_content_type(file_name: &str) -> &'static str {
+    let ext = file_name
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "md" => "text/markdown; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "html" | "htm" => "text/html; charset=utf-8",
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
 #[utoipa::path(
     get,
     path = "/api/mcp/skills/{skill_name}",
@@ -811,24 +834,53 @@ async fn execute_mcp_tool(
             Ok(serde_json::json!({ "success": true, "taskId": task_id }))
         }
         "desk_upload_task_attachment" => {
-            let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let task_id = args
+                .get("taskId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if task_id.is_empty() {
+                return Err(AppError::BadRequest("taskId는 필수입니다.".to_string()));
+            }
             let file_name = args
                 .get("fileName")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            let content_base64 = args
+            if file_name.is_empty() {
+                return Err(AppError::BadRequest("fileName은 필수입니다.".to_string()));
+            }
+
+            let raw_base64 = args
                 .get("contentBase64")
                 .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty());
+            let raw_text = args
+                .get("contentText")
+                .or_else(|| args.get("content"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty());
+
+            let content_base64 = if let Some(b64) = raw_base64 {
+                b64.to_string()
+            } else if let Some(text) = raw_text {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.encode(text.as_bytes())
+            } else {
+                return Err(AppError::BadRequest(
+                    "contentText 또는 contentBase64 중 하나를 반드시 전달해야 합니다.".to_string(),
+                ));
+            };
+
             let content_type = args
                 .get("contentType")
                 .and_then(|v| v.as_str())
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "application/octet-stream".to_string());
+                .unwrap_or_else(|| infer_attachment_content_type(&file_name).to_string());
             let dto = crate::routes::desk::UploadDeskAttachmentDto {
                 file_name,
                 content_type,
@@ -1106,7 +1158,7 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "desk_update_task", "description": "칸반 업무 수정 (레인 이동, 본문, 우선순위, 사이클/모듈/라벨 등)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" }, "laneId": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "cycleId": { "type": "string" }, "sortOrder": { "type": "number" }, "labelIds": string_array, "assigneeIds": string_array }, "required": ["taskId"] } }),
         serde_json::json!({ "name": "desk_move_task_lane", "description": "칸반 업무 레인 이동", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "laneId": { "type": "string" } }, "required": ["taskId", "laneId"] } }),
         serde_json::json!({ "name": "desk_archive_task", "description": "칸반 업무 보관", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] } }),
-        serde_json::json!({ "name": "desk_upload_task_attachment", "description": "칸반 업무에 첨부파일(Base64) 업로드", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "fileName": { "type": "string" }, "contentBase64": { "type": "string" }, "contentType": { "type": "string" } }, "required": ["taskId", "fileName", "contentBase64"] } }),
+        serde_json::json!({ "name": "desk_upload_task_attachment", "description": "칸반 업무에 첨부파일 업로드 (텍스트 원문 contentText 또는 Base64 contentBase64 지원)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string", "description": "Desk 업무 ID" }, "fileName": { "type": "string", "description": "첨부파일명 (예: SEM27-1_기획안.md)" }, "contentText": { "type": "string", "description": "텍스트/마크다운 파일 본문(UTF-8). 웹 채팅/원격 MCP 환경에서 권장" }, "contentBase64": { "type": "string", "description": "Base64 인코딩된 바이너리 파일 본문 (contentText 미지정 시 사용)" }, "contentType": { "type": "string", "description": "MIME 타입 (생략 시 파일 확장자 기준 자동 추론)" } }, "required": ["taskId", "fileName"] } }),
         serde_json::json!({ "name": "desk_add_task_comment", "description": "칸반 업무에 진행/완료/오류 리포트 댓글 등록", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "content": { "type": "string" }, "mentions": string_array }, "required": ["taskId", "content"] } }),
         serde_json::json!({ "name": "desk_update_task_comment", "description": "칸반 업무 댓글 수정", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" }, "content": { "type": "string" }, "mentions": string_array }, "required": ["taskId", "commentId", "content"] } }),
         serde_json::json!({ "name": "desk_delete_task_comment", "description": "칸반 업무 댓글 삭제", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" } }, "required": ["taskId", "commentId"] } }),
