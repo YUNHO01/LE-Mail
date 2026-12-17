@@ -1,19 +1,19 @@
 {
-  "projectId": "ef12717d-ca74-44d8-9f45-d77e2819969c",
-  "projectKey": "DRIVE",
-  "projectName": "LEMail 드라이브 서비스 (apps/drive + Console)",
-  "lanes": {
-    "backlog": "8fa9327f-1a8d-448b-8169-cd760d8f8a30",
-    "ready": "f9af63c6-1384-4400-a3f6-45fcf454eeb1",
-    "inProgress": "9c9a1c81-3d3c-4646-9675-48adedf89c36",
-    "review": "8dbe26a7-9b93-40a9-a10d-d3df0e7bf956",
-    "done": "d9e52188-2bbf-46fa-a12f-de96576e00e8",
-    "blocked": "8679d4f1-7720-4650-af1b-33cb8a5cc765"
-  },
-  "execution": {
-    "autoCommit": false,
-    "commitPrefix": "feat",
-    "maxRetries": 2,
-    "stopOnFailure": false
-  }
+    "projectId": "2901cc9d-257d-4452-9f0f-d056120b2257",
+    "projectKey": "DRIVE",
+    "projectName": "LEMail 드라이브 서비스 (apps/drive + Console)",
+    "lanes": {
+        "backlog": "219aa42f-ee97-45ec-851f-74339625ee18",
+        "ready": "ababd044-21ad-4423-8ea5-e47842a37382",
+        "inProgress": "f2471a37-fe3c-47e8-885a-2be92995298c",
+        "review": "43b5ff35-a0a4-48fc-9e93-396d5bb80956",
+        "done": "45003070-7954-4e68-8344-9b94cf28e06f",
+        "blocked": "dfb1ae25-78cc-4e56-b64f-9c58bfbbfb57"
+    },
+    "execution": {
+        "autoCommit": false,
+        "commitPrefix": "feat",
+        "maxRetries": 2,
+        "stopOnFailure": false
+    }
 }

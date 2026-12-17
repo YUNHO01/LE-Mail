@@ -327,25 +327,46 @@ export function McpApiKeySettingsTab() {
         </div>
       </div>
 
-      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2 text-[11px] text-slate-600">
+      <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-3 text-[11px] text-slate-600">
         <div className="flex items-center gap-1.5 font-bold text-slate-800">
           <Terminal className="h-3.5 w-3.5" />
-          <span>원격 MCP 엔드포인트</span>
+          <span>MCP 클라이언트 연동 안내</span>
         </div>
-        <div className="space-y-1">
-          <div className="text-[10px] font-semibold text-slate-700">Gemini / Streamable HTTP (OAuth 2.1)</div>
-          <code className="block break-all rounded bg-white px-2 py-1 border border-slate-200 font-mono text-[10px]">
-            {sseUrl.replace(/\/api\/mcp\/sse$/, '/api/mcp')}
+
+        <div className="rounded-lg bg-white border border-slate-200/80 p-2.5 space-y-2">
+          <div className="text-[11px] font-bold text-slate-800">
+            방식 1. 원격 MCP 서버 직접 연결 <span className="font-normal text-slate-500">(설치 불필요)</span>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold text-slate-700">• Streamable HTTP (OAuth 2.1 — Gemini 등)</div>
+            <code className="block break-all rounded bg-slate-50 px-2 py-1 border border-slate-200 font-mono text-[10px]">
+              {sseUrl.replace(/\/api\/mcp\/sse$/, '/api/mcp')}
+            </code>
+            <p className="rounded-lg bg-sky-50 border border-sky-200/80 px-2 py-1.5 text-[10px] text-sky-900">
+              <strong>권장:</strong> Gemini 연동은 앱 대신 <strong>웹 브라우저(gemini.google.com)</strong>에서 먼저 진행하는 것을 추천합니다. 브라우저에서 연결 완료 시 Gemini 앱에도 자동 동기화됩니다.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold text-slate-700">
+              • 원격 SSE 엔드포인트 (헤더 <code>X-API-Key</code> 또는 <code>Authorization: Bearer</code>)
+            </div>
+            <code className="block break-all rounded bg-slate-50 px-2 py-1 border border-slate-200 font-mono text-[10px]">
+              {sseUrl}
+            </code>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-white border border-slate-200/80 p-2.5 space-y-1.5">
+          <div className="text-[11px] font-bold text-slate-800">
+            방식 2. 로컬 stdio 브릿지 <span className="font-normal text-slate-500">(npx @lineedge/lemail-mcp-server)</span>
+          </div>
+          <div className="text-[10px] font-semibold text-slate-700">• REST API 기본 경로 (LEMAIL_API_URL)</div>
+          <code className="block break-all rounded bg-slate-50 px-2 py-1 border border-slate-200 font-mono text-[10px]">
+            {sseUrl.replace(/\/api\/mcp\/sse$/, '/api')}
           </code>
-          <p className="rounded-lg bg-sky-50 border border-sky-200/80 px-2 py-1.5 text-[10px] text-sky-900">
-            <strong>권장:</strong> Gemini 연동은 앱 대신 <strong>웹 브라우저(gemini.google.com)</strong>에서 먼저 진행하는 것을 추천합니다. 브라우저에서 연결 완료 시 Gemini 앱에도 자동 동기화됩니다.
+          <p className="rounded-lg bg-amber-50 border border-amber-200/80 px-2 py-1.5 text-[10px] text-amber-800">
+            <strong>주의:</strong> <code>LEMAIL_API_URL</code>에는 <code>/api/mcp/sse</code>가 아닌 <code>/api</code> 기본 경로를 입력해야 합니다.
           </p>
-        </div>
-        <div className="space-y-1">
-          <div className="text-[10px] font-semibold text-slate-700">기존 SSE 엔드포인트 (X-API-Key)</div>
-          <code className="block break-all rounded bg-white px-2 py-1 border border-slate-200 font-mono text-[10px]">
-            {sseUrl}
-          </code>
         </div>
       </div>
 

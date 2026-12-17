@@ -76,6 +76,7 @@ export function McpApiKeySettingsTab() {
   const [createdSecret, setCreatedSecret] = useState<CreateIntegrationApiKeyResponse | null>(null);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [copiedConfig, setCopiedConfig] = useState(false);
+  const [copiedSseConfig, setCopiedSseConfig] = useState(false);
 
   const loadKeys = useCallback(async () => {
     setLoading(true);
@@ -208,6 +209,24 @@ export function McpApiKeySettingsTab() {
     typeof window !== 'undefined' ? window.location.origin : 'https://mail.example.com';
   const sseEndpointUrl = `${apiOrigin}/api/mcp/sse`;
 
+  const sseConfigSnippet = useMemo(() => {
+    const keyPlaceholder = createdSecret?.rawKey || '<발급받은_API_KEY>';
+    return JSON.stringify(
+      {
+        mcpServers: {
+          lemail: {
+            serverUrl: sseEndpointUrl,
+            headers: {
+              'X-API-Key': keyPlaceholder,
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+  }, [sseEndpointUrl, createdSecret]);
+
   const clientConfigSnippet = useMemo(() => {
     const keyPlaceholder = createdSecret?.rawKey || '<발급받은_API_KEY>';
     return JSON.stringify(
@@ -228,14 +247,16 @@ export function McpApiKeySettingsTab() {
     );
   }, [apiOrigin, createdSecret]);
 
-  const copyText = async (text: string, kind: 'secret' | 'config') => {
+  const copyText = async (text: string, kind: 'secret' | 'config' | 'sseConfig') => {
     try {
       await navigator.clipboard.writeText(text);
       if (kind === 'secret') setCopiedSecret(true);
       if (kind === 'config') setCopiedConfig(true);
+      if (kind === 'sseConfig') setCopiedSseConfig(true);
       setTimeout(() => {
         if (kind === 'secret') setCopiedSecret(false);
         if (kind === 'config') setCopiedConfig(false);
+        if (kind === 'sseConfig') setCopiedSseConfig(false);
       }, 2000);
     } catch {
       setNotice({ type: 'error', text: '클립보드 복사에 실패했습니다.' });
@@ -500,44 +521,103 @@ export function McpApiKeySettingsTab() {
                 </p>
               </div>
 
-              <div className="border-t border-black/[0.06] pt-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+              <div className="border-t border-black/[0.06] pt-4 space-y-4">
+                <div>
                   <h4 className="text-xs font-bold text-[#1d1d1f]">MCP 클라이언트 연동 설정</h4>
-                  <button
-                    type="button"
-                    onClick={() => copyText(clientConfigSnippet, 'config')}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs font-semibold text-[#1d1d1f] hover:bg-black/[0.03]"
-                  >
-                    {copiedConfig ? <Check className="h-3.5 w-3.5 text-[#248a3d]" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copiedConfig ? '복사됨' : '설정 JSON 복사'}</span>
-                  </button>
+                  <p className="text-[11px] text-[#6e6e73] mt-0.5">
+                    사용 중인 AI 클라이언트에 따라 <strong>원격 MCP 서버 직접 연결</strong> 또는 <strong>로컬 stdio 브릿지 연결</strong> 중 한 가지를 선택해 설정하세요.
+                  </p>
                 </div>
-                <div className="text-xs text-[#6e6e73] space-y-1.5">
-                  <p>
-                    Gemini / Streamable HTTP (OAuth 2.1):{' '}
-                    <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">
-                      {`${apiOrigin}/api/mcp`}
-                    </code>
-                  </p>
-                  <p className="rounded-lg bg-[#0071e3]/[0.06] border border-[#0071e3]/15 px-2.5 py-1.5 text-[11px] text-[#005bb5]">
-                    <strong>권장:</strong> Gemini 연동은 앱 대신 <strong>웹 브라우저(gemini.google.com)</strong>에서 먼저 진행하는 것을 추천합니다. 브라우저에서 한 번 연결하면 동일 Google 계정의 Gemini 앱에도 자동 동기화됩니다.
-                  </p>
-                  <p>
-                    원격 SSE 엔드포인트:{' '}
-                    <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">
-                      {sseEndpointUrl}
-                    </code>{' '}
-                    (헤더{' '}
-                    <code className="rounded bg-[#f5f5f7] px-1.5 py-0.5 border border-black/[0.06]">
-                      X-API-Key
-                    </code>
-                    )
-                  </p>
-                  <p>Claude Desktop / Cursor 설정 예시 (<code className="font-mono">claude_desktop_config.json</code>):</p>
+
+                {/* 방식 1: 원격 MCP 서버 직접 연결 */}
+                <div className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-[#1d1d1f]">
+                        방식 1. 원격 MCP 서버 직접 연결 <span className="font-normal text-[#6e6e73]">(별도 패키지 설치 불필요)</span>
+                      </div>
+                      <p className="text-[11px] text-[#6e6e73] mt-0.5">
+                        Antigravity, Cursor, Gemini 등 원격 HTTP/SSE URL을 지원하는 클라이언트에서 사용합니다.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyText(sseConfigSnippet, 'sseConfig')}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs font-semibold text-[#1d1d1f] hover:bg-black/[0.03]"
+                    >
+                      {copiedSseConfig ? <Check className="h-3.5 w-3.5 text-[#248a3d]" /> : <Copy className="h-3.5 w-3.5" />}
+                      <span>{copiedSseConfig ? '복사됨' : '원격 SSE JSON 복사'}</span>
+                    </button>
+                  </div>
+
+                  <div className="text-xs text-[#6e6e73] space-y-1.5">
+                    <p>
+                      <strong className="text-[#1d1d1f]">• Streamable HTTP (OAuth 2.1):</strong>{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 border border-black/[0.06]">
+                        {`${apiOrigin}/api/mcp`}
+                      </code>
+                    </p>
+                    <p className="rounded-lg bg-[#0071e3]/[0.06] border border-[#0071e3]/15 px-2.5 py-1.5 text-[11px] text-[#005bb5]">
+                      <strong>권장:</strong> Gemini 연동은 앱 대신 <strong>웹 브라우저(gemini.google.com)</strong>에서 먼저 진행하는 것을 추천합니다. 브라우저에서 한 번 연결하면 동일 Google 계정의 Gemini 앱에도 자동 동기화됩니다.
+                    </p>
+                    <p>
+                      <strong className="text-[#1d1d1f]">• 원격 SSE (API Key 인증):</strong>{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 border border-black/[0.06]">
+                        {sseEndpointUrl}
+                      </code>{' '}
+                      (헤더{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 border border-black/[0.06]">
+                        X-API-Key
+                      </code>{' '}
+                      또는{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 border border-black/[0.06]">
+                        Authorization: Bearer
+                      </code>
+                      )
+                    </p>
+                  </div>
+                  <pre className="overflow-x-auto rounded-lg bg-[#1d1d1f] p-3 text-[11px] font-mono text-[#f5f5f7]">
+                    {sseConfigSnippet}
+                  </pre>
                 </div>
-                <pre className="overflow-x-auto rounded-lg bg-[#1d1d1f] p-3 text-[11px] font-mono text-[#f5f5f7]">
-                  {clientConfigSnippet}
-                </pre>
+
+                {/* 방식 2: 로컬 stdio 브릿지 연결 */}
+                <div className="rounded-xl border border-black/[0.08] bg-[#f5f5f7]/60 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-[#1d1d1f]">
+                        방식 2. 로컬 stdio 브릿지 연결 <span className="font-normal text-[#6e6e73]">(npx @lineedge/lemail-mcp-server)</span>
+                      </div>
+                      <p className="text-[11px] text-[#6e6e73] mt-0.5">
+                        Claude Desktop 등 로컬 stdio 실행만 지원하는 클라이언트에서 사용합니다. (Node.js 필요)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyText(clientConfigSnippet, 'config')}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs font-semibold text-[#1d1d1f] hover:bg-black/[0.03]"
+                    >
+                      {copiedConfig ? <Check className="h-3.5 w-3.5 text-[#248a3d]" /> : <Copy className="h-3.5 w-3.5" />}
+                      <span>{copiedConfig ? '복사됨' : 'stdio JSON 복사'}</span>
+                    </button>
+                  </div>
+
+                  <div className="text-xs text-[#6e6e73] space-y-1.5">
+                    <p>
+                      <strong className="text-[#1d1d1f]">• REST API 기본 경로 (LEMAIL_API_URL):</strong>{' '}
+                      <code className="rounded bg-white px-1.5 py-0.5 border border-black/[0.06]">
+                        {`${apiOrigin}/api`}
+                      </code>
+                    </p>
+                    <p className="rounded-lg bg-amber-50 border border-amber-200/80 px-2.5 py-1.5 text-[11px] text-amber-800">
+                      <strong>주의:</strong> <code className="font-mono">LEMAIL_API_URL</code>에는 <code className="font-mono">/api/mcp/sse</code>가 아닌{' '}
+                      <strong><code className="font-mono">{`${apiOrigin}/api`}</code></strong>를 입력해야 합니다. 브릿지가 내부적으로 REST API(<code className="font-mono">/api/auth/exchange-api-key</code> 등)를 호출해 동작합니다.
+                    </p>
+                  </div>
+                  <pre className="overflow-x-auto rounded-lg bg-[#1d1d1f] p-3 text-[11px] font-mono text-[#f5f5f7]">
+                    {clientConfigSnippet}
+                  </pre>
+                </div>
               </div>
 
               <div className="border-t border-black/[0.06] pt-4 space-y-2.5">

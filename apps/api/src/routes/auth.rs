@@ -112,13 +112,6 @@ fn dt_to_iso(dt: Option<NaiveDateTime>) -> Option<String> {
     dt.map(|n| DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339())
 }
 
-fn row_naive_dt(row: &sqlx::mysql::MySqlRow, col: &str) -> Option<NaiveDateTime> {
-    if let Ok(Some(dt)) = row.try_get::<Option<DateTime<Utc>>, _>(col) {
-        return Some(dt.naive_utc());
-    }
-    row.try_get::<Option<NaiveDateTime>, _>(col).ok().flatten()
-}
-
 fn row_dt_to_iso(row: &sqlx::mysql::MySqlRow, col: &str) -> Option<String> {
     if let Ok(Some(dt)) = row.try_get::<Option<DateTime<Utc>>, _>(col) {
         return Some(dt.to_rfc3339());
@@ -546,67 +539,15 @@ pub async fn exchange_api_key(
         .unwrap_or("")
         .trim();
 
-    if raw_key.is_empty() {
-        return Err(AppError::Unauthorized("API Key가 제공되지 않았습니다.".to_string()));
-    }
-
-    let key_hash = hex::encode(Sha256::digest(raw_key.as_bytes()));
-    let row = sqlx::query(
-        "SELECT k.`id`, k.`user_id`, CAST(k.`scopes` AS CHAR) AS `scopes`, k.`is_active`, k.`expires_at`, u.`tenant_id`, u.`email`, u.`name`, u.`role`, u.`is_active` AS user_active
-         FROM `integration_api_key` k
-         INNER JOIN `user` u ON u.`id` = k.`user_id`
-         WHERE k.`key_hash` = ? LIMIT 1",
-    )
-    .bind(&key_hash)
-    .fetch_optional(&state.db)
-    .await?;
-
-    let Some(row) = row else {
-        return Err(AppError::Unauthorized("유효하지 않은 API Key입니다.".to_string()));
-    };
-
-    let key_active: bool = row.try_get("is_active").unwrap_or(false);
-    let user_active: bool = row.try_get("user_active").unwrap_or(false);
-    if !key_active || !user_active {
-        return Err(AppError::Unauthorized("비활성화된 API Key 또는 사용자입니다.".to_string()));
-    }
-
-    let expires_at: Option<NaiveDateTime> = row_naive_dt(&row, "expires_at");
-    if let Some(exp) = expires_at {
-        if exp < Utc::now().naive_utc() {
-            return Err(AppError::Unauthorized("만료된 API Key입니다.".to_string()));
-        }
-    }
-
-    let key_id: String = row.try_get("id").unwrap_or_default();
-    let user_id: String = row.try_get("user_id").unwrap_or_default();
-    let tenant_id: String = row
-        .try_get::<String, _>("tenant_id")
-        .unwrap_or_else(|_| DEFAULT_TENANT_ID.to_string());
-    let email: String = row.try_get("email").unwrap_or_default();
-    let name: String = row.try_get("name").unwrap_or_default();
-    let role: String = row.try_get("role").unwrap_or_else(|_| "USER".to_string());
-    let scopes: serde_json::Value = parse_scopes_from_row(&row, "scopes");
-
-    let _ = sqlx::query("UPDATE `integration_api_key` SET `last_used_at` = NOW() WHERE `id` = ?")
-        .bind(&key_id)
-        .execute(&state.db)
-        .await;
-
-    let scope_list: Vec<String> = scopes
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|v| v.as_str().map(|s| s.to_string()))
-                .collect()
-        })
-        .unwrap_or_else(|| vec!["mcp:read".to_string()]);
+    let auth_user = crate::middleware::auth::authenticate_api_key(&state, raw_key).await?;
+    let scope_list = auth_user.scopes.clone();
+    let scopes = serde_json::json!(scope_list);
     let expires_in: i64 = parse_jwt_ttl_seconds(&state.config.auth.jwt_expires_in) as i64;
     let claims = JwtClaims {
-        sub: user_id.clone(),
-        tenant_id,
-        email: email.clone(),
-        role: role.clone(),
+        sub: auth_user.id.clone(),
+        tenant_id: auth_user.tenant_id,
+        email: auth_user.email.clone(),
+        role: auth_user.role.clone(),
         exp: (Utc::now().timestamp() + expires_in) as usize,
         is_mcp: true,
         scopes: scope_list,
@@ -623,12 +564,12 @@ pub async fn exchange_api_key(
         access_token,
         expires_in,
         scopes,
-        user_id: user_id.clone(),
+        user_id: auth_user.id.clone(),
         user: serde_json::json!({
-            "id": user_id,
-            "email": email,
-            "name": name,
-            "role": role,
+            "id": auth_user.id,
+            "email": auth_user.email,
+            "name": auth_user.name,
+            "role": auth_user.role,
         }),
     }))
 }
