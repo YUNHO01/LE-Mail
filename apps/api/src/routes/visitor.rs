@@ -979,11 +979,6 @@ pub async fn desk_get_visitor_request(
     Path(id): Path<String>,
 ) -> Result<Json<VisitorRequestDetailDto>, AppError> {
     let detail = fetch_visitor_detail(&state, &user.tenant_id, &id).await?;
-    let st_notif = state.clone();
-    let req_id_notif = id.clone();
-    tokio::spawn(async move {
-        crate::services::visitor_notifier::notify_host_walk_in_request(st_notif, req_id_notif).await;
-    });
     Ok(Json(detail))
 }
 

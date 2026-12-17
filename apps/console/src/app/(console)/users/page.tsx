@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import { fetchApi, orgApi } from '@/lib/api';
+import { fetchApi, orgApi, type DepartmentTreeNodeDto } from '@/lib/api';
 import {
   Users,
   UserPlus,
@@ -36,12 +36,12 @@ import {
   UserDto,
   UserRole,
   DomainDto,
-  DepartmentDto,
   EmploymentStatus,
   OrgRankDto,
   OrgTitleDto,
 } from '@lemail/shared-types';
 import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown, ToggleSwitch } from '@/components/common';
+import { DepartmentTreeSelect } from '@/components/common/DepartmentTreeSelect';
 import { DepartmentTreePanel, DepartmentTreePanelHandle } from '@/components/org/DepartmentTreePanel';
 import { exportTableToExcel } from '@/lib/excel';
 
@@ -112,35 +112,7 @@ export default function UsersManagementPage() {
   } | null>(null);
 
   // 등록 폼 상태
-  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
-  const departmentTreeOptions = useMemo(() => {
-    const opts: { value: string; label: string; indent?: number; treePrefix?: string }[] = [
-      { value: '', label: '미지정' },
-    ];
-    const childrenByParent = new Map<string, DepartmentDto[]>();
-    const idSet = new Set(departments.map((d) => d.id));
-    for (const d of departments) {
-      const pid = d.parentId && idSet.has(d.parentId) ? d.parentId : '__root__';
-      const arr = childrenByParent.get(pid) || [];
-      arr.push(d);
-      childrenByParent.set(pid, arr);
-    }
-    const walk = (parentId: string, depth = 0) => {
-      const list = childrenByParent.get(parentId) || [];
-      list.forEach((d, idx) => {
-        const isLast = idx === list.length - 1;
-        opts.push({
-          value: d.id,
-          label: d.name,
-          indent: depth > 0 ? depth - 1 : 0,
-          treePrefix: depth > 0 ? (isLast ? '└' : '├') : undefined,
-        });
-        walk(d.id, depth + 1);
-      });
-    };
-    walk('__root__', 0);
-    return opts;
-  }, [departments]);
+  const [departmentTree, setDepartmentTree] = useState<DepartmentTreeNodeDto[]>([]);
   const [orgRanks, setOrgRanks] = useState<OrgRankDto[]>([]);
   const [orgTitles, setOrgTitles] = useState<OrgTitleDto[]>([]);
   const [createForm, setCreateForm] = useState<{
@@ -455,7 +427,7 @@ export default function UsersManagementPage() {
   };
 
   const loadOrgMasterOptions = () => {
-    orgApi.getDepartments().then(setDepartments).catch(() => {});
+    orgApi.getDepartmentTree().then(setDepartmentTree).catch(() => {});
     orgApi.getRanks().then(setOrgRanks).catch(() => {});
     orgApi.getTitles().then(setOrgTitles).catch(() => {});
   };
@@ -1478,12 +1450,16 @@ export default function UsersManagementPage() {
                         <div className="px-4 py-2.5 flex items-center gap-3">
                           <span className="text-slate-500 w-20 shrink-0 font-medium">소속 부서</span>
                           <div className="flex-1 min-w-0">
-                            <SelectDropdown
-                              options={departmentTreeOptions}
+                            <DepartmentTreeSelect
+                              tree={departmentTree}
                               value={createForm.departmentId}
                               onChange={(val) =>
                                 setCreateForm({ ...createForm, departmentId: val })
                               }
+                              allowUnassignedOption
+                              unassignedLabel="미지정"
+                              headerLabel="부서 선택"
+                              placeholder="부서를 선택하세요..."
                               size="sm"
                               fullWidth
                             />
@@ -1744,12 +1720,16 @@ export default function UsersManagementPage() {
                       <div className="px-4 py-2.5 flex items-center gap-3">
                         <span className="text-slate-500 w-20 shrink-0 font-medium">소속 부서</span>
                         <div className="flex-1 min-w-0">
-                          <SelectDropdown
-                            options={departmentTreeOptions}
+                          <DepartmentTreeSelect
+                            tree={departmentTree}
                             value={editForm.departmentId}
                             onChange={(val) =>
                               setEditForm({ ...editForm, departmentId: val })
                             }
+                            allowUnassignedOption
+                            unassignedLabel="미지정"
+                            headerLabel="부서 선택"
+                            placeholder="부서를 선택하세요..."
                             size="sm"
                             fullWidth
                           />

@@ -17,6 +17,8 @@ export interface DepartmentTreeSelectProps {
   value: string;
   onChange: (value: string) => void;
   allowAllOption?: boolean;
+  allowUnassignedOption?: boolean;
+  unassignedLabel?: string;
   headerLabel?: string;
   placeholder?: string;
   size?: 'sm' | 'md';
@@ -55,6 +57,8 @@ export function DepartmentTreeSelect({
   value,
   onChange,
   allowAllOption = false,
+  allowUnassignedOption = false,
+  unassignedLabel = '미지정',
   headerLabel = '부서 선택',
   placeholder = '부서를 선택하세요...',
   size = 'sm',
@@ -89,7 +93,7 @@ export function DepartmentTreeSelect({
   }, [allIds]);
 
   const selectedLabel = useMemo(() => {
-    if (!value) return null;
+    if (!value) return allowUnassignedOption ? unassignedLabel : null;
     if (allowAllOption && value === 'all') return '전체 부서';
 
     const findLabel = (nodes: DepartmentTreeNodeDto[]): string | null => {
@@ -342,6 +346,21 @@ export function DepartmentTreeSelect({
             </div>
 
             <div className="py-1 max-h-72 overflow-y-auto">
+              {allowUnassignedOption && (
+                <button
+                  type="button"
+                  onClick={() => handleSelect('')}
+                  className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                    value === ''
+                      ? 'bg-[#007aff]/10 text-[#0071e3] font-semibold'
+                      : 'text-[#1d1d1f] hover:bg-black/[0.04]'
+                  }`}
+                >
+                  <span className="truncate">{unassignedLabel}</span>
+                  {value === '' && <Check className="w-3.5 h-3.5 text-[#0071e3] shrink-0" />}
+                </button>
+              )}
+
               {allowAllOption && (
                 <button
                   type="button"
