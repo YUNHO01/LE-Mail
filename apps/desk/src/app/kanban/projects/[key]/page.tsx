@@ -84,7 +84,41 @@ export default function ProjectSpacePage() {
   const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null);
   const [isBoardScrolled, setIsBoardScrolled] = useState(false);
   const boardScrollRef = useRef<HTMLDivElement>(null);
+  const inlineDetailRef = useRef<HTMLDivElement>(null);
   const [detailWidth, setDetailWidth] = useState<number>(860);
+
+  useEffect(() => {
+    if (activeTab !== 'board' || !selectedTask?.id) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = boardScrollRef.current;
+      const detailEl = inlineDetailRef.current;
+      if (!container || !detailEl) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const detailRect = detailEl.getBoundingClientRect();
+      if (detailRect.width === 0) return;
+
+      const padding = 16;
+      let nextLeft = container.scrollLeft;
+
+      if (detailRect.right > containerRect.right - padding) {
+        const overflowRight = detailRect.right - (containerRect.right - padding);
+        const maxLeftShift = Math.max(0, detailRect.left - (containerRect.left + padding));
+        nextLeft += Math.min(overflowRight, maxLeftShift);
+      } else if (detailRect.left < containerRect.left + padding) {
+        const overflowLeft = containerRect.left + padding - detailRect.left;
+        nextLeft = Math.max(0, nextLeft - overflowLeft);
+      }
+
+      if (Math.abs(nextLeft - container.scrollLeft) > 1) {
+        container.scrollTo({
+          left: nextLeft,
+          behavior: 'smooth',
+        });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [selectedTask?.id, activeTab]);
 
   const handleStartResizeDetail = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -991,8 +1025,9 @@ export default function ProjectSpacePage() {
                   </div>
                   {showInlineDetailHere && selectedTask && (
                     <div
+                      ref={inlineDetailRef}
                       style={{ width: `${detailWidth}px` }}
-                      className="relative mt-[49px] hidden lg:flex min-w-[380px] shrink-0 rounded-xl border border-[#0071e3]/25 bg-white shadow-md overflow-hidden self-stretch max-h-[calc(100vh-189px)]"
+                      className="sticky top-0 mt-[49px] hidden lg:flex min-w-[380px] shrink-0 rounded-xl border border-[#0071e3]/25 bg-white shadow-md overflow-hidden self-stretch max-h-[calc(100vh-189px)]"
                     >
                       <div className="flex-1 min-w-0 h-full">
                         <TaskDetailDrawer
