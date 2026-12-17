@@ -9,6 +9,32 @@
     "version": "2.0.0"
   },
   "paths": {
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_authorization_server",
+        "responses": {
+          "200": {
+            "description": "OAuth 2.0 Authorization Server Metadata (RFC 8414)"
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_protected_resource",
+        "responses": {
+          "200": {
+            "description": "OAuth 2.0 Protected Resource Metadata (RFC 9728)"
+          }
+        }
+      }
+    },
     "/api": {
       "get": {
         "tags": [
@@ -9310,6 +9336,67 @@
         ]
       }
     },
+    "/api/mcp": {
+      "get": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "mcp_streamable_get",
+        "responses": {
+          "200": {
+            "description": "MCP Streamable HTTP SSE 서버 푸시 스트림"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "mcp_streamable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "MCP Streamable HTTP JSON-RPC 응답"
+          },
+          "202": {
+            "description": "MCP Notification 수신 확인"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "MCP"
+        ],
+        "operationId": "mcp_streamable_delete",
+        "responses": {
+          "204": {
+            "description": "MCP Streamable HTTP 세션 종료"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/mcp/health": {
       "get": {
         "tags": [
@@ -9395,6 +9482,154 @@
             "bearerAuth": []
           }
         ]
+      }
+    },
+    "/api/oauth/authorize": {
+      "get": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_authorize",
+        "responses": {
+          "302": {
+            "description": "프론트엔드 OAuth 동의 화면으로 리다이렉트"
+          }
+        }
+      }
+    },
+    "/api/oauth/authorize/approve": {
+      "post": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_authorize_approve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OAuth 동의 승인/거부 및 Authorization Code 발급"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/oauth/authorize/info": {
+      "get": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_authorize_info",
+        "responses": {
+          "200": {
+            "description": "OAuth 동의 화면용 클라이언트 정보 조회"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/oauth/connections": {
+      "get": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_list_connections",
+        "responses": {
+          "200": {
+            "description": "연결된 OAuth AI 에이전트/앱 목록 조회"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/oauth/connections/{clientId}": {
+      "delete": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_revoke_connection",
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "description": "연결 해제할 OAuth client_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OAuth 연결 해제 및 토큰 무효화"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/oauth/register": {
+      "post": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_register_client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DynamicClientRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Dynamic Client Registration (RFC 7591)"
+          },
+          "400": {
+            "description": "잘못된 클라이언트 등록 요청"
+          }
+        }
+      }
+    },
+    "/api/oauth/token": {
+      "post": {
+        "tags": [
+          "OAuth"
+        ],
+        "operationId": "oauth_token",
+        "responses": {
+          "200": {
+            "description": "OAuth 2.1 Access Token 및 Refresh Token 발급"
+          },
+          "400": {
+            "description": "유효하지 않은 토큰 요청"
+          }
+        }
       }
     },
     "/api/org/departments": {
@@ -11884,6 +12119,44 @@
         "type": "object",
         "properties": {
           "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AuthorizeApproveRequest": {
+        "type": "object",
+        "required": [
+          "clientId",
+          "redirectUri",
+          "codeChallenge",
+          "approved"
+        ],
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "codeChallenge": {
+            "type": "string"
+          },
+          "redirectUri": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
             "type": [
               "string",
               "null"
@@ -15575,6 +15848,50 @@
           },
           "updatedAt": {
             "type": "string"
+          }
+        }
+      },
+      "DynamicClientRegisterRequest": {
+        "type": "object",
+        "required": [
+          "redirect_uris"
+        ],
+        "properties": {
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grant_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "redirect_uris": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "response_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "token_endpoint_auth_method": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

@@ -54,6 +54,7 @@ pub struct AuthUser {
     #[serde(skip_serializing)]
     pub scopes: Vec<String>,
     #[serde(skip_serializing)]
+    #[allow(dead_code)]
     pub client_id: Option<String>,
 }
 

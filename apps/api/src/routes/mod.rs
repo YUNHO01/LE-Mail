@@ -1475,6 +1475,10 @@ pub fn well_known_router() -> Router<AppState> {
             get(oauth::oauth_protected_resource),
         )
         .route(
+            "/.well-known/oauth-protected-resource/api/mcp",
+            get(oauth::oauth_protected_resource),
+        )
+        .route(
             "/.well-known/oauth-authorization-server",
             get(oauth::oauth_authorization_server),
         )
