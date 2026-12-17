@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Archive,
   ArchiveRestore,
@@ -11,6 +12,7 @@ import {
   Plus,
   Search,
   Star,
+  Upload,
   X,
 } from 'lucide-react';
 import type { DeskProjectDto } from '@lemail/shared-types';
@@ -25,6 +27,8 @@ function stripHtmlTags(html: string): string {
 }
 
 export default function KanbanProjectsPage() {
+  const router = useRouter();
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [projects, setProjects] = useState<DeskProjectDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -111,6 +115,22 @@ export default function KanbanProjectsPage() {
     }
   };
 
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const imported = await deskApi.importProject(parsed);
+      window.dispatchEvent(new Event('desk:refresh-projects'));
+      router.push(`/kanban/projects/${imported.projectKey}`);
+    } catch {
+      alert('유효한 OpenBoard JSON 파일이 아닙니다.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const tabs: Array<{ id: ProjectFilterTab; label: string; count: number }> = [
     { id: 'active', label: '진행 중', count: counts.active },
     { id: 'hidden', label: '숨김', count: counts.hidden },
@@ -126,14 +146,31 @@ export default function KanbanProjectsPage() {
             개인·부서·전사 칸반 프로젝트
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition-colors"
-        >
-          <Plus className="h-3.5 w-3.5 text-[#0071e3]" />
-          <span>새 프로젝트</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportJson}
+          />
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+            title="JSON 가져오기"
+          >
+            <Upload className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.05] transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5 text-[#0071e3]" />
+            <span>새 프로젝트</span>
+          </button>
+        </div>
       </div>
 
       {/* 상태 필터 탭 & 실시간 검색 바 */}

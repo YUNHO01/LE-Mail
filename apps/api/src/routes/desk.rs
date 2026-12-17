@@ -3458,6 +3458,15 @@ pub async fn import_project_json(
         .and_then(|v| v.as_str())
         .map(|s| format!("{}I", s.chars().take(4).collect::<String>()));
 
+    let icon = proj_val
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let color = proj_val
+        .get("color")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
     let (_, Json(created_proj)) = create_project(
         user.clone(),
         State(state.clone()),
@@ -3467,30 +3476,228 @@ pub async fn import_project_json(
             notes,
             visibility: Some("private".to_string()),
             department_id: None,
-            icon: None,
-            color: None,
+            icon,
+            color,
         }),
     )
     .await?;
 
+    let mut lane_id_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut lane_name_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut lane_status_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+
+    if let Some(lanes_arr) = body.get("lanes").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+        // create_project가 생성한 기본 레인을 제거하고 JSON의 레인 구성을 그대로 복원
+        sqlx::query("DELETE FROM `desk_lanes` WHERE `project_id` = ?")
+            .bind(&created_proj.id)
+            .execute(&state.db)
+            .await?;
+
+        for (idx, l) in lanes_arr.iter().enumerate() {
+            let lane_name = l
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("레인")
+                .to_string();
+            let status = l
+                .get("status")
+                .and_then(|v| v.as_str())
+                .filter(|s| matches!(*s, "backlog" | "todo" | "doing" | "done"))
+                .unwrap_or("todo")
+                .to_string();
+            let sort_order = l
+                .get("sortOrder")
+                .or_else(|| l.get("sort_order"))
+                .and_then(|v| v.as_i64())
+                .map(|n| n as i32)
+                .unwrap_or(idx as i32);
+
+            let new_lane_id = uuid::Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO `desk_lanes` (`id`, `project_id`, `name`, `status`, `sort_order`) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&new_lane_id)
+            .bind(&created_proj.id)
+            .bind(&lane_name)
+            .bind(&status)
+            .bind(sort_order)
+            .execute(&state.db)
+            .await?;
+
+            if let Some(old_id) = l.get("id").and_then(|v| v.as_str()) {
+                lane_id_map.insert(old_id.to_string(), new_lane_id.clone());
+            }
+            lane_name_map.entry(lane_name).or_insert_with(|| new_lane_id.clone());
+            lane_status_map.entry(status).or_insert(new_lane_id);
+        }
+    } else {
+        let default_lanes = list_lanes(
+            user.clone(),
+            Path(created_proj.id.clone()),
+            State(state.clone()),
+        )
+        .await?
+        .0;
+        for l in default_lanes {
+            lane_name_map.entry(l.name).or_insert_with(|| l.id.clone());
+            lane_status_map.entry(l.status).or_insert(l.id);
+        }
+    }
+
+    let mut module_id_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if let Some(mods_arr) = body.get("modules").and_then(|v| v.as_array()) {
+        for m in mods_arr {
+            if let Some(mod_name) = m.get("name").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if let Ok((_, Json(created_mod))) = create_module(
+                    user.clone(),
+                    Path(created_proj.id.clone()),
+                    State(state.clone()),
+                    Json(CreateDeskModuleDto {
+                        name: mod_name.to_string(),
+                        description: m.get("description").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    }),
+                )
+                .await
+                {
+                    if let Some(old_id) = m.get("id").and_then(|v| v.as_str()) {
+                        module_id_map.insert(old_id.to_string(), created_mod.id);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut cycle_id_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if let Some(cycles_arr) = body.get("cycles").and_then(|v| v.as_array()) {
+        for c in cycles_arr {
+            let cyc_name = c.get("name").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty());
+            let start_date = c.get("startDate").or_else(|| c.get("start_date")).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+            let end_date = c.get("endDate").or_else(|| c.get("end_date")).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+            if let (Some(cyc_name), Some(start_date), Some(end_date)) = (cyc_name, start_date, end_date) {
+                if let Ok((_, Json(created_cyc))) = create_cycle(
+                    user.clone(),
+                    Path(created_proj.id.clone()),
+                    State(state.clone()),
+                    Json(CreateDeskCycleDto {
+                        name: cyc_name.to_string(),
+                        start_date: start_date.to_string(),
+                        end_date: end_date.to_string(),
+                    }),
+                )
+                .await
+                {
+                    if let Some(old_id) = c.get("id").and_then(|v| v.as_str()) {
+                        cycle_id_map.insert(old_id.to_string(), created_cyc.id);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut label_id_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if let Some(labels_arr) = body.get("labels").and_then(|v| v.as_array()) {
+        for lbl in labels_arr {
+            if let Some(lbl_name) = lbl.get("name").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                if let Ok((_, Json(created_lbl))) = create_label(
+                    user.clone(),
+                    Path(created_proj.id.clone()),
+                    State(state.clone()),
+                    Json(CreateDeskLabelDto {
+                        name: lbl_name.to_string(),
+                        color: lbl.get("color").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    }),
+                )
+                .await
+                {
+                    if let Some(old_id) = lbl.get("id").and_then(|v| v.as_str()) {
+                        label_id_map.insert(old_id.to_string(), created_lbl.id);
+                    }
+                }
+            }
+        }
+    }
+
     if let Some(tasks_arr) = body.get("tasks").and_then(|v| v.as_array()) {
         for t in tasks_arr {
             if let Some(title) = t.get("title").and_then(|v| v.as_str()) {
+                let resolved_lane_id = t
+                    .get("laneId")
+                    .or_else(|| t.get("lane_id"))
+                    .and_then(|v| v.as_str())
+                    .and_then(|id| lane_id_map.get(id))
+                    .cloned()
+                    .or_else(|| {
+                        t.get("laneName")
+                            .or_else(|| t.get("lane_name"))
+                            .and_then(|v| v.as_str())
+                            .and_then(|n| lane_name_map.get(n.trim()))
+                            .cloned()
+                    })
+                    .or_else(|| {
+                        t.get("status")
+                            .and_then(|v| v.as_str())
+                            .and_then(|s| lane_status_map.get(s))
+                            .cloned()
+                    });
+
+                let resolved_module_id = t
+                    .get("moduleId")
+                    .or_else(|| t.get("module_id"))
+                    .and_then(|v| v.as_str())
+                    .and_then(|id| module_id_map.get(id))
+                    .cloned();
+
+                let resolved_cycle_id = t
+                    .get("cycleId")
+                    .or_else(|| t.get("cycle_id"))
+                    .and_then(|v| v.as_str())
+                    .and_then(|id| cycle_id_map.get(id))
+                    .cloned();
+
+                let resolved_label_ids = t
+                    .get("labelIds")
+                    .or_else(|| t.get("label_ids"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str())
+                            .filter_map(|id| label_id_map.get(id).cloned())
+                            .collect::<Vec<_>>()
+                    })
+                    .or_else(|| {
+                        t.get("labels").and_then(|v| v.as_array()).map(|arr| {
+                            arr.iter()
+                                .filter_map(|v| {
+                                    v.as_str()
+                                        .or_else(|| v.get("id").and_then(|id| id.as_str()))
+                                })
+                                .filter_map(|id| label_id_map.get(id).cloned())
+                                .collect::<Vec<_>>()
+                        })
+                    })
+                    .filter(|v| !v.is_empty());
+
                 let _ = create_task(
                     user.clone(),
                     Path(created_proj.id.clone()),
                     State(state.clone()),
                     Json(CreateDeskTaskDto {
                         title: title.to_string(),
-                        lane_id: None,
+                        lane_id: resolved_lane_id,
                         notes: t.get("notes").and_then(|v| v.as_str()).map(|s| s.to_string()),
                         priority: t.get("priority").and_then(|v| v.as_str()).map(|s| s.to_string()),
                         kind: t.get("kind").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                        due_date: t.get("dueDate").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                        module_id: None,
-                        cycle_id: None,
+                        due_date: t
+                            .get("dueDate")
+                            .or_else(|| t.get("due_date"))
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string()),
+                        module_id: resolved_module_id,
+                        cycle_id: resolved_cycle_id,
                         source_mail_id: None,
-                        label_ids: None,
+                        label_ids: resolved_label_ids,
                         assignee_ids: None,
                     }),
                 )

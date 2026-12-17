@@ -6,7 +6,6 @@ import {
   Plus,
   RotateCcw,
   Download,
-  Upload,
   Search,
   Trash2,
   SlidersHorizontal,
@@ -61,7 +60,6 @@ export default function ProjectSpacePage() {
   const { user: currentUser } = useAuth();
   const keyOrId = params?.key || '';
   const initialTaskId = searchParams.get('taskId');
-  const importInputRef = useRef<HTMLInputElement>(null);
 
   const [project, setProject] = useState<DeskProjectDto | null>(null);
   const [lanes, setLanes] = useState<DeskLaneDto[]>([]);
@@ -395,21 +393,6 @@ export default function ProjectSpacePage() {
     }
   };
 
-  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const imported = await deskApi.importProject(parsed);
-      router.push(`/kanban/projects/${imported.projectKey}`);
-    } catch {
-      alert('유효한 OpenBoard JSON 파일이 아닙니다.');
-    } finally {
-      e.target.value = '';
-    }
-  };
-
   if (loading) {
     return <div className="py-12 text-center text-xs text-[#86868b]">프로젝트를 불러오는 중...</div>;
   }
@@ -487,21 +470,6 @@ export default function ProjectSpacePage() {
 
           <div className="h-4 w-px bg-black/[0.08] hidden sm:block mx-0.5" />
 
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={handleImportJson}
-          />
-          <button
-            type="button"
-            onClick={() => importInputRef.current?.click()}
-            className="p-1.5 rounded-lg text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
-            title="JSON 가져오기"
-          >
-            <Upload className="h-4 w-4" />
-          </button>
           <button
             type="button"
             onClick={async () => {
