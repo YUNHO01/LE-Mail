@@ -178,7 +178,7 @@ export default function ConsoleBillingPage() {
                     className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
                   >
                     <span className="font-semibold text-slate-800">
-                      {SERVICE_STORAGE_LABELS[svc.serviceCode] || svc.serviceCode}
+                      {SERVICE_STORAGE_LABELS[svc.serviceCode.toLowerCase()] || svc.serviceCode}
                     </span>
                     <span className="ml-2 text-slate-600">{formatGb(svc.usedBytes)}</span>
                     <span className="ml-1.5 text-slate-400">({svc.fileCount.toLocaleString()}건)</span>

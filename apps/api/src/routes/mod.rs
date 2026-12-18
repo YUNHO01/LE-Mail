@@ -1,3 +1,4 @@
+pub mod admin_drive;
 pub mod ai;
 pub mod auth;
 pub mod backup;
@@ -6,6 +7,7 @@ pub mod calendar;
 pub mod contacts;
 pub mod desk;
 pub mod domain;
+pub mod drive;
 pub mod facility;
 pub mod health;
 pub mod license;
@@ -74,6 +76,8 @@ impl Modify for SecurityAddon {
         (name = "Contacts", description = "주소록 및 그룹 관리"),
         (name = "Calendar", description = "일정 및 캘린더 관리"),
         (name = "Desk", description = "업무 데스크 칸반 보드 및 협업 관리"),
+        (name = "Drive", description = "기업용 클라우드 드라이브 및 대용량 분할 업로드"),
+        (name = "AdminDrive", description = "관리자 드라이브 사용량 조회 및 사용자별 용량 지정"),
         (name = "Board", description = "사내 게시판 조회·작성·댓글·첨부·읽음 확인"),
         (name = "AdminBoard", description = "관리자 사내 게시판·권한(전사/부서/사용자)·신고 관리"),
         (name = "AdminFacility", description = "관리자 시설·자원 및 예약 관리"),
@@ -432,6 +436,39 @@ impl Modify for SecurityAddon {
         visitor_public::public_submit_visitor_pass,
         visitor_public::public_get_walk_in_site,
         visitor_public::public_submit_walk_in,
+        drive::init_chunked_upload,
+        drive::upload_chunk_part,
+        drive::complete_chunked_upload,
+        drive::abort_chunked_upload,
+        drive::upload_single_file,
+        drive::download_drive_file,
+        drive::get_my_drive_quota,
+        drive::create_drive_folder,
+        drive::list_drive_items,
+        drive::list_recent_drive_items,
+        drive::rename_drive_item,
+        drive::move_drive_item,
+        drive::copy_drive_item,
+        drive::toggle_drive_item_star,
+        drive::trash_drive_item,
+        drive::list_drive_trash,
+        drive::restore_drive_item,
+        drive::permanent_delete_drive_item,
+        drive::empty_drive_trash,
+        drive::stream_drive_file_content,
+        drive::list_drive_item_shares,
+        drive::upsert_drive_item_share,
+        drive::delete_drive_item_share,
+        drive::list_shared_with_me,
+        drive::list_drive_public_links,
+        drive::create_drive_public_link,
+        drive::delete_drive_public_link,
+        drive::get_public_drive_link_info,
+        drive::download_public_drive_link,
+        admin_drive::get_admin_drive_summary,
+        admin_drive::list_admin_drive_users,
+        admin_drive::update_admin_user_drive_quota,
+        admin_drive::bulk_update_admin_user_drive_quota,
         desk::list_modules,
         desk::create_module,
         desk::list_cycles,
@@ -1465,6 +1502,75 @@ pub fn api_router() -> Router<AppState> {
             "/public/visitors/walk-in/{siteToken}",
             get(visitor_public::public_get_walk_in_site)
                 .post(visitor_public::public_submit_walk_in),
+        )
+        .route("/drive/uploads/init", post(drive::init_chunked_upload))
+        .route(
+            "/drive/uploads/{sessionId}/parts/{partNumber}",
+            put(drive::upload_chunk_part),
+        )
+        .route(
+            "/drive/uploads/{sessionId}/complete",
+            post(drive::complete_chunked_upload),
+        )
+        .route(
+            "/drive/uploads/{sessionId}",
+            axum::routing::delete(drive::abort_chunked_upload),
+        )
+        .route("/drive/files/upload", post(drive::upload_single_file))
+        .route("/drive/files/{id}/download", get(drive::download_drive_file))
+        .route("/drive/quota", get(drive::get_my_drive_quota))
+        .route("/drive/folders", post(drive::create_drive_folder))
+        .route("/drive/items", get(drive::list_drive_items))
+        .route("/drive/items/recent", get(drive::list_recent_drive_items))
+        .route(
+            "/drive/items/{id}/rename",
+            axum::routing::patch(drive::rename_drive_item),
+        )
+        .route("/drive/items/{id}/move", post(drive::move_drive_item))
+        .route("/drive/items/{id}/copy", post(drive::copy_drive_item))
+        .route("/drive/items/{id}/star", post(drive::toggle_drive_item_star))
+        .route("/drive/items/{id}/trash", post(drive::trash_drive_item))
+        .route("/drive/items/{id}/restore", post(drive::restore_drive_item))
+        .route(
+            "/drive/items/{id}/permanent",
+            axum::routing::delete(drive::permanent_delete_drive_item),
+        )
+        .route(
+            "/drive/trash",
+            get(drive::list_drive_trash).delete(drive::empty_drive_trash),
+        )
+        .route("/drive/files/{id}/content", get(drive::stream_drive_file_content))
+        .route(
+            "/drive/items/{id}/shares",
+            get(drive::list_drive_item_shares).post(drive::upsert_drive_item_share),
+        )
+        .route(
+            "/drive/items/{id}/shares/{shareId}",
+            axum::routing::delete(drive::delete_drive_item_share),
+        )
+        .route("/drive/shared-with-me", get(drive::list_shared_with_me))
+        .route(
+            "/drive/items/{id}/public-links",
+            get(drive::list_drive_public_links).post(drive::create_drive_public_link),
+        )
+        .route(
+            "/drive/items/{id}/public-links/{linkId}",
+            axum::routing::delete(drive::delete_drive_public_link),
+        )
+        .route("/public/drive/{token}", get(drive::get_public_drive_link_info))
+        .route(
+            "/public/drive/{token}/download",
+            get(drive::download_public_drive_link),
+        )
+        .route("/admin/drive/summary", get(admin_drive::get_admin_drive_summary))
+        .route("/admin/drive/users", get(admin_drive::list_admin_drive_users))
+        .route(
+            "/admin/drive/users/{userId}/quota",
+            axum::routing::patch(admin_drive::update_admin_user_drive_quota),
+        )
+        .route(
+            "/admin/drive/users/bulk-quota",
+            post(admin_drive::bulk_update_admin_user_drive_quota),
         )
 }
 

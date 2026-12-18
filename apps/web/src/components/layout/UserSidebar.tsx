@@ -35,6 +35,7 @@ interface UserSidebarProps {
 }
 
 const DEFAULT_DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
+const DEFAULT_DRIVE_URL = (process.env.NEXT_PUBLIC_DRIVE_URL || 'http://localhost:9600').replace(/\/$/, '');
 
 export const UserSidebar: React.FC<UserSidebarProps> = ({
   sidebarOpen,
@@ -626,8 +627,8 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
           </div>
         </div>
 
-        {/* 하단 데스크 이동 (설치된 데스크 PWA가 있으면 링크 캡처로 실행, 없으면 새 탭) */}
-        <div className="shrink-0 mt-2 pt-2 border-t border-black/[0.06]">
+        {/* 하단 데스크/드라이브 이동 (설치된 PWA가 있으면 링크 캡처로 실행, 없으면 새 탭) */}
+        <div className="shrink-0 mt-2 pt-2 border-t border-black/[0.06] space-y-0.5">
           <a
             href={`${deskUrl}/kanban`}
             target="_blank"
@@ -638,6 +639,19 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             <span className="flex items-center gap-2">
               <Kanban className="h-3.5 w-3.5 text-[#0071e3]" />
               <span>데스크로 이동</span>
+            </span>
+            <ExternalLink className="h-3 w-3 text-[#86868b]" />
+          </a>
+          <a
+            href={DEFAULT_DRIVE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setSidebarOpen(false)}
+            className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
+          >
+            <span className="flex items-center gap-2">
+              <HardDrive className="h-3.5 w-3.5 text-[#0071e3]" />
+              <span>드라이브로 이동</span>
             </span>
             <ExternalLink className="h-3 w-3 text-[#86868b]" />
           </a>

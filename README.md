@@ -537,6 +537,15 @@ LE-Mail/
 
 ---
 
+## ☁️ 기업용 클라우드 드라이브 (LEMail Drive)
+
+- **사용자 화면 (`apps/drive`, 포트 `9600`)**: 내 드라이브·팀 드라이브·최근 항목·공유된 항목·즐겨찾기·휴지통, 격자/목록 보기, 브레드크럼 탐색, 다중 선택 및 우클릭 컨텍스트 메뉴, 드래그앤드롭 청크 분할 업로드 진행률 큐, 인라인 미리보기 모달(이미지·PDF·동영상/오디오 HTTP Range·텍스트/코드), 외부 공개 링크(`/s/[token]`)
+- **관리자 화면 (`apps/console`, `/drive`)**: 테넌트 드라이브 사용량 요약 및 사용자별 개별 용량 상한 지정·해제, `/billing`에서 `drive` 서비스 스토리지 사용량 확인
+- **백엔드 API (`apps/api`)**: `/api/drive/*`, `/api/admin/drive/*`, `/api/public/drive/*` (LocalFs/S3 멀티파트 업로드, 테넌트 통합 스토리지 `service_code="drive"` + 사용자별 `drive_quota_bytes` 이중 검증, 30일 휴지통 자동 파기 스케줄러, OpenAPI `/api/docs` 등록)
+- **개발·배포 명령**: `yarn drive:dev` (9600), `yarn drive:build`, `yarn package` (배포 패키지에 `apps/drive` 포함)
+
+---
+
 ## 🔒 라이선스 (License)
 
 This project is proprietary and confidential.

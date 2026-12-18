@@ -302,6 +302,65 @@ pub async fn check_storage_quota(
     Ok(())
 }
 
+pub fn is_drive_quota_exceeded(used_bytes: i64, quota_bytes: Option<i64>, add_bytes: i64) -> bool {
+    if add_bytes <= 0 {
+        return false;
+    }
+    if let Some(limit) = quota_bytes {
+        return used_bytes.saturating_add(add_bytes) > limit;
+    }
+    false
+}
+
+pub async fn check_drive_upload_quotas(
+    state: &AppState,
+    tenant_id: &str,
+    user_id: &str,
+    add_bytes: i64,
+) -> Result<(), AppError> {
+    let row = sqlx::query(
+        "SELECT `drive_quota_bytes`, `drive_used_bytes` FROM `user` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(tenant_id)
+    .fetch_optional(&state.db)
+    .await?;
+
+    if let Some(r) = row {
+        let quota: Option<i64> = r.try_get("drive_quota_bytes").ok().flatten();
+        let used: i64 = r.try_get("drive_used_bytes").unwrap_or(0);
+        if is_drive_quota_exceeded(used, quota, add_bytes) {
+            return Err(AppError::Forbidden(
+                "사용자 개인 드라이브 할당 용량을 초과했습니다.".to_string(),
+            ));
+        }
+    }
+
+    check_storage_quota(state, tenant_id, add_bytes).await?;
+    Ok(())
+}
+
+pub async fn adjust_user_drive_used_bytes(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+    user_id: &str,
+    delta_bytes: i64,
+) {
+    if delta_bytes == 0 {
+        return;
+    }
+    let _ = sqlx::query(
+        "UPDATE `user`
+         SET `drive_used_bytes` = GREATEST(0, `drive_used_bytes` + ?)
+         WHERE `id` = ? AND `tenant_id` = ?",
+    )
+    .bind(delta_bytes)
+    .bind(user_id)
+    .bind(tenant_id)
+    .execute(db)
+    .await;
+}
+
 pub async fn adjust_service_storage_usage_db(
     db: &sqlx::MySqlPool,
     tenant_id: &str,
@@ -720,6 +779,31 @@ pub async fn reconcile_tenant_storage(
     .execute(&mut *tx)
     .await?;
 
+    let drive_row = sqlx::query(
+        "SELECT COALESCE(CAST(SUM(`size_bytes`) AS SIGNED), 0) AS `used_bytes`,
+                CAST(COUNT(*) AS SIGNED) AS `file_count`
+         FROM `drive_items`
+         WHERE `tenant_id` = ? AND `item_type` = 'FILE'",
+    )
+    .bind(tenant_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let drive_used_bytes: i64 = drive_row.try_get("used_bytes").unwrap_or(0);
+    let drive_file_count: i64 = drive_row.try_get("file_count").unwrap_or(0);
+
+    sqlx::query(
+        "INSERT INTO `tenant_service_storage` (`tenant_id`, `service_code`, `used_bytes`, `file_count`)
+         VALUES (?, 'DRIVE', ?, ?)
+         ON DUPLICATE KEY UPDATE
+           `used_bytes` = VALUES(`used_bytes`),
+           `file_count` = VALUES(`file_count`)",
+    )
+    .bind(tenant_id)
+    .bind(drive_used_bytes)
+    .bind(drive_file_count)
+    .execute(&mut *tx)
+    .await?;
+
     let total_used_bytes: i64 = sqlx::query_scalar(
         "SELECT COALESCE(CAST(SUM(`used_bytes`) AS SIGNED), 0)
          FROM `tenant_service_storage` WHERE `tenant_id` = ?",
@@ -798,4 +882,17 @@ pub async fn reconcile_all_tenants_daily(
     .await;
 
     tracing::info!("[StorageReconcile] 일일 용량 재산정 완료 ({today_key}, 갱신 테넌트: {updated_count}개)");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_is_drive_quota_exceeded() {
+        assert!(!is_drive_quota_exceeded(100, None, 1_000_000));
+        assert!(!is_drive_quota_exceeded(100, Some(500), 400));
+        assert!(is_drive_quota_exceeded(100, Some(500), 401));
+        assert!(!is_drive_quota_exceeded(500, Some(500), 0));
+    }
 }

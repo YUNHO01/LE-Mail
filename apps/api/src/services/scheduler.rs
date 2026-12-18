@@ -209,7 +209,7 @@ pub fn start_background_schedulers(state: AppState) {
     });
 
     // 4. Visitor PII retention purge & NO_SHOW ticker (every 1 hour)
-    let st_visitor = state;
+    let st_visitor = state.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
@@ -224,6 +224,16 @@ pub fn start_background_schedulers(state: AppState) {
             if let Err(e) = crate::services::visitor_notifier::purge_expired_visitor_pii(&st_visitor.db).await {
                 tracing::debug!("Failed to purge expired visitor PII: {}", e);
             }
+        }
+    });
+
+    // 5. Drive 30-day trash purge & expired upload session cleanup (every 24 hours)
+    let st_drive = state;
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(86400));
+        loop {
+            interval.tick().await;
+            crate::routes::drive::purge_expired_drive_trash_and_sessions(&st_drive).await;
         }
     });
 }

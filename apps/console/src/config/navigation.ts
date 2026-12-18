@@ -15,6 +15,7 @@ import {
   Link2,
   Building2,
   UserCheck,
+  HardDrive,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -80,6 +81,11 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/visitors',
         label: '방문관리',
         icon: UserCheck,
+      },
+      {
+        href: '/drive',
+        label: '드라이브 관리',
+        icon: HardDrive,
       },
     ],
   },

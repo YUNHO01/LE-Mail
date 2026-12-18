@@ -37,6 +37,8 @@
         "platform:build": "yarn --cwd apps/platform build",
         "desk:dev": "yarn --cwd apps/desk dev",
         "desk:build": "yarn --cwd apps/desk build",
+        "drive:dev": "yarn --cwd apps/drive dev",
+        "drive:build": "yarn --cwd apps/drive build",
         "desk:seed": "node scripts/seed-kanban.js",
         "desk:seed:reset": "node scripts/seed-kanban.js --reset",
         "desk:seed:clean": "node scripts/seed-kanban.js --clean",

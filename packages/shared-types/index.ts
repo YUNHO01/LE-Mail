@@ -2494,3 +2494,135 @@ export interface VisitorApproveRequest {
   siteId?: string;
   zoneId?: string;
 }
+
+// ==========================================
+// Enterprise Drive (DRIVE) Types
+// ==========================================
+
+export const DriveItemType = {
+  FOLDER: 'FOLDER',
+  FILE: 'FILE',
+} as const;
+export type DriveItemType = (typeof DriveItemType)[keyof typeof DriveItemType];
+
+export const DriveScope = {
+  MY: 'MY',
+  TEAM: 'TEAM',
+} as const;
+export type DriveScope = (typeof DriveScope)[keyof typeof DriveScope];
+
+export const DriveShareTargetType = {
+  USER: 'USER',
+  DEPARTMENT: 'DEPARTMENT',
+} as const;
+export type DriveShareTargetType =
+  (typeof DriveShareTargetType)[keyof typeof DriveShareTargetType];
+
+export const DriveSharePermission = {
+  VIEW: 'VIEW',
+  EDIT: 'EDIT',
+  MANAGE: 'MANAGE',
+} as const;
+export type DriveSharePermission =
+  (typeof DriveSharePermission)[keyof typeof DriveSharePermission];
+
+export const DriveUploadSessionStatus = {
+  INIT: 'INIT',
+  UPLOADING: 'UPLOADING',
+  COMPLETED: 'COMPLETED',
+  ABORTED: 'ABORTED',
+  EXPIRED: 'EXPIRED',
+} as const;
+export type DriveUploadSessionStatus =
+  (typeof DriveUploadSessionStatus)[keyof typeof DriveUploadSessionStatus];
+
+export interface DriveItem {
+  id: string;
+  tenantId: string;
+  ownerId: string;
+  parentId?: string | null;
+  scope: DriveScope | string;
+  itemType: DriveItemType;
+  name: string;
+  storageKey?: string | null;
+  sizeBytes: number;
+  mimeType?: string | null;
+  checksumSha256?: string | null;
+  isStarred: boolean;
+  trashedAt?: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriveShare {
+  id: string;
+  tenantId: string;
+  itemId: string;
+  targetType: DriveShareTargetType;
+  targetId: string;
+  targetName?: string;
+  permission: DriveSharePermission;
+  sharedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DrivePublicLink {
+  id: string;
+  tenantId: string;
+  itemId: string;
+  token: string;
+  hasPassword: boolean;
+  expiresAt?: string | null;
+  maxDownloads?: number | null;
+  downloadCount: number;
+  allowDownload: boolean;
+  isActive: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriveUploadSession {
+  sessionId: string;
+  fileName: string;
+  totalSize: number;
+  chunkSize: number;
+  totalChunks: number;
+  status: DriveUploadSessionStatus;
+  expiresAt: string;
+}
+
+export interface DriveInitUploadRequest {
+  fileName: string;
+  totalSize: number;
+  chunkSize?: number;
+  parentId?: string | null;
+  scope?: DriveScope;
+  mimeType?: string | null;
+}
+
+export interface DriveUploadPartResponse {
+  sessionId: string;
+  partNumber: number;
+  etag: string;
+  uploadedPartsCount: number;
+}
+
+export interface DriveSingleUploadRequest {
+  fileName: string;
+  parentId?: string | null;
+  scope?: DriveScope;
+  mimeType?: string | null;
+  contentBase64: string;
+}
+
+export interface UserDriveQuotaSummary {
+  userId: string;
+  driveQuotaBytes: number | null;
+  driveUsedBytes: number;
+  tenantStorageLimitBytes: number | null;
+  tenantStorageUsedBytes: number;
+}
+

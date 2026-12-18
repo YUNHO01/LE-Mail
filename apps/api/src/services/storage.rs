@@ -4,6 +4,7 @@ use crate::error::AppError;
 use aws_credential_types::Credentials;
 use aws_sdk_s3::config::{BehaviorVersion, Region};
 use aws_sdk_s3::primitives::ByteStream;
+use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
 use aws_sdk_s3::Client as S3Client;
 use chrono::Utc;
 use sqlx::{MySqlPool, Row};
@@ -14,6 +15,12 @@ use std::path::PathBuf;
 pub enum StorageBackend {
     LocalFs,
     S3,
+}
+
+#[derive(Debug, Clone)]
+pub struct MultipartInitResult {
+    pub upload_id: Option<String>,
+    pub temp_dir: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -415,5 +422,275 @@ impl StorageService {
                 Ok(format!("S3 버킷({bucket}) 연결 및 권한 확인 성공"))
             }
         }
+    }
+
+    pub async fn initiate_multipart_upload(
+        &self,
+        key: &str,
+        content_type: &str,
+        session_id: &str,
+    ) -> Result<MultipartInitResult, AppError> {
+        match self.config.backend {
+            StorageBackend::LocalFs => {
+                let temp_dir = self.config.base_path.join("_chunks").join(session_id);
+                tokio::fs::create_dir_all(&temp_dir)
+                    .await
+                    .map_err(|e| AppError::Internal(format!("임시 청크 디렉토리 생성 실패: {e}")))?;
+                Ok(MultipartInitResult {
+                    upload_id: None,
+                    temp_dir: Some(temp_dir.to_string_lossy().to_string()),
+                })
+            }
+            StorageBackend::S3 => {
+                if let (Some(client), Some(bucket)) = (&self.s3_client, &self.config.s3_bucket) {
+                    let out = client
+                        .create_multipart_upload()
+                        .bucket(bucket)
+                        .key(key)
+                        .content_type(content_type)
+                        .send()
+                        .await
+                        .map_err(|e| AppError::Internal(format!("S3 멀티파트 업로드 시작 실패: {e}")))?;
+                    let upload_id = out
+                        .upload_id()
+                        .map(str::to_string)
+                        .ok_or_else(|| AppError::Internal("S3 upload_id를 받지 못했습니다.".to_string()))?;
+                    Ok(MultipartInitResult {
+                        upload_id: Some(upload_id),
+                        temp_dir: None,
+                    })
+                } else {
+                    tracing::warn!("[StorageService] S3 미설정 — 로컬 청크 업로드로 폴백");
+                    let temp_dir = self.config.base_path.join("_chunks").join(session_id);
+                    tokio::fs::create_dir_all(&temp_dir)
+                        .await
+                        .map_err(|e| AppError::Internal(format!("임시 청크 디렉토리 생성 실패: {e}")))?;
+                    Ok(MultipartInitResult {
+                        upload_id: None,
+                        temp_dir: Some(temp_dir.to_string_lossy().to_string()),
+                    })
+                }
+            }
+        }
+    }
+
+    pub async fn upload_part(
+        &self,
+        key: &str,
+        session_id: &str,
+        upload_id: Option<&str>,
+        part_number: i32,
+        data: &[u8],
+    ) -> Result<String, AppError> {
+        if part_number < 1 {
+            return Err(AppError::BadRequest("partNumber는 1 이상이어야 합니다.".to_string()));
+        }
+        match self.config.backend {
+            StorageBackend::S3 => {
+                if let (Some(client), Some(bucket), Some(uid)) =
+                    (&self.s3_client, &self.config.s3_bucket, upload_id)
+                {
+                    let out = client
+                        .upload_part()
+                        .bucket(bucket)
+                        .key(key)
+                        .upload_id(uid)
+                        .part_number(part_number)
+                        .body(ByteStream::from(data.to_vec()))
+                        .send()
+                        .await
+                        .map_err(|e| AppError::Internal(format!("S3 파트 업로드 실패: {e}")))?;
+                    let etag = out.e_tag().unwrap_or_default().to_string();
+                    return Ok(etag);
+                }
+                self.upload_part_local(session_id, part_number, data).await
+            }
+            StorageBackend::LocalFs => {
+                self.upload_part_local(session_id, part_number, data).await
+            }
+        }
+    }
+
+    async fn upload_part_local(
+        &self,
+        session_id: &str,
+        part_number: i32,
+        data: &[u8],
+    ) -> Result<String, AppError> {
+        let dir = self.config.base_path.join("_chunks").join(session_id);
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|e| AppError::Internal(format!("임시 청크 디렉토리 생성 실패: {e}")))?;
+        let part_path = dir.join(format!("part_{part_number:06}"));
+        tokio::fs::write(&part_path, data)
+            .await
+            .map_err(|e| AppError::Internal(format!("청크 파일 저장 실패: {e}")))?;
+        Ok(format!("local-part-{part_number}"))
+    }
+
+    pub async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        session_id: &str,
+        upload_id: Option<&str>,
+        mut parts: Vec<(i32, String)>,
+    ) -> Result<String, AppError> {
+        parts.sort_by_key(|(num, _)| *num);
+        match self.config.backend {
+            StorageBackend::S3 => {
+                if let (Some(client), Some(bucket), Some(uid)) =
+                    (&self.s3_client, &self.config.s3_bucket, upload_id)
+                {
+                    let completed_parts: Vec<CompletedPart> = parts
+                        .into_iter()
+                        .map(|(part_number, etag)| {
+                            CompletedPart::builder()
+                                .part_number(part_number)
+                                .e_tag(etag)
+                                .build()
+                        })
+                        .collect();
+                    let upload = CompletedMultipartUpload::builder()
+                        .set_parts(Some(completed_parts))
+                        .build();
+                    client
+                        .complete_multipart_upload()
+                        .bucket(bucket)
+                        .key(key)
+                        .upload_id(uid)
+                        .multipart_upload(upload)
+                        .send()
+                        .await
+                        .map_err(|e| AppError::Internal(format!("S3 멀티파트 완료 실패: {e}")))?;
+                    return Ok(format!("s3://{bucket}/{key}"));
+                }
+                self.complete_multipart_local(key, session_id, &parts).await
+            }
+            StorageBackend::LocalFs => {
+                self.complete_multipart_local(key, session_id, &parts).await
+            }
+        }
+    }
+
+    async fn complete_multipart_local(
+        &self,
+        key: &str,
+        session_id: &str,
+        parts: &[(i32, String)],
+    ) -> Result<String, AppError> {
+        use tokio::io::AsyncWriteExt;
+
+        let target = self.config.base_path.join(key);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| AppError::Internal(format!("대상 디렉토리 생성 실패: {e}")))?;
+        }
+        let mut out_file = tokio::fs::File::create(&target)
+            .await
+            .map_err(|e| AppError::Internal(format!("병합 파일 생성 실패: {e}")))?;
+
+        let dir = self.config.base_path.join("_chunks").join(session_id);
+        for (part_number, _) in parts {
+            let part_path = dir.join(format!("part_{part_number:06}"));
+            let bytes = tokio::fs::read(&part_path).await.map_err(|_| {
+                AppError::BadRequest(format!("누락된 청크 파트입니다: part {part_number}"))
+            })?;
+            out_file
+                .write_all(&bytes)
+                .await
+                .map_err(|e| AppError::Internal(format!("파일 병합 쓰기 실패: {e}")))?;
+        }
+        out_file
+            .flush()
+            .await
+            .map_err(|e| AppError::Internal(format!("파일 플러시 실패: {e}")))?;
+
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        Ok(target.to_string_lossy().to_string())
+    }
+
+    pub async fn abort_multipart_upload(
+        &self,
+        key: &str,
+        session_id: &str,
+        upload_id: Option<&str>,
+    ) -> Result<(), AppError> {
+        match self.config.backend {
+            StorageBackend::S3 => {
+                if let (Some(client), Some(bucket), Some(uid)) =
+                    (&self.s3_client, &self.config.s3_bucket, upload_id)
+                {
+                    if let Err(e) = client
+                        .abort_multipart_upload()
+                        .bucket(bucket)
+                        .key(key)
+                        .upload_id(uid)
+                        .send()
+                        .await
+                    {
+                        tracing::warn!("[StorageService] S3 멀티파트 중단 실패 ({key}): {e}");
+                    }
+                    return Ok(());
+                }
+                let dir = self.config.base_path.join("_chunks").join(session_id);
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                Ok(())
+            }
+            StorageBackend::LocalFs => {
+                let dir = self.config.base_path.join("_chunks").join(session_id);
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                Ok(())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_local_multipart_upload_merge_and_read() {
+        let base = std::env::temp_dir().join(format!("lemail_drive_test_{}", uuid::Uuid::new_v4()));
+        let svc = StorageService::from_config(StorageConfig {
+            backend: StorageBackend::LocalFs,
+            base_path: base.clone(),
+            s3_endpoint: None,
+            s3_region: "ap-northeast-2".to_string(),
+            s3_bucket: None,
+            s3_access_key_id: None,
+            s3_secret_access_key: None,
+            s3_force_path_style: false,
+        });
+
+        let session_id = "sess-1";
+        let key = StorageService::tenant_drive_key("t1", "f1", "hello.bin");
+        let init = svc
+            .initiate_multipart_upload(&key, "application/octet-stream", session_id)
+            .await
+            .expect("init ok");
+        assert!(init.upload_id.is_none());
+        assert!(init.temp_dir.is_some());
+
+        let p2 = svc
+            .upload_part(&key, session_id, None, 2, b"WORLD")
+            .await
+            .expect("part 2");
+        let p1 = svc
+            .upload_part(&key, session_id, None, 1, b"HELLO_")
+            .await
+            .expect("part 1");
+
+        let stored = svc
+            .complete_multipart_upload(&key, session_id, None, vec![(2, p2), (1, p1)])
+            .await
+            .expect("complete");
+
+        let merged = svc.get_object(&stored).await.expect("read merged");
+        assert_eq!(merged, b"HELLO_WORLD");
+
+        svc.delete_object(&stored).await.expect("delete");
+        let _ = tokio::fs::remove_dir_all(&base).await;
     }
 }
