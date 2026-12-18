@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Lock, Mail, ArrowRight, AlertCircle, HardDrive } from 'lucide-react';
+import { Lock, Mail, ArrowRight, AlertCircle } from 'lucide-react';
+import { DriveLogoMark } from '../../components/common/DriveLogo';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function DriveLoginPage() {
@@ -58,7 +59,7 @@ export default function DriveLoginPage() {
 
       <div className="mb-8 flex flex-col items-center text-center">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0a84ff] to-[#005bb5] text-white shadow-xl shadow-blue-500/30 ring-4 ring-white/20">
-          <HardDrive className="h-8 w-8" />
+          <DriveLogoMark className="h-10 w-10" />
         </div>
         <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-white drop-shadow-md">
           LE Mail 드라이브

@@ -4,7 +4,6 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
-  HardDrive,
   FolderOpen,
   Clock,
   Users,
@@ -92,8 +91,15 @@ export const DriveSidebar: React.FC<DriveSidebarProps> = ({
     >
       {/* Brand Header (48px, matching UserSidebar) */}
       <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-black/[0.08] px-4">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0071e3] text-white shadow-xs">
-          <HardDrive className="h-4 w-4" />
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#0a84ff] to-[#005bb5] text-white shadow-xs">
+          <svg viewBox="0 0 40 40" className="h-5 w-5" fill="none" aria-hidden="true">
+            <path
+              d="M12.5 29.5h15.6c3.3 0 5.9-2.5 5.9-5.7 0-2.9-2.1-5.2-4.9-5.6-.7-4.3-4.4-7.5-8.9-7.5-4.1 0-7.6 2.7-8.6 6.5-2.6.5-4.6 2.8-4.6 5.6 0 3.7 2.5 6.7 5.5 6.7Z"
+              fill="white"
+            />
+            <rect x="13" y="21.2" width="14" height="2.4" rx="1.2" fill="#0071E3" />
+            <rect x="15.5" y="25" width="9" height="2.1" rx="1.05" fill="#38BDF8" />
+          </svg>
         </div>
         <span className="truncate text-[15px] font-semibold tracking-tight text-[#1d1d1f]">
           LE Mail 드라이브

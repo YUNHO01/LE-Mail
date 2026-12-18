@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { driveApi, type PublicDriveLinkInfo } from '../../../lib/driveApi';
-import { HardDrive, Download, Lock, AlertCircle, FileText } from 'lucide-react';
+import { Download, Lock, AlertCircle, FileText } from 'lucide-react';
+import { DriveLogoMark } from '../../../components/common/DriveLogo';
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -64,8 +65,8 @@ export default function PublicShareLinkPage() {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#f5f5f7] px-4 py-12">
       <div className="mb-6 flex items-center gap-2.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0071e3] text-white shadow-xs">
-          <HardDrive className="h-5 w-5" />
+        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0a84ff] to-[#005bb5] text-white shadow-xs">
+          <DriveLogoMark className="h-6 w-6" />
         </div>
         <span className="text-lg font-bold tracking-tight text-[#1d1d1f]">LE Mail 드라이브</span>
       </div>
