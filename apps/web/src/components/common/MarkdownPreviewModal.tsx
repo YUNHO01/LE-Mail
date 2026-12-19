@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Code2, Copy, Download, Eye, FileText, Loader2, X } from 'lucide-react';
@@ -27,6 +28,11 @@ export function MarkdownPreviewModal({ target, onClose }: MarkdownPreviewModalPr
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'rendered' | 'raw'>('rendered');
   const [copied, setCopied] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!target) return;
@@ -83,7 +89,7 @@ export function MarkdownPreviewModal({ target, onClose }: MarkdownPreviewModalPr
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [target, onClose]);
 
-  if (!target) return null;
+  if (!target || !mounted) return null;
 
   const handleCopy = async () => {
     try {
@@ -95,7 +101,7 @@ export function MarkdownPreviewModal({ target, onClose }: MarkdownPreviewModalPr
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-3 sm:p-6 backdrop-blur-[2px]"
       onClick={onClose}
@@ -268,6 +274,7 @@ export function MarkdownPreviewModal({ target, onClose }: MarkdownPreviewModalPr
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
