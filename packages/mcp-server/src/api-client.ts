@@ -75,14 +75,13 @@ export class LemailApiClient {
     return this.scopes.includes(scope);
   }
 
-  async request<T = any>(
+  private async fetchWithAuth(
     method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
     path: string,
     body?: unknown,
-  ): Promise<T> {
+  ): Promise<Response> {
     await this.ensureAuth();
     const url = `${this.config.apiUrl}${path.startsWith('/') ? path : `/${path}`}`;
-
     const invocationId = this.invocationStorage.getStore() || randomUUID();
 
     const doFetch = async () =>
@@ -108,11 +107,45 @@ export class LemailApiClient {
       const text = await res.text();
       throw new Error(`LEMail API 오류 (${res.status} ${method} ${path}): ${text}`);
     }
+    return res;
+  }
 
+  async request<T = any>(
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    body?: unknown,
+  ): Promise<T> {
+    const res = await this.fetchWithAuth(method, path, body);
     const contentType = res.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       return (await res.json()) as T;
     }
     return (await res.text()) as unknown as T;
+  }
+
+  async requestBinary(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+  ): Promise<{ buffer: Buffer; contentType: string; fileName: string | null }> {
+    const res = await this.fetchWithAuth(method, path, body);
+    const contentType = res.headers.get('content-type') || 'application/octet-stream';
+    const disposition = res.headers.get('content-disposition') || '';
+    let fileName: string | null = null;
+    const utf8Match = disposition.match(/filename\*=UTF-8''([^;\r\n]+)/i);
+    if (utf8Match?.[1]) {
+      try {
+        fileName = decodeURIComponent(utf8Match[1].trim());
+      } catch {
+        fileName = utf8Match[1].trim();
+      }
+    } else {
+      const basicMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
+      if (basicMatch?.[1]) {
+        fileName = basicMatch[1].trim();
+      }
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return { buffer, contentType, fileName };
   }
 }

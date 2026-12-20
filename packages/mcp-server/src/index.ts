@@ -29,6 +29,57 @@ function inferContentType(fileName: string): string {
 }
 
 const MAX_MAIL_BODY_CHARS = 10000;
+const MAX_INLINE_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+function isTextLikeAttachment(contentType: string, fileName: string): boolean {
+  const mime = contentType.split(';')[0].trim().toLowerCase();
+  if (
+    mime.startsWith('text/') ||
+    mime === 'application/json' ||
+    mime === 'application/xml' ||
+    mime === 'application/javascript' ||
+    mime === 'application/x-javascript' ||
+    mime === 'application/yaml' ||
+    mime === 'application/x-yaml' ||
+    mime === 'application/toml' ||
+    mime === 'application/sql' ||
+    mime === 'application/x-sh' ||
+    mime.endsWith('+json') ||
+    mime.endsWith('+xml')
+  ) {
+    return true;
+  }
+  const ext = path.extname(fileName).toLowerCase();
+  return [
+    '.md',
+    '.markdown',
+    '.txt',
+    '.json',
+    '.csv',
+    '.tsv',
+    '.xml',
+    '.yaml',
+    '.yml',
+    '.html',
+    '.htm',
+    '.css',
+    '.js',
+    '.ts',
+    '.tsx',
+    '.jsx',
+    '.sql',
+    '.log',
+    '.ini',
+    '.conf',
+    '.env',
+    '.toml',
+    '.sh',
+    '.py',
+    '.rs',
+    '.go',
+    '.java',
+  ].includes(ext);
+}
 
 function jsonResult(data: unknown) {
   return {
@@ -959,6 +1010,83 @@ async function main() {
           contentBase64: resolvedBase64,
         }),
       );
+    },
+  );
+
+  server.registerTool(
+    'desk_download_task_attachment',
+    {
+      description:
+        'Desk 업무 첨부파일을 다운로드합니다. outputPath를 지정하면 로컬 파일로 저장하고, 생략 시 텍스트/JSON/마크다운은 UTF-8 원문(contentText), 바이너리는 Base64(contentBase64)로 반환합니다.',
+      inputSchema: {
+        attachmentId: z.string().min(1).describe('Desk 첨부파일 ID (desk_get_task_detail의 attachments[].id)'),
+        outputPath: z
+          .string()
+          .optional()
+          .describe('로컬 저장 경로 (파일 또는 디렉터리 경로. 지정 시 디스크에 저장하고 저장 경로·메타데이터만 반환)'),
+      },
+    },
+    async ({ attachmentId, outputPath }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+
+      const { buffer, contentType, fileName } = await api.requestBinary(
+        'GET',
+        `/desk/attachments/${encodeURIComponent(attachmentId)}/download`,
+      );
+      const resolvedFileName = fileName || attachmentId;
+      const fileSize = buffer.byteLength;
+
+      if (outputPath && outputPath.trim()) {
+        const trimmed = outputPath.trim();
+        const absTarget = path.resolve(trimmed);
+        const isDirTarget =
+          trimmed.endsWith('/') ||
+          trimmed.endsWith('\\') ||
+          (fs.existsSync(absTarget) && fs.statSync(absTarget).isDirectory());
+        const safeName = path.basename(resolvedFileName).replace(/[\/\\:*?"<>|]/g, '_') || attachmentId;
+        const finalPath = isDirTarget ? path.join(absTarget, safeName) : absTarget;
+        fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+        fs.writeFileSync(finalPath, buffer);
+        return jsonResult({
+          attachmentId,
+          fileName: resolvedFileName,
+          contentType,
+          fileSize,
+          savedPath: finalPath,
+        });
+      }
+
+      if (fileSize > MAX_INLINE_ATTACHMENT_BYTES) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text' as const,
+              text: `첨부파일 크기(${fileSize} bytes)가 인라인 반환 한도(${MAX_INLINE_ATTACHMENT_BYTES} bytes)를 초과합니다. outputPath를 지정하여 로컬 파일로 저장해 주세요.`,
+            },
+          ],
+        };
+      }
+
+      if (isTextLikeAttachment(contentType, resolvedFileName)) {
+        return jsonResult({
+          attachmentId,
+          fileName: resolvedFileName,
+          contentType,
+          fileSize,
+          encoding: 'utf-8',
+          contentText: buffer.toString('utf-8'),
+        });
+      }
+
+      return jsonResult({
+        attachmentId,
+        fileName: resolvedFileName,
+        contentType,
+        fileSize,
+        encoding: 'base64',
+        contentBase64: buffer.toString('base64'),
+      });
     },
   );
 

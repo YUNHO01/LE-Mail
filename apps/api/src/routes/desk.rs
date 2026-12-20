@@ -3379,6 +3379,50 @@ pub async fn upload_attachment(
     ))
 }
 
+pub struct DeskAttachmentPayload {
+    pub task_id: String,
+    pub file_name: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
+}
+
+pub async fn fetch_attachment_for_user(
+    state: &AppState,
+    user: &AuthUser,
+    attachment_id: &str,
+) -> Result<DeskAttachmentPayload, AppError> {
+    let row = sqlx::query(
+        "SELECT a.task_id, a.file_name, a.content_type, a.storage_path, t.project_id
+         FROM `desk_task_attachments` a
+         INNER JOIN `desk_tasks` t ON t.id = a.task_id
+         WHERE a.id = ?",
+    )
+    .bind(attachment_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("첨부파일을 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = row.get("project_id");
+    let _ = resolve_project_role(state, &project_id, user).await?;
+
+    let task_id: String = row.get("task_id");
+    let storage_path: String = row.get("storage_path");
+    let file_name: String = row.get("file_name");
+    let content_type: String = row.get("content_type");
+    let storage = state.storage_service().await;
+    let bytes = storage
+        .get_object(&storage_path)
+        .await
+        .map_err(|_| AppError::NotFound("스토리지에서 파일을 찾을 수 없습니다.".to_string()))?;
+
+    Ok(DeskAttachmentPayload {
+        task_id,
+        file_name,
+        content_type,
+        bytes,
+    })
+}
+
 #[utoipa::path(
     get,
     path = "/api/desk/attachments/{attachment_id}/download",
@@ -3391,30 +3435,11 @@ pub async fn download_attachment(
     Path(attachment_id): Path<String>,
     State(state): State<AppState>,
 ) -> Result<axum::response::Response, AppError> {
-    let row = sqlx::query(
-        "SELECT a.file_name, a.content_type, a.storage_path, t.project_id
-         FROM `desk_task_attachments` a
-         INNER JOIN `desk_tasks` t ON t.id = a.task_id
-         WHERE a.id = ?",
-    )
-    .bind(&attachment_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or_else(|| AppError::NotFound("첨부파일을 찾을 수 없습니다.".to_string()))?;
+    let payload = fetch_attachment_for_user(&state, &user, &attachment_id).await?;
+    let file_name = payload.file_name;
+    let content_type = payload.content_type;
 
-    let project_id: String = row.get("project_id");
-    let _ = resolve_project_role(&state, &project_id, &user).await?;
-
-    let storage_path: String = row.get("storage_path");
-    let file_name: String = row.get("file_name");
-    let content_type: String = row.get("content_type");
-    let storage = state.storage_service().await;
-    let bytes = storage
-        .get_object(&storage_path)
-        .await
-        .map_err(|_| AppError::NotFound("스토리지에서 파일을 찾을 수 없습니다.".to_string()))?;
-
-    let mut resp = axum::response::Response::new(axum::body::Body::from(bytes));
+    let mut resp = axum::response::Response::new(axum::body::Body::from(payload.bytes));
     if let Ok(val) = axum::http::HeaderValue::from_str(&content_type) {
         resp.headers_mut().insert(axum::http::header::CONTENT_TYPE, val);
     }

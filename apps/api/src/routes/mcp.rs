@@ -38,6 +38,69 @@ fn infer_attachment_content_type(file_name: &str) -> &'static str {
     }
 }
 
+const MAX_MCP_INLINE_ATTACHMENT_BYTES: usize = 5 * 1024 * 1024;
+
+fn is_text_like_attachment(content_type: &str, file_name: &str) -> bool {
+    let mime = content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if mime.starts_with("text/")
+        || matches!(
+            mime.as_str(),
+            "application/json"
+                | "application/xml"
+                | "application/javascript"
+                | "application/x-javascript"
+                | "application/yaml"
+                | "application/x-yaml"
+                | "application/toml"
+                | "application/sql"
+                | "application/x-sh"
+        )
+        || mime.ends_with("+json")
+        || mime.ends_with("+xml")
+    {
+        return true;
+    }
+    let ext = file_name
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "md" | "markdown"
+            | "txt"
+            | "json"
+            | "csv"
+            | "tsv"
+            | "xml"
+            | "yaml"
+            | "yml"
+            | "html"
+            | "htm"
+            | "css"
+            | "js"
+            | "ts"
+            | "tsx"
+            | "jsx"
+            | "sql"
+            | "log"
+            | "ini"
+            | "conf"
+            | "env"
+            | "toml"
+            | "sh"
+            | "py"
+            | "rs"
+            | "go"
+            | "java"
+    )
+}
+
 #[utoipa::path(
     get,
     path = "/api/mcp/skills/{skill_name}",
@@ -895,6 +958,49 @@ async fn execute_mcp_tool(
             .await?;
             Ok(serde_json::to_value(res).unwrap_or_default())
         }
+        "desk_download_task_attachment" => {
+            let attachment_id = args
+                .get("attachmentId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if attachment_id.is_empty() {
+                return Err(AppError::BadRequest("attachmentId는 필수입니다.".to_string()));
+            }
+            let payload =
+                crate::routes::desk::fetch_attachment_for_user(state, user, &attachment_id).await?;
+            let file_size = payload.bytes.len();
+            if file_size > MAX_MCP_INLINE_ATTACHMENT_BYTES {
+                return Err(AppError::BadRequest(format!(
+                    "첨부파일 크기({file_size} bytes)가 MCP 인라인 반환 한도({MAX_MCP_INLINE_ATTACHMENT_BYTES} bytes)를 초과합니다. 웹 또는 REST API(/api/desk/attachments/{attachment_id}/download)를 이용해 주세요."
+                )));
+            }
+            if is_text_like_attachment(&payload.content_type, &payload.file_name) {
+                if let Ok(text) = std::str::from_utf8(&payload.bytes) {
+                    return Ok(serde_json::json!({
+                        "attachmentId": attachment_id,
+                        "taskId": payload.task_id,
+                        "fileName": payload.file_name,
+                        "contentType": payload.content_type,
+                        "fileSize": file_size,
+                        "encoding": "utf-8",
+                        "contentText": text,
+                    }));
+                }
+            }
+            use base64::Engine as _;
+            let content_base64 = base64::engine::general_purpose::STANDARD.encode(&payload.bytes);
+            Ok(serde_json::json!({
+                "attachmentId": attachment_id,
+                "taskId": payload.task_id,
+                "fileName": payload.file_name,
+                "contentType": payload.content_type,
+                "fileSize": file_size,
+                "encoding": "base64",
+                "contentBase64": content_base64,
+            }))
+        }
         "desk_add_task_comment" => {
             let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let dto: crate::routes::desk::CreateDeskCommentDto = serde_json::from_value(args)
@@ -1118,6 +1224,7 @@ pub fn required_scope_for_tool(name: &str) -> &'static str {
         | "desk_get_project_context"
         | "desk_list_tasks"
         | "desk_get_task_detail"
+        | "desk_download_task_attachment"
         | "visitor_list_meta"
         | "visitor_list_requests"
         | "visitor_reception_dashboard" => "mcp:read",
@@ -1159,6 +1266,7 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "desk_move_task_lane", "description": "칸반 업무 레인 이동", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "laneId": { "type": "string" } }, "required": ["taskId", "laneId"] } }),
         serde_json::json!({ "name": "desk_archive_task", "description": "칸반 업무 보관", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] } }),
         serde_json::json!({ "name": "desk_upload_task_attachment", "description": "칸반 업무에 첨부파일 업로드 (텍스트 원문 contentText 또는 Base64 contentBase64 지원)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string", "description": "Desk 업무 ID" }, "fileName": { "type": "string", "description": "첨부파일명 (예: SEM27-1_기획안.md)" }, "contentText": { "type": "string", "description": "텍스트/마크다운 파일 본문(UTF-8). 웹 채팅/원격 MCP 환경에서 권장" }, "contentBase64": { "type": "string", "description": "Base64 인코딩된 바이너리 파일 본문 (contentText 미지정 시 사용)" }, "contentType": { "type": "string", "description": "MIME 타입 (생략 시 파일 확장자 기준 자동 추론)" } }, "required": ["taskId", "fileName"] } }),
+        serde_json::json!({ "name": "desk_download_task_attachment", "description": "칸반 업무 첨부파일 다운로드 (텍스트/JSON/마크다운은 contentText, 바이너리는 contentBase64 반환)", "inputSchema": { "type": "object", "properties": { "attachmentId": { "type": "string", "description": "Desk 첨부파일 ID (desk_get_task_detail의 attachments[].id)" } }, "required": ["attachmentId"] } }),
         serde_json::json!({ "name": "desk_add_task_comment", "description": "칸반 업무에 진행/완료/오류 리포트 댓글 등록", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "content": { "type": "string" }, "mentions": string_array }, "required": ["taskId", "content"] } }),
         serde_json::json!({ "name": "desk_update_task_comment", "description": "칸반 업무 댓글 수정", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" }, "content": { "type": "string" }, "mentions": string_array }, "required": ["taskId", "commentId", "content"] } }),
         serde_json::json!({ "name": "desk_delete_task_comment", "description": "칸반 업무 댓글 삭제", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" } }, "required": ["taskId", "commentId"] } }),
@@ -1202,6 +1310,7 @@ mod tests {
     fn scope_enforcement_works_for_read_and_write_tools() {
         assert_eq!(required_scope_for_tool("list_mails"), "mcp:read");
         assert_eq!(required_scope_for_tool("desk_list_tasks"), "mcp:read");
+        assert_eq!(required_scope_for_tool("desk_download_task_attachment"), "mcp:read");
         assert_eq!(required_scope_for_tool("send_mail"), "mcp:write");
         assert_eq!(required_scope_for_tool("desk_create_task"), "mcp:write");
 
