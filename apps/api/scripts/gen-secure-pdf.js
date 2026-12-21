@@ -19,11 +19,17 @@ function loadPdfKit() {
 }
 
 function resolveKoreanFont() {
+  const bundledDir = path.join(__dirname, 'fonts');
   const candidates = [
+    {
+      reg: path.join(bundledDir, 'NanumGothic-Regular.ttf'),
+      bold: path.join(bundledDir, 'NanumGothic-Bold.ttf'),
+    },
     { reg: 'C:\\Windows\\Fonts\\malgun.ttf', bold: 'C:\\Windows\\Fonts\\malgunbd.ttf' },
     { reg: 'C:\\Windows\\Fonts\\batang.ttc', bold: 'C:\\Windows\\Fonts\\batang.ttc' },
     { reg: '/usr/share/fonts/truetype/nanum/NanumGothic.ttf', bold: '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf' },
     { reg: '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc', bold: '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc' },
+    { reg: '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc', bold: '/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc' },
     { reg: '/System/Library/Fonts/AppleSDGothicNeo.ttc', bold: '/System/Library/Fonts/AppleSDGothicNeo.ttc' },
   ];
   for (const c of candidates) {
@@ -180,7 +186,7 @@ async function main() {
 
   doc.fillColor('#64748b').fontSize(9);
   if (fonts.regular) doc.font(fonts.regular);
-  doc.text(`발송일시: ${formattedDate}`, startX + 320, currentY + 17, { align: 'right', width: 170 });
+  doc.text(`발송일시: ${formattedDate}`, startX + 250, currentY + 17, { align: 'right', width: 240 });
 
   currentY += 40;
   doc.fillColor('#0f172a').fontSize(14);
@@ -224,7 +230,7 @@ async function main() {
     y += 24;
 
     for (const item of driveAttachments) {
-      const rowHeight = 52;
+      const rowHeight = 62;
       if (y + rowHeight > pageBottom) {
         doc.addPage();
         y = 45;
@@ -235,31 +241,29 @@ async function main() {
       // 파일명
       doc.fillColor('#111827').fontSize(10);
       if (fonts.bold) doc.font(fonts.bold);
-      doc.text(item.name, startX + 12, y + 8, { width: 390, ellipsis: true, lineBreak: false });
+      doc.text(item.name, startX + 12, y + 9, { width: 390, ellipsis: true, lineBreak: false });
 
       // 메타데이터
       if (item.meta) {
         doc.fillColor('#6b7280').fontSize(8.5);
         if (fonts.regular) doc.font(fonts.regular);
-        doc.text(item.meta, startX + 12, y + 22, { width: 390, ellipsis: true, lineBreak: false });
+        doc.text(item.meta, startX + 12, y + 23, { width: 390, ellipsis: true, lineBreak: false });
       }
 
       // 클릭 가능한 다운로드 URL
-      doc.fillColor('#0071e3').fontSize(8.5);
+      doc.fillColor('#0071e3').fontSize(8);
       if (fonts.regular) doc.font(fonts.regular);
-      doc.text(item.url, startX + 12, y + 35, {
+      doc.text(item.url, startX + 12, y + 36, {
         width: 390,
-        ellipsis: true,
-        lineBreak: false,
         link: item.url,
         underline: true,
       });
 
       // 우측 다운로드 버튼 (클릭 가능 링크)
-      doc.roundedRect(startX + 418, y + 13, 75, 24, 5).fill('#0071e3');
+      doc.roundedRect(startX + 418, y + 19, 75, 24, 5).fill('#0071e3');
       doc.fillColor('#ffffff').fontSize(9);
       if (fonts.bold) doc.font(fonts.bold);
-      doc.text('다운로드', startX + 418, y + 19, {
+      doc.text('다운로드', startX + 418, y + 25, {
         width: 75,
         align: 'center',
         link: item.url,
