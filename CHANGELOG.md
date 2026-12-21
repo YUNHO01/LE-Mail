@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.9](https://github.com/YUNHO01/LE-Mail/compare/v1.7.8...v1.7.9) (2026-12-21)
+
+
+### ✨ Features (기능 추가)
+
+* 드라이브 기능 추가 ([7b0d709](https://github.com/YUNHO01/LE-Mail/commit/7b0d709ed67c0fa14d34f00c6b8d8b9ce2d8621f))
+* add desk project management routes and kanban frontend pages ([eb847ba](https://github.com/YUNHO01/LE-Mail/commit/eb847bab5bd75cc9f6097e1e43756188a2854fcc))
+* add desk routing and mcp server integration for project management ([b4231bc](https://github.com/YUNHO01/LE-Mail/commit/b4231bcd4443140655f1f44699fa113378893c83))
+* add MCP server routes, OAuth support, and settings UI components ([f1a6314](https://github.com/YUNHO01/LE-Mail/commit/f1a631415d2b6d6c2facf6e7e647434e5e9578df))
+* add OAuth consent pages, layouts, and API utilities for mobile and web apps ([4f08c65](https://github.com/YUNHO01/LE-Mail/commit/4f08c656bcba71e398a1d15d639ec4c189c11a40))
+* add package.json for mcp-server package ([6553102](https://github.com/YUNHO01/LE-Mail/commit/6553102496da549779eb0bb8d0ed69aba0870f13))
+* add package.json for mcp-server package ([200118f](https://github.com/YUNHO01/LE-Mail/commit/200118f349da0afe5083816835ccb9b85e315942))
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 드라이브 배경 및 이미지 수정 ([4bda5d4](https://github.com/YUNHO01/LE-Mail/commit/4bda5d4557effc379328f66bd41779986005e647))
+* 드라이브 UI 수정 ([04845f1](https://github.com/YUNHO01/LE-Mail/commit/04845f19c3c44a825a825c4b3fecff581ee4742f))
+* 알림오류 수정 및 조직도 사용자 추가 UI 수정 ([e461f09](https://github.com/YUNHO01/LE-Mail/commit/e461f09cc151249eb64d6e3360da820f95966a62))
+* add kanban projects management page with filtering and search ([d8375a5](https://github.com/YUNHO01/LE-Mail/commit/d8375a5686b198f34f39bc903f5d771fe05e9777))
+* add MarkdownPreviewModal component across apps ([cc98898](https://github.com/YUNHO01/LE-Mail/commit/cc98898593e3018dde1fa65a2f03c24d01431596))
+* add oauth and mcp authentication middleware and well-known configuration routes ([4c64879](https://github.com/YUNHO01/LE-Mail/commit/4c64879d4f722fdf11a21d53e006361a396854e4))
+* add project space page with kanban board and task management features ([d705060](https://github.com/YUNHO01/LE-Mail/commit/d705060163e3fe472ee02baea19ec9a7cdec8f46))
+* MCP 설정 가이드 및 오류 수정 ([4d186a4](https://github.com/YUNHO01/LE-Mail/commit/4d186a4107c502647936b803c7e96cfd0d8f2baf))
+* MCP server routing and workflow skills ([a775be5](https://github.com/YUNHO01/LE-Mail/commit/a775be503cfc6e3404c5331235be3f4cd4d1fbe2))
+
 ### [1.7.8](https://github.com/YUNHO01/LE-Mail/compare/v1.7.7...v1.7.8) (2026-12-16)
 
 
