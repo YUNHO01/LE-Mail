@@ -6982,6 +6982,41 @@
         ]
       }
     },
+    "/api/desk/projects/{id}/metrics": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "get_project_metrics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "프로젝트 상태 분포 및 Cycle/Review/Blocked 체류시간 집계",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskProjectMetricsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/projects/{id}/modules": {
       "get": {
         "tags": [
@@ -7189,6 +7224,41 @@
         ]
       }
     },
+    "/api/desk/projects/{id}/tasks/paged": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "list_tasks_paged",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "프로젝트 업무 목록 페이지네이션/검색 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskTaskListPagedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/search": {
       "get": {
         "tags": [
@@ -7240,6 +7310,120 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/tasks/{id}/relations": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "list_task_relations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "업무 선행/후행/연관 관계 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskTaskRelationsSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "create_task_relation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDeskTaskRelationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "업무 관계 등록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskTaskRelationItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/tasks/{id}/relations/{relation_id}": {
+      "delete": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "delete_task_relation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "relation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "업무 관계 삭제"
           }
         },
         "security": [
@@ -15309,6 +15493,13 @@
           "name": {
             "type": "string"
           },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "startDate": {
             "type": "string"
           }
@@ -15328,6 +15519,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -15367,6 +15565,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -15534,6 +15739,23 @@
               "null"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "CreateDeskTaskRelationDto": {
+        "type": "object",
+        "required": [
+          "targetTaskId"
+        ],
+        "properties": {
+          "relationType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetTaskId": {
+            "type": "string"
           }
         }
       },
@@ -16817,6 +17039,66 @@
           }
         }
       },
+      "DeskProjectMetricsDto": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "totalTasks",
+          "doneTasks",
+          "statusCounts",
+          "totalDoingSeconds",
+          "totalReviewSeconds",
+          "totalBlockedSeconds",
+          "avgCycleTimeSeconds",
+          "avgReviewTimeSeconds",
+          "avgBlockedTimeSeconds",
+          "avgLeadTimeSeconds"
+        ],
+        "properties": {
+          "avgBlockedTimeSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgCycleTimeSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgLeadTimeSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "avgReviewTimeSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "doneTasks": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "statusCounts": {
+            "$ref": "#/components/schemas/DeskStatusCountsDto"
+          },
+          "totalBlockedSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalDoingSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalReviewSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalTasks": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "DeskSearchResponse": {
         "type": "object",
         "required": [
@@ -16835,6 +17117,43 @@
             "items": {
               "$ref": "#/components/schemas/DeskTaskDto"
             }
+          }
+        }
+      },
+      "DeskStatusCountsDto": {
+        "type": "object",
+        "required": [
+          "backlog",
+          "todo",
+          "doing",
+          "review",
+          "blocked",
+          "done"
+        ],
+        "properties": {
+          "backlog": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "blocked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "doing": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "review": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "todo": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -17118,6 +17437,128 @@
           "sortOrder": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "DeskTaskListPagedResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "hasMore"
+        ],
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {}
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DeskTaskRelationItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "sourceTaskId",
+          "targetTaskId",
+          "relationType",
+          "relatedTaskId",
+          "relatedTaskNumber",
+          "relatedTitle",
+          "relatedStatus",
+          "relatedArchived",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "relatedArchived": {
+            "type": "boolean"
+          },
+          "relatedProjectKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "relatedStatus": {
+            "type": "string"
+          },
+          "relatedTaskId": {
+            "type": "string"
+          },
+          "relatedTaskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "relatedTitle": {
+            "type": "string"
+          },
+          "relationType": {
+            "type": "string"
+          },
+          "sourceTaskId": {
+            "type": "string"
+          },
+          "targetTaskId": {
+            "type": "string"
+          }
+        }
+      },
+      "DeskTaskRelationsSummaryDto": {
+        "type": "object",
+        "required": [
+          "blocking",
+          "blockedBy",
+          "relatesTo",
+          "hasOpenBlockers",
+          "openBlockerCount"
+        ],
+        "properties": {
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskTaskRelationItemDto"
+            }
+          },
+          "blocking": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskTaskRelationItemDto"
+            }
+          },
+          "hasOpenBlockers": {
+            "type": "boolean"
+          },
+          "openBlockerCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "relatesTo": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskTaskRelationItemDto"
+            }
           }
         }
       },

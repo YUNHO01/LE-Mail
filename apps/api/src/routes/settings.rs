@@ -398,6 +398,14 @@ pub async fn test_relay(
     let port = body.get("port").and_then(|v| v.as_u64()).unwrap_or(587) as u16;
     let username = body.get("user").or_else(|| body.get("username")).and_then(|v| v.as_str()).unwrap_or("");
     let raw_pw = body.get("pass").or_else(|| body.get("password")).and_then(|v| v.as_str()).unwrap_or("");
+    let secure = body
+        .get("secure")
+        .and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true") || s == "1")))
+        .unwrap_or(port == 465);
+    let reject_unauthorized = body
+        .get("rejectUnauthorized")
+        .and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s.eq_ignore_ascii_case("true") || s == "1")))
+        .unwrap_or(true);
     let resolved_pw = if raw_pw.is_empty() || raw_pw.contains("••••") || raw_pw.contains("****") {
         sqlx::query_scalar::<_, String>("SELECT `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` = 'SMTP_RELAY_PASS' LIMIT 1")
             .bind(DEFAULT_TENANT_ID)
@@ -411,20 +419,26 @@ pub async fn test_relay(
         raw_pw.to_string()
     };
 
-    let mut builder = lettre::SmtpTransport::builder_dangerous(host).port(port);
-    if !username.is_empty() && !resolved_pw.is_empty() {
-        builder = builder.credentials(lettre::transport::smtp::authentication::Credentials::new(
-            username.to_string(),
-            resolved_pw,
-        ));
-    }
-    let mailer = builder.timeout(Some(std::time::Duration::from_secs(5))).build();
-    let res = tokio::task::spawn_blocking(move || mailer.test_connection()).await;
-    let (ok, msg) = match res {
-        Ok(Ok(true)) => (true, format!("{host}:{port} SMTP 릴레이 연결 및 인증 성공")),
-        Ok(Ok(false)) => (false, format!("{host}:{port} SMTP 릴레이 핸드셰이크 실패")),
-        Ok(Err(e)) => (false, format!("{host}:{port} SMTP 릴레이 오류: {e}")),
-        Err(e) => (false, format!("릴레이 테스트 태스크 오류: {e}")),
+    let cfg = crate::services::smtp_relay::SmtpRelayConfig {
+        host: host.to_string(),
+        port,
+        secure,
+        reject_unauthorized,
+        username: (!username.trim().is_empty()).then(|| username.trim().to_string()),
+        password: (!resolved_pw.is_empty()).then_some(resolved_pw),
+        timeout_secs: 5,
+    };
+    let (ok, msg) = match crate::services::smtp_relay::build_smtp_transport(&cfg) {
+        Ok(mailer) => {
+            let res = tokio::task::spawn_blocking(move || mailer.test_connection()).await;
+            match res {
+                Ok(Ok(true)) => (true, format!("{host}:{port} SMTP 릴레이 연결 및 인증 성공")),
+                Ok(Ok(false)) => (false, format!("{host}:{port} SMTP 릴레이 핸드셰이크 실패")),
+                Ok(Err(e)) => (false, format!("{host}:{port} SMTP 릴레이 오류: {e}")),
+                Err(e) => (false, format!("릴레이 테스트 태스크 오류: {e}")),
+            }
+        }
+        Err(e) => (false, format!("{host}:{port} SMTP 릴레이 구성 오류: {e}")),
     };
 
     Json(serde_json::json!({

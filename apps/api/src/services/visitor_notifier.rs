@@ -3,7 +3,7 @@ use crate::services::visitor_policy::{mask_name, resolve_effective_policy};
 use crate::services::webpush;
 use crate::state::AppState;
 use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
-use lettre::{Message, SmtpTransport, Transport};
+use lettre::{Message, Transport};
 use sqlx::{MySqlPool, Row};
 
 #[derive(Debug, Clone)]
@@ -86,7 +86,7 @@ pub fn build_visitor_terminated_html(info: &VisitorMailInfo, action_label: &str)
 }
 
 async fn send_smtp_mail(
-    pool: &MySqlPool,
+    state: &AppState,
     from_name: &str,
     from_email: &str,
     to_email: &str,
@@ -130,29 +130,16 @@ async fn send_smtp_mail(
         return;
     };
 
-    let relay_host: Option<String> = sqlx::query_scalar(
-        "SELECT `value` FROM `system_settings` WHERE `key` = 'SMTP_RELAY_HOST' LIMIT 1",
-    )
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten()
-    .filter(|s: &String| !s.trim().is_empty());
-
-    let mailer = if let Some(host) = relay_host.as_deref() {
-        match SmtpTransport::relay(host.trim()) {
-            Ok(b) => b.build(),
-            Err(e) => {
-                tracing::warn!("SMTP_RELAY_HOST({host}) 연결 구성 실패, 로컬 릴레이로 폴백: {e}");
-                SmtpTransport::builder_dangerous("127.0.0.1")
-                    .port(2526)
-                    .build()
-            }
+    let mailer = match crate::services::smtp_relay::resolve_outbound_transport(state).await {
+        Ok(Some(m)) => m,
+        Ok(None) => {
+            tracing::warn!("방문 안내 메일 발송 건너뜀 (to={to_email}): 아웃바운드 릴레이 비활성");
+            return;
         }
-    } else {
-        SmtpTransport::builder_dangerous("127.0.0.1")
-            .port(2526)
-            .build()
+        Err(e) => {
+            tracing::warn!("방문 안내 메일 릴레이 구성 실패 (to={to_email}): {e}");
+            return;
+        }
     };
 
     let to_addr = to_email.to_string();
@@ -224,7 +211,7 @@ pub async fn notify_visitor_invited(state: AppState, request_id: String, pass_ur
             info.reservation_code, info.site_name, info.zone_name
         );
         send_smtp_mail(
-            &state.db,
+            &state,
             &info.sender_name,
             &info.sender_email,
             &info.visitor_email,
@@ -244,7 +231,7 @@ pub async fn notify_visitor_approved(state: AppState, request_id: String, pass_u
             info.reservation_code
         );
         send_smtp_mail(
-            &state.db,
+            &state,
             &info.sender_name,
             &info.sender_email,
             &info.visitor_email,
@@ -269,7 +256,7 @@ pub async fn notify_visitor_terminated(
             info.reservation_code
         );
         send_smtp_mail(
-            &state.db,
+            &state,
             &info.sender_name,
             &info.sender_email,
             &info.visitor_email,

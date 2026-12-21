@@ -576,6 +576,12 @@ export default function PlatformSettingsPage() {
           port: Number(formValues.SMTP_RELAY_PORT || 587),
           user: formValues.SMTP_RELAY_USER,
           pass: formValues.SMTP_RELAY_PASS,
+          secure:
+            formValues.SMTP_RELAY_SECURE === 'true' ||
+            formValues.SMTP_RELAY_SECURE === true,
+          rejectUnauthorized:
+            formValues.SMTP_RELAY_REJECT_UNAUTHORIZED === 'true' ||
+            formValues.SMTP_RELAY_REJECT_UNAUTHORIZED === true,
         }),
       });
       const json = await res.json().catch(() => ({}));

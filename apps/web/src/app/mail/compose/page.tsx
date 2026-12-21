@@ -433,6 +433,46 @@ function ComposeMailContent() {
         } catch (_) {}
     };
 
+    const loadMailAttachments = async (mail: MailMessageDto): Promise<LocalAttachment[]> => {
+        if (!mail.attachments || mail.attachments.length === 0) return [];
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
+        const loaded = await Promise.all(
+            mail.attachments.map(async (att): Promise<LocalAttachment | null> => {
+                try {
+                    const res = await fetch(
+                        `${apiBase}/api/mails/${mail.id}/attachments/${att.id}`,
+                        { credentials: 'include', cache: 'no-store' },
+                    );
+                    if (!res.ok) return null;
+                    const blob = await res.blob();
+                    const contentBase64 = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                            if (typeof reader.result === 'string') {
+                                resolve(reader.result.split(',')[1] || '');
+                            } else {
+                                reject(new Error('Failed to read attachment blob'));
+                            }
+                        };
+                        reader.onerror = () => reject(reader.error);
+                        reader.readAsDataURL(blob);
+                    });
+                    return {
+                        id: `${att.id}-${Date.now()}`,
+                        filename: att.filename,
+                        contentType: att.contentType || blob.type || 'application/octet-stream',
+                        sizeBytes: Number(att.sizeBytes) || blob.size,
+                        contentBase64,
+                    };
+                } catch (err) {
+                    console.warn('전달/임시저장 첨부파일 로드 실패:', att.filename, err);
+                    return null;
+                }
+            }),
+        );
+        return loaded.filter((item): item is LocalAttachment => item !== null);
+    };
+
     const loadInitialMail = async (mailId: string, mode: string | null) => {
         try {
             setLoadingInitial(true);
@@ -562,6 +602,13 @@ function ComposeMailContent() {
                 }
                 setSubject(mail.subject || '');
                 setBodyHtml(mailBodyHtml);
+            }
+
+            if (mode === 'forward' || !mode) {
+                const loadedAtts = await loadMailAttachments(mail);
+                if (loadedAtts.length > 0) {
+                    setAttachments(loadedAtts);
+                }
             }
         } catch (err: any) {
             console.error('기존 메일 로드 실패:', err);

@@ -918,7 +918,7 @@ pub async fn download_drive_file(
     if let Ok(ct) = HeaderValue::from_str(&mime_type) {
         headers.insert(header::CONTENT_TYPE, ct);
     }
-    let disposition = format!("attachment; filename=\"{}\"", name.replace('"', "_"));
+    let disposition = crate::routes::mail::build_content_disposition("attachment", &name);
     if let Ok(cd) = HeaderValue::from_str(&disposition) {
         headers.insert(header::CONTENT_DISPOSITION, cd);
     }
@@ -2033,7 +2033,7 @@ fn build_file_stream_response(
 ) -> Result<axum::response::Response, AppError> {
     let total_len = bytes.len();
     let disp_type = if inline { "inline" } else { "attachment" };
-    let disposition = format!("{disp_type}; filename=\"{}\"", name.replace('"', "_"));
+    let disposition = crate::routes::mail::build_content_disposition(disp_type, &name);
 
     if let Some(rh) = range_header {
         match parse_http_range(rh, total_len) {

@@ -8,7 +8,7 @@ use axum::response::Response;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
-use lettre::{Message, SmtpTransport, Transport};
+use lettre::{Message, Transport};
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use utoipa::ToSchema;
@@ -525,6 +525,39 @@ pub async fn download_raw(
     Ok(resp)
 }
 
+pub(crate) fn build_content_disposition(disp_type: &str, filename: &str) -> String {
+    let ascii_fallback: String = filename
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() && c != '"' && c != '\\' && c != ';' {
+                c
+            } else if c == ' ' {
+                ' '
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let ascii_fallback = ascii_fallback.trim();
+    let ascii_fallback = if ascii_fallback.is_empty() {
+        "attachment"
+    } else {
+        ascii_fallback
+    };
+
+    let mut utf8_encoded = String::with_capacity(filename.len() * 3);
+    for &b in filename.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            utf8_encoded.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(utf8_encoded, "%{b:02X}");
+        }
+    }
+
+    format!("{disp_type}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{utf8_encoded}")
+}
+
 #[utoipa::path(
     get,
     path = "/api/mails/{id}/attachments/{attachment_id}",
@@ -541,9 +574,10 @@ pub async fn download_attachment(
         "SELECT a.`filename`, a.`content_type`, a.`storage_path`
          FROM `mail_attachment` a
          INNER JOIN `user_mail` um ON um.`message_id` = a.`message_id`
-         WHERE um.`user_id` = ? AND a.`message_id` = ? AND a.`id` = ? LIMIT 1",
+         WHERE um.`user_id` = ? AND (a.`message_id` = ? OR um.`id` = ?) AND a.`id` = ? LIMIT 1",
     )
     .bind(&user.id)
+    .bind(&id)
     .bind(&id)
     .bind(&attachment_id)
     .fetch_optional(&state.db)
@@ -562,13 +596,17 @@ pub async fn download_attachment(
         .await
         .map_err(|_| AppError::NotFound("첨부파일이 스토리지에 존재하지 않습니다.".to_string()))?;
 
+    let safe_ct = if header::HeaderValue::from_str(&content_type).is_ok() {
+        content_type.as_str()
+    } else {
+        "application/octet-stream"
+    };
+    let content_disposition = build_content_disposition("attachment", &filename);
+
     let resp = Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(
-            header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{filename}\""),
-        )
+        .header(header::CONTENT_TYPE, safe_ct)
+        .header(header::CONTENT_DISPOSITION, content_disposition)
         .body(Body::from(bytes))
         .map_err(|e| AppError::Internal(e.to_string()))?;
 
@@ -699,28 +737,44 @@ pub async fn send_mail(
     };
 
     let eml_bytes = {
-        let from_mb: Mailbox = format!("{} <{}>", user.name, user.email)
+        let from_addr: lettre::Address = user
+            .email
+            .trim()
             .parse()
             .map_err(|e| AppError::BadRequest(format!("발신자 주소 오류: {e}")))?;
+        let from_name = user.name.trim();
+        let from_mb = Mailbox::new(
+            (!from_name.is_empty()).then(|| from_name.to_string()),
+            from_addr,
+        );
+
+        let parse_rcpt_mailbox = |raw: &str| -> Result<Mailbox, String> {
+            let (disp, bare) = parse_addr_parts(raw);
+            let email_addr: lettre::Address = bare.trim().parse().map_err(|e| format!("{e}"))?;
+            let disp_clean = disp
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            Ok(Mailbox::new(disp_clean, email_addr))
+        };
 
         let mut builder = Message::builder().from(from_mb).subject(&final_subject);
         for addr in &dto.to {
-            let mb: Mailbox = addr
-                .trim()
-                .parse()
+            let mb = parse_rcpt_mailbox(addr)
                 .map_err(|e| AppError::BadRequest(format!("수신자 주소 오류({addr}): {e}")))?;
             builder = builder.to(mb);
         }
         if let Some(cc_list) = &dto.cc {
             for addr in cc_list {
-                if let Ok(mb) = addr.trim().parse::<Mailbox>() {
+                if let Ok(mb) = parse_rcpt_mailbox(addr) {
                     builder = builder.cc(mb);
                 }
             }
         }
         if let Some(bcc_list) = &dto.bcc {
             for addr in bcc_list {
-                if let Ok(mb) = addr.trim().parse::<Mailbox>() {
+                if let Ok(mb) = parse_rcpt_mailbox(addr) {
                     builder = builder.bcc(mb);
                 }
             }
@@ -816,31 +870,52 @@ pub async fn send_mail(
         }
     }
 
-    let relay_host: Option<String> = sqlx::query_scalar(
-        "SELECT `value` FROM `system_settings` WHERE `key` = 'SMTP_RELAY_HOST' LIMIT 1",
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
-
     let mut send_status = "PROCESSED";
     let mut failure_reason: Option<String> = None;
 
     if has_external {
-        if let Some(host) = relay_host.filter(|h| !h.trim().is_empty()) {
-            if let Ok(mailer) = SmtpTransport::relay(&host) {
+        match crate::services::smtp_relay::resolve_outbound_transport(&state).await {
+            Ok(Some(mailer)) => {
                 let env_from: Option<lettre::Address> = user.email.parse().ok();
                 let env_to: Vec<lettre::Address> = all_rcpts_lower
                     .iter()
                     .filter_map(|s| s.parse().ok())
                     .collect();
-                if let Ok(env) = lettre::address::Envelope::new(env_from, env_to) {
-                    if let Err(e) = mailer.build().send_raw(&env, &eml_bytes) {
+                match lettre::address::Envelope::new(env_from, env_to) {
+                    Ok(env) => {
+                        let raw_bytes = eml_bytes.clone();
+                        let send_res = tokio::task::spawn_blocking(move || {
+                            mailer.send_raw(&env, &raw_bytes)
+                        })
+                        .await;
+                        match send_res {
+                            Ok(Ok(_)) => {}
+                            Ok(Err(e)) => {
+                                tracing::warn!("외부 메일 발송 실패 (msg_id={msg_id}): {e}");
+                                send_status = "FAILED";
+                                failure_reason = Some(e.to_string());
+                            }
+                            Err(e) => {
+                                tracing::warn!("외부 메일 발송 태스크 실패 (msg_id={msg_id}): {e}");
+                                send_status = "FAILED";
+                                failure_reason = Some(e.to_string());
+                            }
+                        }
+                    }
+                    Err(e) => {
                         send_status = "FAILED";
-                        failure_reason = Some(e.to_string());
+                        failure_reason = Some(format!("SMTP 봉투 생성 실패: {e}"));
                     }
                 }
+            }
+            Ok(None) => {
+                send_status = "FAILED";
+                failure_reason = Some("외부 릴레이 및 Haraka MTA가 모두 비활성화되어 있습니다.".to_string());
+            }
+            Err(e) => {
+                tracing::warn!("SMTP 릴레이 설정 구성 실패 (msg_id={msg_id}): {e}");
+                send_status = "FAILED";
+                failure_reason = Some(e);
             }
         }
     }

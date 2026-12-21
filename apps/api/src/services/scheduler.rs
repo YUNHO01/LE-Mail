@@ -128,15 +128,43 @@ pub fn start_background_schedulers(state: AppState) {
                             } else {
                                 format!("\r\n장소: {location}")
                             };
-                            let eml = format!(
-                                "From: LEMail Calendar <noreply@lemail.local>\r\nTo: <{user_email}>\r\nSubject: {subj}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n일정 '{title}' 시작 알림입니다.\r\n시작 시각: {start_str}{loc_line}\r\n"
-                            );
+                            let eml_bytes = user_email
+                                .trim()
+                                .parse::<lettre::Address>()
+                                .ok()
+                                .and_then(|to_addr| {
+                                    "noreply@lemail.local"
+                                        .parse::<lettre::Address>()
+                                        .ok()
+                                        .map(|from_addr| (from_addr, to_addr))
+                                })
+                                .and_then(|(from_addr, to_addr)| {
+                                    lettre::Message::builder()
+                                        .from(lettre::message::Mailbox::new(
+                                            Some("LEMail Calendar".to_string()),
+                                            from_addr,
+                                        ))
+                                        .to(lettre::message::Mailbox::new(None, to_addr))
+                                        .subject(&subj)
+                                        .header(lettre::message::header::ContentType::TEXT_PLAIN)
+                                        .body(format!(
+                                            "일정 '{title}' 시작 알림입니다.\r\n시작 시각: {start_str}{loc_line}\r\n"
+                                        ))
+                                        .ok()
+                                        .map(|m| m.formatted())
+                                })
+                                .unwrap_or_else(|| {
+                                    format!(
+                                        "From: LEMail Calendar <noreply@lemail.local>\r\nTo: <{user_email}>\r\nSubject: {subj}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n일정 '{title}' 시작 알림입니다.\r\n시작 시각: {start_str}{loc_line}\r\n"
+                                    )
+                                    .into_bytes()
+                                });
                             let storage = st_cal.storage_service().await;
                             let eml_key = crate::services::storage::StorageService::tenant_eml_key(
                                 crate::db::DEFAULT_TENANT_ID,
                                 &msg_id,
                             );
-                            if let Ok(eml_storage_path) = storage.put_object(&eml_key, eml.as_bytes(), "message/rfc822").await {
+                            if let Ok(eml_storage_path) = storage.put_object(&eml_key, &eml_bytes, "message/rfc822").await {
                                 let _ = sqlx::query(
                                     "INSERT INTO `mail_message` (`id`, `direction`, `sender`, `subject`, `raw_file_path`, `status`) VALUES (?, 'INBOUND', 'noreply@lemail.local', ?, ?, 'PROCESSED')",
                                 )

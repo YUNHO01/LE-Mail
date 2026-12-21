@@ -9,6 +9,7 @@ pub mod scheduler;
 pub mod secure_mail;
 pub mod seed;
 pub mod smtp_ingestion;
+pub mod smtp_relay;
 pub mod storage;
 pub mod webauthn;
 pub mod webpush;
