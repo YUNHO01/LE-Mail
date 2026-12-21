@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
@@ -36,6 +37,7 @@ export const MailFolderTree: React.FC<MailFolderTreeProps> = ({ onSelectFolder }
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
   // 모달 상태 (새 폴더 생성)
+  const [mounted, setMounted] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [targetParentFolder, setTargetParentFolder] = useState<MailFolderDto | null>(null);
   const [newFolderName, setNewFolderName] = useState('');
@@ -48,6 +50,7 @@ export const MailFolderTree: React.FC<MailFolderTreeProps> = ({ onSelectFolder }
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    setMounted(true);
     return () => {
       if (autoExpandTimerRef.current) clearTimeout(autoExpandTimerRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -617,82 +620,88 @@ export const MailFolderTree: React.FC<MailFolderTreeProps> = ({ onSelectFolder }
       </div>
 
       {/* 새 편지함 생성 모달 */}
-      {createModalOpen && (
-        <div className="!mt-0 fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-black/[0.08] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-black/[0.08] px-5 py-3.5 bg-[#f5f5f7]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3] shrink-0">
-                  <Folder className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-[14px] font-semibold text-[#1d1d1f] truncate">새 편지함 만들기</h3>
-                  <p className="text-[11px] text-[#86868b] truncate">
-                    상위: <span className="text-[#0071e3] font-medium">{targetParentFolder?.name}</span>
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition shrink-0"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateFolder}>
-              <div className="p-5">
-                <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
-                  <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
-                    편지함 정보
+      {mounted &&
+        createModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/25 backdrop-blur-[2px] p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white border border-black/[0.08] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between border-b border-black/[0.08] px-5 py-3.5 bg-[#f5f5f7]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3] shrink-0">
+                    <Folder className="h-4 w-4" />
                   </div>
-                  <div className="px-4 py-2.5 flex items-center gap-3">
-                    <label className="text-[#86868b] text-xs w-16 shrink-0">이름</label>
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      placeholder="예: 프로젝트 A, 영수증"
-                      value={newFolderName}
-                      onChange={(e) => setNewFolderName(e.target.value)}
-                      className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
-                    />
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-semibold text-[#1d1d1f] truncate">새 편지함 만들기</h3>
+                    <p className="text-[11px] text-[#86868b] truncate">
+                      상위: <span className="text-[#0071e3] font-medium">{targetParentFolder?.name}</span>
+                    </p>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex justify-end gap-2 px-5 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+                  className="rounded-lg p-1.5 text-[#86868b] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition shrink-0"
                 >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating || !newFolderName.trim()}
-                  className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ed] active:scale-[0.98] disabled:opacity-50 transition"
-                >
-                  {creating ? '생성 중...' : '만들기'}
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              <form onSubmit={handleCreateFolder}>
+                <div className="p-5">
+                  <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
+                    <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
+                      편지함 정보
+                    </div>
+                    <div className="px-4 py-2.5 flex items-center gap-3">
+                      <label className="text-[#86868b] text-xs w-16 shrink-0">이름</label>
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        placeholder="예: 프로젝트 A, 영수증"
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 px-5 py-3.5 bg-[#f5f5f7]/70 border-t border-black/[0.08]">
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(false)}
+                    className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creating || !newFolderName.trim()}
+                    className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white shadow-xs hover:bg-[#0077ed] active:scale-[0.98] disabled:opacity-50 transition"
+                  >
+                    {creating ? '생성 중...' : '만들기'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* 드래그 앤 드롭 이동 완료 토스트 */}
-      {dropToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#1d1d1f] px-4 py-2.5 text-xs font-medium text-white shadow-xl"
-        >
-          {dropToast}
-        </div>
-      )}
+      {mounted &&
+        dropToast &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-5 right-5 z-[60] rounded-xl bg-[#1d1d1f] px-4 py-2.5 text-xs font-medium text-white shadow-xl"
+          >
+            {dropToast}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

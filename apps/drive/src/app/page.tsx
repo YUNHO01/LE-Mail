@@ -22,7 +22,7 @@ export default function DriveHomePage() {
   const [shareItem, setShareItem] = useState<DriveItem | null>(null);
 
   const handleUploadFiles = useCallback(
-    (files: FileList | File[], parentId: string | null, scope: 'MY' | 'TEAM') => {
+    (files: FileList | File[], parentId: string | null, scope: 'MY') => {
       const list = Array.from(files);
       const newTasks: UploadTaskItem[] = list.map((file) => ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,

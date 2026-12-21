@@ -4,7 +4,6 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../../contexts/AuthContext';
 import { DriveSidebar } from './DriveSidebar';
-import { DriveHeader } from './DriveHeader';
 
 const STANDALONE_PREFIXES = ['/login', '/offline', '/s/'];
 
@@ -15,6 +14,12 @@ export const DriveShell: React.FC<{ children: React.ReactNode }> = ({ children }
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const isStandalone = STANDALONE_PREFIXES.some((p) => pathname.startsWith(p));
+
+  useEffect(() => {
+    const onToggle = () => setSidebarOpen((v) => !v);
+    window.addEventListener('drive:toggle-sidebar', onToggle);
+    return () => window.removeEventListener('drive:toggle-sidebar', onToggle);
+  }, []);
 
   useEffect(() => {
     if (!isStandalone && !isLoading && !isAuthenticated) {
@@ -46,9 +51,6 @@ export const DriveShell: React.FC<{ children: React.ReactNode }> = ({ children }
         <DriveSidebar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Suspense fallback={<div className="h-12 shrink-0 border-b border-black/[0.08]" />}>
-          <DriveHeader sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
-        </Suspense>
         <main className="min-h-0 flex-1 overflow-y-auto bg-white">{children}</main>
       </div>
     </div>

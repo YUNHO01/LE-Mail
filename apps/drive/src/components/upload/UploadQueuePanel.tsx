@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { driveApi } from '../../lib/driveApi';
 import {
   X,
@@ -18,7 +18,7 @@ export interface UploadTaskItem {
   id: string;
   file: File;
   parentId: string | null;
-  scope: 'MY' | 'TEAM';
+  scope: 'MY';
   status: 'queued' | 'uploading' | 'paused' | 'completed' | 'error' | 'cancelled';
   progress: number;
   error?: string;
@@ -30,6 +30,7 @@ export interface UploadTaskItem {
 
 const CHUNK_THRESHOLD_BYTES = 5 * 1024 * 1024; // 5 MiB
 const DEFAULT_CHUNK_SIZE = 5 * 1024 * 1024;
+const AUTO_CLOSE_DELAY_MS = 3000;
 
 interface UploadQueuePanelProps {
   tasks: UploadTaskItem[];
@@ -133,6 +134,19 @@ export const UploadQueuePanel: React.FC<UploadQueuePanelProps> = ({
   onRetryTask,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (tasks.length === 0) return;
+    const allFinished = tasks.every(
+      (t) => t.status === 'completed' || t.status === 'cancelled',
+    );
+    if (!allFinished) return;
+
+    const timer = setTimeout(() => {
+      setTasks([]);
+    }, AUTO_CLOSE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [tasks, setTasks]);
 
   if (tasks.length === 0) return null;
 

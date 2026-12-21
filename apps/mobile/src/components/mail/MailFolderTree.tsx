@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
@@ -35,10 +36,15 @@ export const MailFolderTree: React.FC<MailFolderTreeProps> = ({ onSelectFolder }
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
   // 모달 상태 (새 폴더 생성)
+  const [mounted, setMounted] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [targetParentFolder, setTargetParentFolder] = useState<MailFolderDto | null>(null);
   const [newFolderName, setNewFolderName] = useState('');
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const loadFolders = async () => {
     if (!isAuthenticated) return;
@@ -566,50 +572,53 @@ export const MailFolderTree: React.FC<MailFolderTreeProps> = ({ onSelectFolder }
       </div>
 
       {/* 새 편지함 생성 모달 */}
-      {createModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-slate-900 mb-1">새 편지함 만들기</h3>
-            <p className="text-xs text-slate-500 mb-4">
-              상위 편지함: <span className="text-sky-600 font-semibold">{targetParentFolder?.name}</span>
-            </p>
+      {mounted &&
+        createModalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-6 shadow-2xl">
+              <h3 className="text-base font-bold text-slate-900 mb-1">새 편지함 만들기</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                상위 편지함: <span className="text-sky-600 font-semibold">{targetParentFolder?.name}</span>
+              </p>
 
-            <form onSubmit={handleCreateFolder}>
-              <div className="mb-5">
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  편지함 이름
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="예: 프로젝트 A, 영수증"
-                  value={newFolderName}
-                  onChange={(e) => setNewFolderName(e.target.value)}
-                  className="w-full rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-1 focus:ring-sky-500"
-                />
-              </div>
+              <form onSubmit={handleCreateFolder}>
+                <div className="mb-5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    편지함 이름
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    placeholder="예: 프로젝트 A, 영수증"
+                    value={newFolderName}
+                    onChange={(e) => setNewFolderName(e.target.value)}
+                    className="w-full rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-sky-500 focus:bg-white focus:ring-1 focus:ring-sky-500"
+                  />
+                </div>
 
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCreateModalOpen(false)}
-                  className="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
-                >
-                  취소
-                </button>
-                <button
-                  type="submit"
-                  disabled={creating || !newFolderName.trim()}
-                  className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50 transition"
-                >
-                  {creating ? '생성 중...' : '만들기'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(false)}
+                    className="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creating || !newFolderName.trim()}
+                    className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50 transition"
+                  >
+                    {creating ? '생성 중...' : '만들기'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

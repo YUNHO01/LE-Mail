@@ -7,6 +7,7 @@ import type {
   DriveUploadPartResponse,
   DriveSingleUploadRequest,
   UserDriveQuotaSummary,
+  DepartmentDto,
 } from '@lemail/shared-types';
 
 export interface DriveBreadcrumb {
@@ -59,9 +60,22 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const driveApi = {
   getQuota: () => requestJson<UserDriveQuotaSummary>('/api/drive/quota'),
 
+  listUsers: () =>
+    requestJson<
+      {
+        id: string;
+        name: string;
+        email: string;
+        company?: string | null;
+        department?: string | null;
+      }[]
+    >('/api/desk/users'),
+
+  listDepartments: () => requestJson<DepartmentDto[]>('/api/org/departments'),
+
   listItems: (params: {
     parentId?: string | null;
-    scope?: 'MY' | 'TEAM';
+    scope?: 'MY';
     sortBy?: 'name' | 'size' | 'updatedAt';
     sortDir?: 'asc' | 'desc';
     itemType?: 'FOLDER' | 'FILE';
@@ -85,7 +99,7 @@ export const driveApi = {
   listSharedWithMe: () => requestJson<DriveItem[]>('/api/drive/shared-with-me'),
   listTrash: () => requestJson<DriveItem[]>('/api/drive/trash'),
 
-  createFolder: (name: string, parentId?: string | null, scope: 'MY' | 'TEAM' = 'MY') =>
+  createFolder: (name: string, parentId?: string | null, scope: 'MY' = 'MY') =>
     requestJson<DriveItem>('/api/drive/folders', {
       method: 'POST',
       body: JSON.stringify({ name, parentId: parentId || null, scope }),

@@ -423,6 +423,126 @@
         ]
       }
     },
+    "/api/admin/drive/summary": {
+      "get": {
+        "tags": [
+          "AdminDrive"
+        ],
+        "operationId": "get_admin_drive_summary",
+        "responses": {
+          "200": {
+            "description": "테넌트 드라이브 사용량 요약",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDriveSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/drive/users": {
+      "get": {
+        "tags": [
+          "AdminDrive"
+        ],
+        "operationId": "list_admin_drive_users",
+        "responses": {
+          "200": {
+            "description": "사용자별 드라이브 용량 목록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminDriveUserQuotaDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/drive/users/bulk-quota": {
+      "post": {
+        "tags": [
+          "AdminDrive"
+        ],
+        "operationId": "bulk_update_admin_user_drive_quota",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkUpdateUserDriveQuotaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "선택 사용자 드라이브 용량 상한 일괄 수정 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/drive/users/{userId}/quota": {
+      "patch": {
+        "tags": [
+          "AdminDrive"
+        ],
+        "operationId": "update_admin_user_drive_quota",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "사용자 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserDriveQuotaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "사용자 드라이브 용량 상한 수정 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/facilities": {
       "get": {
         "tags": [
@@ -8454,6 +8574,996 @@
         ]
       }
     },
+    "/api/drive/files/upload": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "upload_single_file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SingleUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "단일 소용량 파일 업로드 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "스토리지 용량 한도 초과"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/files/{id}/content": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "stream_drive_file_content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 파일 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "전체 파일 스트리밍"
+          },
+          "206": {
+            "description": "HTTP Range 부분 스트리밍"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/files/{id}/download": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "download_drive_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 파일 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "드라이브 파일 다운로드"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/folders": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "create_drive_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFolderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "폴더 생성 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "list_drive_items",
+        "responses": {
+          "200": {
+            "description": "드라이브 항목 목록 및 Breadcrumb 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/recent": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "list_recent_drive_items",
+        "responses": {
+          "200": {
+            "description": "최근 수정 항목 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DriveItemDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/copy": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "copy_drive_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 파일 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyDriveItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "파일 복사 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/move": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "move_drive_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveDriveItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "항목 이동 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/permanent": {
+      "delete": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "permanent_delete_drive_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "영구 삭제 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/public-links": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "list_drive_public_links",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "외부 공개 링크 목록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DrivePublicLinkDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "create_drive_public_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePublicLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "외부 공개 링크 생성 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrivePublicLinkDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/public-links/{linkId}": {
+      "delete": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "delete_drive_public_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "description": "공개 링크 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "공개 링크 비활성화 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/rename": {
+      "patch": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "rename_drive_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameDriveItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "이름 변경 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/restore": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "restore_drive_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "휴지통 복원 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/shares": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "list_drive_item_shares",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "공유 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DriveShareDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "upsert_drive_item_share",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertDriveShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "내부 공유 부여/갱신 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveShareDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/shares/{shareId}": {
+      "delete": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "delete_drive_item_share",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "shareId",
+            "in": "path",
+            "description": "공유 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "공유 해제 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/star": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "toggle_drive_item_star",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToggleStarRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "즐겨찾기 상태 변경 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/items/{id}/trash": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "trash_drive_item",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "드라이브 항목 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "휴지통 이동 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/quota": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "get_my_drive_quota",
+        "responses": {
+          "200": {
+            "description": "사용자 및 테넌트 드라이브 용량 요약 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDriveQuotaSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/shared-with-me": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "list_shared_with_me",
+        "responses": {
+          "200": {
+            "description": "나에게 공유된 항목 목록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DriveItemDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/trash": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "list_drive_trash",
+        "responses": {
+          "200": {
+            "description": "휴지통 항목 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DriveItemDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "empty_drive_trash",
+        "responses": {
+          "200": {
+            "description": "휴지통 비우기 성공"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/uploads/init": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "init_chunked_upload",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "분할 업로드 세션 초기화 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InitUploadResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "스토리지 용량 한도 초과"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/uploads/{sessionId}": {
+      "delete": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "abort_chunked_upload",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "description": "업로드 세션 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "업로드 세션 취소 및 임시 파일 정리"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/uploads/{sessionId}/complete": {
+      "post": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "complete_chunked_upload",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "description": "업로드 세션 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CompleteUploadRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "분할 업로드 병합 및 파일 등록 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveItemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/drive/uploads/{sessionId}/parts/{partNumber}": {
+      "put": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "upload_chunk_part",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "description": "업로드 세션 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "partNumber",
+            "in": "path",
+            "description": "청크 파트 번호 (1-based)",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "청크 파트 업로드 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadPartResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -11070,6 +12180,61 @@
         ]
       }
     },
+    "/api/public/drive/{token}": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "get_public_drive_link_info",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "공개 링크 토큰",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "공개 링크 메타데이터 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDriveLinkInfoDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/drive/{token}/download": {
+      "get": {
+        "tags": [
+          "Drive"
+        ],
+        "operationId": "download_public_drive_link",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "공개 링크 토큰",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "공개 링크 파일 다운로드/스트리밍"
+          }
+        }
+      }
+    },
     "/api/public/visitors/pass/{token}": {
       "get": {
         "tags": [
@@ -12111,6 +13276,86 @@
             "type": "string"
           },
           "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "AdminDriveSummaryDto": {
+        "type": "object",
+        "required": [
+          "totalUsedBytes",
+          "totalFileCount",
+          "tenantStorageUsedBytes",
+          "usageRatioPercent",
+          "usersWithCustomQuotaCount"
+        ],
+        "properties": {
+          "tenantStorageLimitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "tenantStorageUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalFileCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "usageRatioPercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "usersWithCustomQuotaCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AdminDriveUserQuotaDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "driveUsedBytes",
+          "isActive"
+        ],
+        "properties": {
+          "departmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "driveQuotaBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "driveUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -13249,6 +14494,27 @@
           }
         }
       },
+      "BulkUpdateUserDriveQuotaRequest": {
+        "type": "object",
+        "required": [
+          "userIds"
+        ],
+        "properties": {
+          "driveQuotaBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "CalendarDto": {
         "type": "object",
         "required": [
@@ -13429,6 +14695,17 @@
           }
         }
       },
+      "CompleteUploadRequest": {
+        "type": "object",
+        "properties": {
+          "checksumSha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ContactDto": {
         "type": "object",
         "required": [
@@ -13540,6 +14817,23 @@
           },
           "source": {
             "type": "string"
+          }
+        }
+      },
+      "CopyDriveItemRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetParentId": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -14619,6 +15913,29 @@
           }
         }
       },
+      "CreateFolderRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CreateMailFolderDto": {
         "type": "object",
         "required": [
@@ -14758,6 +16075,37 @@
             "format": "int64"
           },
           "storageOverrideMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreatePublicLinkRequest": {
+        "type": "object",
+        "properties": {
+          "allowDownload": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "maxDownloads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "password": {
             "type": [
               "string",
               "null"
@@ -15851,6 +17199,240 @@
           }
         }
       },
+      "DriveBreadcrumbDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DriveItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "ownerId",
+          "scope",
+          "itemType",
+          "name",
+          "sizeBytes",
+          "isStarred",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "checksumSha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isStarred": {
+            "type": "boolean"
+          },
+          "itemType": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storageKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "trashedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DriveListResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "breadcrumbs"
+        ],
+        "properties": {
+          "breadcrumbs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveBreadcrumbDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriveItemDto"
+            }
+          }
+        }
+      },
+      "DrivePublicLinkDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "itemId",
+          "token",
+          "hasPassword",
+          "downloadCount",
+          "allowDownload",
+          "isActive",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "allowDownload": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "downloadCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "maxDownloads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DriveShareDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "itemId",
+          "targetType",
+          "targetId",
+          "permission",
+          "sharedBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "sharedBy": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "DynamicClientRegisterRequest": {
         "type": "object",
         "required": [
@@ -16847,6 +18429,86 @@
           }
         }
       },
+      "InitUploadRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "totalSize"
+        ],
+        "properties": {
+          "chunkSize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "totalSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InitUploadResponse": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "fileName",
+          "totalSize",
+          "chunkSize",
+          "totalChunks",
+          "status",
+          "expiresAt"
+        ],
+        "properties": {
+          "chunkSize": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "totalChunks": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "LoginDto": {
         "type": "object",
         "required": [
@@ -17067,6 +18729,17 @@
             ],
             "format": "int64"
           },
+          "targetParentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MoveDriveItemRequest": {
+        "type": "object",
+        "properties": {
           "targetParentId": {
             "type": [
               "string",
@@ -17384,6 +19057,47 @@
           },
           "termId": {
             "type": "string"
+          }
+        }
+      },
+      "PublicDriveLinkInfoDto": {
+        "type": "object",
+        "required": [
+          "itemName",
+          "itemType",
+          "sizeBytes",
+          "hasPassword",
+          "allowDownload"
+        ],
+        "properties": {
+          "allowDownload": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "itemType": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -17887,6 +19601,17 @@
           }
         }
       },
+      "RenameDriveItemRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ReorderBoardsDto": {
         "type": "object",
         "required": [
@@ -18183,6 +19908,39 @@
           },
           "useSignature": {
             "type": "boolean"
+          }
+        }
+      },
+      "SingleUploadRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "contentBase64"
+        ],
+        "properties": {
+          "contentBase64": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -18700,6 +20458,17 @@
           "emoji": {
             "type": [
               "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ToggleStarRequest": {
+        "type": "object",
+        "properties": {
+          "isStarred": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -19792,6 +21561,18 @@
           }
         }
       },
+      "UpdateUserDriveQuotaRequest": {
+        "type": "object",
+        "properties": {
+          "driveQuotaBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "UpdateUserDto": {
         "type": "object",
         "properties": {
@@ -20008,6 +21789,31 @@
           }
         }
       },
+      "UploadPartResponse": {
+        "type": "object",
+        "required": [
+          "sessionId",
+          "partNumber",
+          "etag",
+          "uploadedPartsCount"
+        ],
+        "properties": {
+          "etag": {
+            "type": "string"
+          },
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "uploadedPartsCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "UpsertDeskMemberDto": {
         "type": "object",
         "required": [
@@ -20019,6 +21825,27 @@
             "type": "string"
           },
           "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "UpsertDriveShareRequest": {
+        "type": "object",
+        "required": [
+          "targetType",
+          "targetId"
+        ],
+        "properties": {
+          "permission": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "targetType": {
             "type": "string"
           }
         }
@@ -20063,6 +21890,41 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "UserDriveQuotaSummaryDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "driveUsedBytes",
+          "tenantStorageUsedBytes"
+        ],
+        "properties": {
+          "driveQuotaBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "driveUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tenantStorageLimitBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "tenantStorageUsedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "string"
           }
         }
       },
@@ -21386,6 +23248,14 @@
     {
       "name": "Desk",
       "description": "업무 데스크 칸반 보드 및 협업 관리"
+    },
+    {
+      "name": "Drive",
+      "description": "기업용 클라우드 드라이브 및 대용량 분할 업로드"
+    },
+    {
+      "name": "AdminDrive",
+      "description": "관리자 드라이브 사용량 조회 및 사용자별 용량 지정"
     },
     {
       "name": "Board",

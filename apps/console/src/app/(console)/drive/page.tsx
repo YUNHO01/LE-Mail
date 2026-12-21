@@ -331,60 +331,109 @@ export default function ConsoleDrivePage() {
       <ConsoleModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={isBulkMode ? `선택 사용자(${selectedIds.length}명) 용량 일괄 지정` : `${targetUser?.name} 드라이브 용량 지정`}
-      >
-        <form onSubmit={handleSaveQuota} className="space-y-4">
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="radio"
-                name="quotaMode"
-                checked={quotaMode === 'inherit'}
-                onChange={() => setQuotaMode('inherit')}
-              />
-              <span>테넌트 통합 한도 공유 (개별 상한 해제)</span>
-            </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
-              <input
-                type="radio"
-                name="quotaMode"
-                checked={quotaMode === 'custom'}
-                onChange={() => setQuotaMode('custom')}
-              />
-              <span>개별 용량 상한 지정 (GB)</span>
-            </label>
-          </div>
-
-          {quotaMode === 'custom' && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-600">최대 허용 용량 (GB)</label>
-              <input
-                type="number"
-                step="0.1"
-                min="0.1"
-                value={quotaGbInput}
-                onChange={(e) => setQuotaGbInput(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#0071e3]"
-              />
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
+        closeDisabled={saving}
+        maxWidthClass="max-w-md"
+        icon={<HardDrive className="h-4 w-4" />}
+        title={
+          isBulkMode
+            ? `선택 사용자(${selectedIds.length}명) 용량 일괄 지정`
+            : `${targetUser?.name ?? ''} 드라이브 용량 지정`
+        }
+        subtitle={
+          isBulkMode
+            ? '선택한 사용자들의 드라이브 저장 용량 정책을 일괄 변경합니다.'
+            : targetUser?.email
+        }
+        footer={
+          <>
             <button
               type="button"
+              disabled={saving}
               onClick={() => setModalOpen(false)}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] disabled:opacity-50 transition"
             >
               취소
             </button>
             <button
               type="submit"
+              form="console-drive-quota-form"
               disabled={saving}
-              className="rounded-xl bg-[#0071e3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0062c4] disabled:opacity-50"
+              className="rounded-lg bg-[#0071e3] px-5 py-2 text-xs font-medium text-white hover:bg-[#0077ed] shadow-xs transition active:scale-[0.98] disabled:opacity-50"
             >
               {saving ? '저장 중...' : '저장'}
             </button>
+          </>
+        }
+      >
+        <form id="console-drive-quota-form" onSubmit={handleSaveQuota} className="p-6 space-y-4">
+          <div className="space-y-2.5">
+            <label
+              className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition ${
+                quotaMode === 'inherit'
+                  ? 'border-[#0071e3] bg-[#0071e3]/[0.04] ring-1 ring-[#0071e3]/20'
+                  : 'border-black/[0.08] bg-white hover:bg-black/[0.02]'
+              }`}
+            >
+              <input
+                type="radio"
+                name="quotaMode"
+                checked={quotaMode === 'inherit'}
+                onChange={() => setQuotaMode('inherit')}
+                className="mt-0.5 h-4 w-4 accent-[#0071e3] cursor-pointer"
+              />
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-[#1d1d1f]">
+                  테넌트 통합 한도 공유 (개별 상한 해제)
+                </div>
+                <div className="text-[11px] text-[#86868b] mt-0.5">
+                  별도 제한 없이 테넌트 전체 드라이브 가용 용량을 공유합니다.
+                </div>
+              </div>
+            </label>
+
+            <label
+              className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition ${
+                quotaMode === 'custom'
+                  ? 'border-[#0071e3] bg-[#0071e3]/[0.04] ring-1 ring-[#0071e3]/20'
+                  : 'border-black/[0.08] bg-white hover:bg-black/[0.02]'
+              }`}
+            >
+              <input
+                type="radio"
+                name="quotaMode"
+                checked={quotaMode === 'custom'}
+                onChange={() => setQuotaMode('custom')}
+                className="mt-0.5 h-4 w-4 accent-[#0071e3] cursor-pointer"
+              />
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-[#1d1d1f]">
+                  개별 용량 상한 지정 (GB)
+                </div>
+                <div className="text-[11px] text-[#86868b] mt-0.5">
+                  사용자별로 최대 저장 가능한 드라이브 용량을 직접 제한합니다.
+                </div>
+              </div>
+            </label>
           </div>
+
+          {quotaMode === 'custom' && (
+            <div className="rounded-2xl bg-white border border-black/[0.08] px-4 py-3 flex items-center gap-3">
+              <label className="text-[#86868b] text-xs w-28 shrink-0">
+                최대 허용 용량 <span className="text-[#ff3b30]">*</span>
+              </label>
+              <div className="flex flex-1 items-center gap-2">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={quotaGbInput}
+                  onChange={(e) => setQuotaGbInput(e.target.value)}
+                  className="w-full rounded-lg border border-black/[0.12] bg-white px-3 py-1.5 text-[13px] text-[#1d1d1f] placeholder-[#86868b] focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20 focus:outline-none transition"
+                />
+                <span className="text-xs font-medium text-[#6e6e73] shrink-0">GB</span>
+              </div>
+            </div>
+          )}
         </form>
       </ConsoleModal>
     </div>
