@@ -14,7 +14,7 @@
 * **데이터베이스**: MySQL 8.0 for Windows (utf8mb4 인코딩)
 * **캐시 & 작업 큐**: Memurai (Redis 7 호환 엔진, `requirepass` 인증 필수)
 * **보안 백신**: ClamAV for Windows (`clamd`, TCP: 3310 첨부파일 실시간 검사)
-* **프로세스 관리**: PM2 프로세스 매니저 또는 NSSM (8대 핵심 서비스: Core API, Webmail, Admin Console, Mobile PWA, Platform Console, Desk PWA, IMAP v2 Rust 네이티브, Haraka 및 Nginx/ClamAV 백그라운드 상시화)
+* **프로세스 관리**: PM2 프로세스 매니저 또는 NSSM (9대 핵심 서비스: Core API, Webmail, Admin Console, Mobile PWA, Platform Console, Desk PWA, Drive PWA, IMAP v2 Rust 네이티브, Haraka 및 Nginx/ClamAV 백그라운드 상시화)
 
 ---
 
@@ -156,7 +156,7 @@ notepad .env
 # ==========================================
 # LEMail Production Environment Configuration
 # ==========================================
-# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400), Desk PWA(9500) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
+# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400), Desk PWA(9500), Drive PWA(9600) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
 NODE_ENV=production
 
 # 1. Database
@@ -226,7 +226,7 @@ copy C:\LEMail\ssl\privkey.pem C:\LEMail\services\haraka\config\tls_key.pem
 
 ### 7.1 공통 보안 차단 스니펫 생성 (`C:\nginx\conf\lemail-security.conf`)
 자동화 스캐너(`.env`, `.git`, `.php`, WordPress 등)의 요청이 Next.js 백엔드까지 전달되지 않도록 앞단에서 차단하는 공통 보안 규칙 파일을 생성합니다.
-> **참고**: Nginx에서 `location` 규칙은 `http` 전역이 아닌 **각 `server` 블록마다 개별 적용**되므로, 아래 7.2의 모든 HTTPS `server` 블록(`mail`, `console`, `m`, `platform`, `desk`)에 빠짐없이 `include`해야 합니다.
+> **참고**: Nginx에서 `location` 규칙은 `http` 전역이 아닌 **각 `server` 블록마다 개별 적용**되므로, 아래 7.2의 모든 HTTPS `server` 블록(`mail`, `console`, `m`, `platform`, `desk`, `drive`)에 빠짐없이 `include`해야 합니다.
 
 ```nginx
 # 1. 숨김 파일(.env, .git, .htaccess 등) 접근 전면 차단
@@ -274,7 +274,7 @@ http {
     # 1. HTTP -> HTTPS 리다이렉트
     server {
         listen 80;
-        server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com;
+        server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com drive.yourdomain.com;
         return 301 https://$host$request_uri;
     }
 
@@ -458,6 +458,42 @@ http {
             proxy_read_timeout 300s;
         }
     }
+
+    # 6. Drive PWA HTTPS (예: drive.yourdomain.com, 개인·팀 파일 저장소 및 외부 공유)
+    server {
+        listen 443 ssl;
+        http2 on;
+        server_name drive.yourdomain.com;
+
+        ssl_certificate C:/LEMail/ssl/fullchain.pem;
+        ssl_certificate_key C:/LEMail/ssl/privkey.pem;
+        ssl_protocols TLSv1.2 TLSv1.3;
+
+        include lemail-security.conf;
+
+        location / {
+            proxy_pass http://127.0.0.1:9600;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        location /api {
+            proxy_pass http://127.0.0.1:9200;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection "upgrade";
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_read_timeout 300s;
+        }
+    }
 }
 ```
 
@@ -608,6 +644,25 @@ module.exports = {
       },
     },
     {
+      name: 'lemail-drive',
+      cwd: './apps/drive',
+      script: '../../node_modules/next/dist/bin/next',
+      args: 'start -p 9600',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=2048',
+      autorestart: true,
+      max_restarts: 10,
+      restart_delay: 5000,
+      watch: false,
+      max_memory_restart: '2G',
+      time: true,
+      env: {
+        NODE_ENV: 'production',
+        PORT: 9600,
+      },
+    },
+    {
       name: 'lemail-imap',
       cwd: './services/imap',
       script: 'bin/lemail-imap.exe',
@@ -669,8 +724,9 @@ pm2 status
 │ 3  │ lemail-mobile   │ default     │ 1.6.0   │ fork    │ 12348    │ 10s    │ 0    │ online    │ 0.2%     │ 82.5 MB  │
 │ 4  │ lemail-platform │ default     │ 1.6.0   │ fork    │ 12349    │ 10s    │ 0    │ online    │ 0.1%     │ 76.8 MB  │
 │ 5  │ lemail-desk     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
-│ 5  │ lemail-imap     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 18.2 MB  │
-│ 6  │ lemail-haraka   │ default     │ 1.6.0   │ fork    │ 12351    │ 10s    │ 0    │ online    │ 0.1%     │ 72.3 MB  │
+│ 6  │ lemail-drive    │ default     │ 1.7.9   │ fork    │ 12351    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
+│ 7  │ lemail-imap     │ default     │ 1.6.0   │ fork    │ 12352    │ 10s    │ 0    │ online    │ 0.1%     │ 18.2 MB  │
+│ 8  │ lemail-haraka   │ default     │ 1.6.0   │ fork    │ 12353    │ 10s    │ 0    │ online    │ 0.1%     │ 72.3 MB  │
 └────┴─────────────────┴─────────────┴─────────┴─────────┴──────────┴────────┴──────┴───────────┴──────────┴──────────┘
 ```
 
@@ -681,7 +737,7 @@ pm2 status
 | **전체 프로세스 기동** | `pm2 start ecosystem.config.js` | 7대 서비스 일괄 등록 및 기동 |
 | **상태 확인** | `pm2 status` | CPU, 메모리, 상태, 재시작 횟수 확인 |
 | **실시간 로그 모니터링** | `pm2 logs` | 전체 서비스 실시간 스트리밍 로그 |
-| **특정 서비스 로그** | `pm2 logs lemail-api` | `lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-desk`, `lemail-imap`, `lemail-haraka` 개별 로그 |
+| **특정 서비스 로그** | `pm2 logs lemail-api` | `lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-desk`, `lemail-drive`, `lemail-imap`, `lemail-haraka` 개별 로그 |
 | **리소스 대시보드** | `pm2 monit` | 실시간 CPU 및 메모리 터미널 대시보드 |
 | **무중단 리로드** | `pm2 reload ecosystem.config.js` | 무중단 순차적 재기동 |
 | **전체 재시작** | `pm2 restart ecosystem.config.js` | 전체 프로세스 재시작 |
@@ -782,6 +838,15 @@ nssm set LEMail-Desk Description "LEMail Next.js Desk PWA Client"
 nssm set LEMail-Desk Start SERVICE_AUTO_START
 ```
 
+#### (5-3) `LEMail-Drive` 등록
+```powershell
+nssm install LEMail-Drive "C:\Program Files\nodejs\node.exe" "C:\LEMail\node_modules\next\dist\bin\next start -p 9600"
+nssm set LEMail-Drive AppDirectory "C:\LEMail\apps\drive"
+nssm set LEMail-Drive AppEnvironmentExtra "NODE_ENV=production" "PORT=9600"
+nssm set LEMail-Drive Description "LEMail Next.js Drive PWA Client"
+nssm set LEMail-Drive Start SERVICE_AUTO_START
+```
+
 #### (6) `LEMail-IMAP` 등록
 ```powershell
 # 기본 Rust v2 네이티브 바이너리 실행:
@@ -811,6 +876,8 @@ nssm start LEMail-Web
 nssm start LEMail-Console
 nssm start LEMail-Mobile
 nssm start LEMail-Platform
+nssm start LEMail-Desk
+nssm start LEMail-Drive
 nssm start LEMail-IMAP
 nssm start LEMail-Haraka
 
@@ -835,15 +902,16 @@ netsh interface portproxy add v4tov4 listenport=25 listenaddress=0.0.0.0 connect
 ```
 
 > [!IMPORTANT]
-> **내부 애플리케이션 포트(`9000~9500`) 외부 직접 노출 금지**
-> * `9000`(Web), `9100`(Console), `9200`(API), `9300`(Mobile), `9400`(Platform), `9500`(Desk) 포트는 반드시 Nginx 리버스 프록시(`80/443`)를 통해서만 접근되도록 유지하고, Windows Defender 방화벽이나 클라우드 보안 그룹에서 외부 인바운드로 직접 허용하지 마세요.
+> **내부 애플리케이션 포트(`9000~9600`) 외부 직접 노출 금지**
+> * `9000`(Web), `9100`(Console), `9200`(API), `9300`(Mobile), `9400`(Platform), `9500`(Desk), `9600`(Drive) 포트는 반드시 Nginx 리버스 프록시(`80/443`)를 통해서만 접근되도록 유지하고, Windows Defender 방화벽이나 클라우드 보안 그룹에서 외부 인바운드로 직접 허용하지 마세요.
 
 ---
 
 ## 10. 설치 후 최종 검증
 
-1. 웹 브라우저에서 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속.
+1. 웹 브라우저에서 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 드라이브(`https://drive.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속.
 2. 관리자 콘솔에서 초기 관리자 계정(`admin@yourdomain.com`, `SYSTEM_ADMIN` 권한)으로 로그인.
+3. 관리자 메뉴 ➔ **링크 관리 (`/links`)**에서 웹메일·업무 데스크·드라이브 서비스 도메인 URL 등록.
 3. 관리자 메뉴 ➔ **스팸 & 보안 관리 (`/spam-rules`)**에서 ClamAV 연결 테스트 (`127.0.0.1:3310` 성공 확인).
 4. 관리자 메뉴 ➔ **도메인 관리 (`/domains`)**에서 도메인 등록 후 **도메인 헬스체크**를 실행하여 SPF/DKIM/DMARC 및 **Spamhaus RBL 평판(미등재)** 상태 확인.
 5. 도메인 및 사서함 계정을 생성하고 메일 송수신 및 IMAP 클라이언트 연동을 확인합니다.

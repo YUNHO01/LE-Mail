@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   description: 'LE Mail SaaS 전체 테넌트 및 요금제 운영 콘솔',
   icons: {
     icon: [
+      { url: '/favicon.ico', sizes: 'any' },
       { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
       { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
     ],

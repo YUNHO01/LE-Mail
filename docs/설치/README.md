@@ -21,8 +21,8 @@ LEMail은 **사전 빌드/난독화된 배포 패키지 파일(`lemail_vX.Y.Z_*.
 모든 배포 환경에서 안정적인 운영을 위해 다음 5대 컴포넌트 구성을 준수해야 합니다:
 
 1. **Nginx 리버스 프록시**:
-   * 웹메일(9000), 관리자 콘솔(9100), 모바일 PWA(9300), 플랫폼 콘솔(9400), 업무 데스크 PWA(9500), REST API(9200) 라우팅 및 HTTPS(443) 강제 리다이렉트
-   * 대용량 첨부파일 업로드 제한 해제(`client_max_body_size 50M`)
+   * 웹메일(9000), 관리자 콘솔(9100), 모바일 PWA(9300), 플랫폼 콘솔(9400), 업무 데스크 PWA(9500), 드라이브 PWA(9600), REST API(9200) 라우팅 및 HTTPS(443) 강제 리다이렉트
+   * 대용량 첨부파일·드라이브 파일 업로드 제한 해제(`client_max_body_size 50M` 이상, 드라이브 대용량 업로드 환경에 맞게 조정)
 2. **ClamAV 안티바이러스 데몬**:
    * 첨부파일 바이러스/악성코드 실시간 검사를 위한 `clamd` TCP 포트(`3310`) 활성화
    * `freshclam` 바이러스 시그니처 최신 업데이트
@@ -55,6 +55,7 @@ LEMail은 **사전 빌드/난독화된 배포 패키지 파일(`lemail_vX.Y.Z_*.
 | **9300** | TCP | Mobile PWA | 모바일 웹메일 PWA Next.js 포트 (Nginx 프록시로만 노출) |
 | **9400** | TCP | Platform Console | SaaS 전체 테넌트 및 요금제 운영 콘솔(`apps/platform`) Next.js 포트 (Nginx 프록시로만 노출) |
 | **9500** | TCP | Desk (PWA) | 업무 데스크(`apps/desk`, 칸반·게시판·예약·방문객) Next.js PWA 포트 (Nginx 프록시로만 노출) |
+| **9600** | TCP | Drive (PWA) | 드라이브(`apps/drive`, 개인·팀 파일 저장소 및 외부 공유) Next.js PWA 포트 (Nginx 프록시로만 노출) |
 | **9200** | TCP | REST API | 백엔드 API 서비스 포트 (Nginx `/api` 프록시로만 노출) |
 | **3310** | TCP | ClamAV Daemon | ClamAV TCP 데몬 통신 포트 (로컬 내부 127.0.0.1 전용) |
 | **6379** | TCP | Redis / Memurai | 작업 큐 및 캐시 저장소 (비밀번호 인증 필수, 로컬 전용) |
@@ -77,6 +78,7 @@ LEMail은 **사전 빌드/난독화된 배포 패키지 파일(`lemail_vX.Y.Z_*.
 5. **관리자 웹 콘솔 접속 & 검증**:
    * 분리된 관리자 콘솔(`https://console.yourdomain.com` 또는 포트 `9100`) 접속 후 `SYSTEM_ADMIN` 계정 로그인.
    * **스팸 & 보안 관리 (`/spam-rules`)**에서 ClamAV 연결 테스트 실행 (정상 확인).
+   * **링크 관리 (`/links`)**에서 웹메일·업무 데스크·드라이브 서비스 도메인 URL 등록 (메뉴 간 이동 링크 연동).
    * **도메인 관리 (`/domains`)**에서 도메인 등록 후 **도메인 헬스체크**를 실행하여 SPF/DKIM/DMARC 및 **Spamhaus RBL 평판(미등재)** 상태 확인.
    * 사서함 계정 생성 후 외부 메일 송수신 테스트.
 

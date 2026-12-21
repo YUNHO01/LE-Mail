@@ -11,7 +11,7 @@
 
 * **웹 프론트엔드 & 리버스 프록시**: Nginx (HTTPS: 443, HTTP: 80 ➔ 443 자동 리다이렉트)
 * **메일 수신 & 발송**: Nginx Stream 또는 직접 바인딩 (Inbound ESMTP: 25, IMAP: 143/993, Haraka MTA: 2526)
-* **백엔드 및 웹 애플리케이션**: Node.js 20 LTS (Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Desk PWA, Haraka MTA) 및 Rust 네이티브 바이너리 (IMAP v2: `services/imap/bin/lemail-imap`)
+* **백엔드 및 웹 애플리케이션**: Node.js 20 LTS (Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Desk PWA, Drive PWA, Haraka MTA) 및 Rust 네이티브 바이너리 (IMAP v2: `services/imap/bin/lemail-imap`)
 * **인프라 저장소**: MySQL 8.0 (데이터베이스), Redis 7.x (작업 큐 & 캐시, 비밀번호 인증 필수)
 * **보안 백신**: ClamAV Daemon (`clamd`, TCP: 3310 스트리밍 실시간 첨부파일 검사)
 * **보안 암호화**: 웹 SSL (Let's Encrypt/공인 인증서), 메일 TLS (IMAP STARTTLS/IMAPS, SMTP TLS)
@@ -251,7 +251,7 @@ nano .env
 # ==========================================
 # LEMail Production Environment Configuration
 # ==========================================
-# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400), Desk PWA(9500) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
+# ※ API Core(9200), Webmail(9000), Console(9100), Mobile PWA(9300), Platform Console(9400), Desk PWA(9500), Drive PWA(9600) 포트는 ecosystem.config.js 에서 각 서비스별로 설정됩니다.
 NODE_ENV=production
 
 # 1. MySQL Database
@@ -298,7 +298,7 @@ LICENSE_FILE_PATH=/opt/lemail/license/lemail-license.lic
 
 > [!IMPORTANT]
 > **디스크 저장소 절대 경로 설정 주의사항**
-> LEMail은 Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Desk PWA, IMAP Microservice, Haraka MTA가 프로세스별로 분리 구동됩니다.
+> LEMail은 Core API, Webmail UI, Admin Console, Mobile PWA, Platform Console, Desk PWA, Drive PWA, IMAP Microservice, Haraka MTA가 프로세스별로 분리 구동됩니다.
 > 메일 본문(EML) 및 첨부파일 저장소가 각 서비스별 작업 디렉터리로 격리되지 않고 공유될 수 있도록, `MAIL_ARCHIVE_DIR`, `MAIL_ATTACHMENT_DIR`, `MAIL_SPOOL_DIR`는 반드시 `/opt/lemail/...`과 같은 **절대 경로(Absolute Path)**로 구성하십시오.
 
 ### 5.4 데이터베이스 스키마 및 초기 시드 (자동 초기화)
@@ -336,12 +336,12 @@ Rust 기반 `lemail-api`는 기동 시 MySQL 스키마 동기화 및 초기 관�
 # 1. 80 포트 점유 방지를 위해 Nginx가 실행 중인 경우 일시 정지
 sudo systemctl stop nginx 2>/dev/null || true
 
-# 2. Let's Encrypt 멀티도메인(SAN) 통합 인증서 신규 발급 (웹메일 + 관리자 콘솔 + 모바일 + 플랫폼 콘솔 + 업무 데스크 도메인, RSA 호환 체인)
-sudo certbot certonly --standalone --key-type rsa -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com -d desk.yourdomain.com
+# 2. Let's Encrypt 멀티도메인(SAN) 통합 인증서 신규 발급 (웹메일 + 관리자 콘솔 + 모바일 + 플랫폼 콘솔 + 업무 데스크 + 드라이브 도메인, RSA 호환 체인)
+sudo certbot certonly --standalone --key-type rsa -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com -d desk.yourdomain.com -d drive.yourdomain.com
 
-# 3. 기존 인증서(mail.yourdomain.com 등)에 도메인(예: platform.yourdomain.com, desk.yourdomain.com)을 추가 확장할 경우 (--expand 사용)
+# 3. 기존 인증서(mail.yourdomain.com 등)에 도메인(예: platform.yourdomain.com, desk.yourdomain.com, drive.yourdomain.com)을 추가 확장할 경우 (--expand 사용)
 #    ※ 기존 인증서에 포함된 모든 도메인을 -d 옵션으로 함께 지정해야 합니다.
-sudo certbot certonly --standalone --key-type rsa --expand -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com -d desk.yourdomain.com
+sudo certbot certonly --standalone --key-type rsa --expand -d mail.yourdomain.com -d console.yourdomain.com -d m.yourdomain.com -d platform.yourdomain.com -d desk.yourdomain.com -d drive.yourdomain.com
 ```
 * 발급 원본 경로:
   * 인증서(Full Chain): `/etc/letsencrypt/live/mail.yourdomain.com/fullchain.pem`
@@ -418,7 +418,7 @@ sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/lemail-cert-sync.sh
 
 ### 7.1 공통 보안 차단 스니펫 생성 (`/etc/nginx/snippets/lemail-security.conf`)
 자동화 스캐너(`.env`, `.git`, `.php`, WordPress 등)의 요청이 Next.js 백엔드까지 전달되지 않도록 앞단에서 차단하는 공통 보안 규칙을 먼저 생성합니다.
-> **참고**: Nginx에서 `location` 규칙은 `http` 전역이 아닌 **각 `server` 블록마다 개별 적용**되므로, 아래 7.2의 모든 HTTPS `server` 블록(`mail`, `console`, `m`, `platform`, `desk`)에 빠짐없이 `include`해야 합니다.
+> **참고**: Nginx에서 `location` 규칙은 `http` 전역이 아닌 **각 `server` 블록마다 개별 적용**되므로, 아래 7.2의 모든 HTTPS `server` 블록(`mail`, `console`, `m`, `platform`, `desk`, `drive`)에 빠짐없이 `include`해야 합니다.
 
 ```nginx
 # 1. 숨김 파일(.env, .git, .htaccess 등) 접근 전면 차단
@@ -453,7 +453,7 @@ server {
 # HTTP -> HTTPS 리다이렉트
 server {
     listen 80;
-    server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com;
+    server_name mail.yourdomain.com console.yourdomain.com m.yourdomain.com platform.yourdomain.com desk.yourdomain.com drive.yourdomain.com;
     return 301 https://$host$request_uri;
 }
 
@@ -649,6 +649,43 @@ server {
         proxy_read_timeout 300s;
     }
 }
+
+# 6. Drive PWA HTTPS (예: drive.yourdomain.com, 개인·팀 파일 저장소 및 외부 공유)
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name drive.yourdomain.com;
+
+    ssl_certificate /opt/lemail/certs/fullchain.pem;
+    ssl_certificate_key /opt/lemail/certs/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 50M;
+
+    include /etc/nginx/snippets/lemail-security.conf;
+
+    location / {
+        proxy_pass http://127.0.0.1:9600;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /api {
+        proxy_pass http://127.0.0.1:9200;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+    }
+}
 ```
 
 ```bash
@@ -659,9 +696,9 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 > [!IMPORTANT]
-> **내부 애플리케이션 포트(`9000~9500`) 외부 직접 노출 금지**
-> * `9000`(Web), `9100`(Console), `9200`(API), `9300`(Mobile), `9400`(Platform), `9500`(Desk) 포트는 반드시 Nginx 리버스 프록시(`80/443`)를 통해서만 접근되도록 구성하세요.
-> * AWS Security Group, `ufw`, `firewalld` 등 외부 방화벽에서 `9000~9500` 포트를 직접 개방하지 마세요.
+> **내부 애플리케이션 포트(`9000~9600`) 외부 직접 노출 금지**
+> * `9000`(Web), `9100`(Console), `9200`(API), `9300`(Mobile), `9400`(Platform), `9500`(Desk), `9600`(Drive) 포트는 반드시 Nginx 리버스 프록시(`80/443`)를 통해서만 접근되도록 구성하세요.
+> * AWS Security Group, `ufw`, `firewalld` 등 외부 방화벽에서 `9000~9600` 포트를 직접 개방하지 마세요.
 
 ### 7.2 메일 프로토콜 포트 25 포워딩 (Iptables 또는 Nginx Stream)
 일반 사용자로 구동되는 LEMail Inbound SMTP(`2525`)를 외부 표준 25번 포트로 연결합니다:
@@ -811,6 +848,25 @@ module.exports = {
       },
     },
     {
+      name: 'lemail-drive',
+      cwd: './apps/drive',
+      script: '../../node_modules/next/dist/bin/next',
+      args: 'start -p 9600',
+      instances: 1,
+      exec_mode: 'fork',
+      node_args: '--max-old-space-size=2048',
+      autorestart: true,
+      max_restarts: 10,
+      restart_delay: 5000,
+      watch: false,
+      max_memory_restart: '2G',
+      time: true,
+      env: {
+        NODE_ENV: 'production',
+        PORT: 9600,
+      },
+    },
+    {
       name: 'lemail-imap',
       cwd: './services/imap',
       script: 'bin/lemail-imap',
@@ -874,8 +930,9 @@ pm2 status
 │ 3  │ lemail-mobile   │ default     │ 1.6.0   │ fork    │ 12348    │ 10s    │ 0    │ online    │ 0.2%     │ 82.5 MB  │
 │ 4  │ lemail-platform │ default     │ 1.6.0   │ fork    │ 12349    │ 10s    │ 0    │ online    │ 0.1%     │ 76.8 MB  │
 │ 5  │ lemail-desk     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
-│ 5  │ lemail-imap     │ default     │ 1.6.0   │ fork    │ 12350    │ 10s    │ 0    │ online    │ 0.1%     │ 18.2 MB  │
-│ 6  │ lemail-haraka   │ default     │ 1.6.0   │ fork    │ 12351    │ 10s    │ 0    │ online    │ 0.1%     │ 72.3 MB  │
+│ 6  │ lemail-drive    │ default     │ 1.7.9   │ fork    │ 12351    │ 10s    │ 0    │ online    │ 0.1%     │ 78.4 MB  │
+│ 7  │ lemail-imap     │ default     │ 1.6.0   │ fork    │ 12352    │ 10s    │ 0    │ online    │ 0.1%     │ 18.2 MB  │
+│ 8  │ lemail-haraka   │ default     │ 1.6.0   │ fork    │ 12353    │ 10s    │ 0    │ online    │ 0.1%     │ 72.3 MB  │
 └────┴────────────────┴─────────────┴─────────┴─────────┴──────────┴────────┴──────┴───────────┴──────────┴──────────┘
 ```
 
@@ -899,7 +956,7 @@ pm2 save
 | **전체 프로세스 기동** | `pm2 start ecosystem.config.js` | 7대 서비스 일괄 등록 및 기동 |
 | **실행 상태 확인** | `pm2 status` 또는 `pm2 list` | CPU, 메모리, 업타임, 재시작 횟수 확인 |
 | **실시간 로그 모니터링** | `pm2 logs` | 전체 서비스의 통합 실시간 로그 스트리밍 |
-| **특정 서비스 로그** | `pm2 logs lemail-api` | 지정 서비스(`lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-desk`, `lemail-imap`, `lemail-haraka`) 전용 로그 |
+| **특정 서비스 로그** | `pm2 logs lemail-api` | 지정 서비스(`lemail-api`, `lemail-web`, `lemail-console`, `lemail-mobile`, `lemail-platform`, `lemail-desk`, `lemail-drive`, `lemail-imap`, `lemail-haraka`) 전용 로그 |
 | **CPU/메모리 실시간 대시보드** | `pm2 monit` | 터미널 기반 실시간 자원 모니터링 대시보드 |
 | **무중단 리로드** | `pm2 reload ecosystem.config.js` | 신규 배포 시 세션 끊김 없는 순차적 재기동 |
 | **서비스 재시작** | `pm2 restart ecosystem.config.js` | 전체 프로세스 재시작 |
@@ -1051,6 +1108,26 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
+#### (5-3) Drive PWA (`/etc/systemd/system/lemail-drive.service`)
+```ini
+[Unit]
+Description=LEMail Drive Next.js PWA Client
+After=network.target lemail-api.service
+
+[Service]
+Type=simple
+User=lemail
+WorkingDirectory=/opt/lemail/apps/drive
+Environment=NODE_ENV=production
+Environment=PORT=9600
+ExecStart=/usr/bin/node ../../node_modules/next/dist/bin/next start -p 9600
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
 #### (6) IMAP Microservice (`/etc/systemd/system/lemail-imap.service`)
 > [!NOTE]
 > 서비스 기동 전 `chmod +x /opt/lemail/services/imap/bin/lemail-imap` 실행 권한이 부여되어 있는지 확인하십시오 (`Permission denied` 오류 방지).
@@ -1100,10 +1177,10 @@ WantedBy=multi-user.target
 #### (8) 서비스 일괄 등록 및 시작
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-desk lemail-imap lemail-haraka
+sudo systemctl enable --now lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-desk lemail-drive lemail-imap lemail-haraka
 
 # 구동 상태 확인
-sudo systemctl status lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-desk lemail-imap lemail-haraka
+sudo systemctl status lemail-api lemail-web lemail-console lemail-mobile lemail-platform lemail-desk lemail-drive lemail-imap lemail-haraka
 ```
 
 ---
@@ -1129,9 +1206,10 @@ sudo firewall-cmd --reload
 
 ## 10. 설치 후 최종 검증
 
-1. **웹 브라우저 접속**: 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속 확인.
+1. **웹 브라우저 접속**: 웹메일(`https://mail.yourdomain.com`), 업무 데스크(`https://desk.yourdomain.com`), 드라이브(`https://drive.yourdomain.com`), 관리자 콘솔(`https://console.yourdomain.com`) 및 플랫폼 콘솔(`https://platform.yourdomain.com`) 접속 확인.
 2. **관리자 로그인**: 관리자 콘솔에서 `admin@yourdomain.com` 및 설정한 비밀번호로 로그인 (`SYSTEM_ADMIN` 권한 전용).
-3. **보안 및 연동 점검**:
+3. **서비스 링크 및 보안 점검**:
+   * 관리자 콘솔 ➔ **링크 관리 (`/links`)**에서 웹메일·업무 데스크·드라이브 서비스 도메인 URL을 등록합니다.
    * 관리자 콘솔 ➔ **스팸 & 보안 관리 (`/spam-rules`)** 접속.
    * **ClamAV 안티바이러스 연동 설정**에서 `127.0.0.1:3310` **"연결 테스트"** 클릭 ➔ "ClamAV 데몬 연결 성공" 확인.
    * 관리자 콘솔 ➔ **도메인 관리 (`/domains`)**에서 도메인 등록 후 **도메인 헬스체크**를 실행하여 SPF/DKIM/DMARC 및 **Spamhaus RBL 평판(미등재)** 상태를 확인합니다.
