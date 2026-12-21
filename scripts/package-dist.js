@@ -179,6 +179,19 @@ function copyRustBinaries({ serviceRelPath, destDir, pkgName, binBaseName }) {
     console.warn(`⚠️ Linux 바이너리(${binBaseName})를 찾지 못해 생략되었습니다.`);
   }
 
+  const srcPkgPath = path.join(rootDir, serviceRelPath, 'package.json');
+  let srcDependencies;
+  if (fs.existsSync(srcPkgPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(srcPkgPath, 'utf8'));
+      if (parsed.dependencies && Object.keys(parsed.dependencies).length > 0) {
+        srcDependencies = parsed.dependencies;
+      }
+    } catch {
+      // ignore parse error
+    }
+  }
+
   const startCmd =
     `node -e "const {spawnSync}=require('child_process'),p=process.platform==='win32'?'bin\\\\${winExe}':'./bin/${binBaseName}';process.exit(spawnSync(p,{stdio:'inherit'}).status??1)"`;
   const prodPkg = {
@@ -189,6 +202,7 @@ function copyRustBinaries({ serviceRelPath, destDir, pkgName, binBaseName }) {
       start: startCmd,
       'start:prod': startCmd,
     },
+    ...(srcDependencies ? { dependencies: srcDependencies } : {}),
   };
   fs.writeFileSync(path.join(destDir, 'package.json'), JSON.stringify(prodPkg, null, 2), 'utf8');
 }

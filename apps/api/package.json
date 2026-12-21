@@ -8,5 +8,8 @@
     "build": "node scripts/run-cargo.js build",
     "start": "node scripts/run-cargo.js start",
     "test": "node scripts/run-cargo.js test"
+  },
+  "dependencies": {
+    "pdfkit": "^0.21.0"
   }
 }

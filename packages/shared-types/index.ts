@@ -2574,6 +2574,9 @@ export interface DrivePublicLink {
   tenantId: string;
   itemId: string;
   token: string;
+  shareUrl?: string;
+  fileName?: string;
+  sizeBytes?: number;
   hasPassword: boolean;
   expiresAt?: string | null;
   maxDownloads?: number | null;
@@ -2583,6 +2586,16 @@ export interface DrivePublicLink {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DriveLinkAttachmentItem {
+  itemId: string;
+  name: string;
+  sizeBytes: number;
+  mimeType?: string | null;
+  expiresInDays: 7 | 30 | null;
+  maxDownloads?: number | null;
+  password?: string;
 }
 
 export interface DriveUploadSession {

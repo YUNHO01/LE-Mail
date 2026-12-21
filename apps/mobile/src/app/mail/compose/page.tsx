@@ -18,10 +18,16 @@ import {
     RecipientTarget,
 } from '@/components/mail/ComposeAddressBookPanel';
 import { AttachmentUploader, LocalAttachment } from '@/components/mail/AttachmentUploader';
+import { DriveFilePickerModal } from '@/components/mail/DriveFilePickerModal';
+import {
+    createDrivePublicLinksForAttachments,
+    buildDriveLinksHtmlCard,
+    buildDriveLinksTextCard,
+} from '@/lib/driveLinkAttachment';
 import { MailEditor } from '@/components/mail/MailEditor';
 import { MailComposeAiBar } from '@/components/ai/MailComposeAiBar';
 import { ToggleSwitch } from '@/components/common';
-import { MailMessageDto } from '@lemail/shared-types';
+import { MailMessageDto, DriveLinkAttachmentItem } from '@lemail/shared-types';
 import {
     Send,
     Save,
@@ -69,6 +75,8 @@ function ComposeMailContent() {
               ? 'draft'
               : 'new';
     const [attachments, setAttachments] = useState<LocalAttachment[]>([]);
+    const [driveAttachments, setDriveAttachments] = useState<DriveLinkAttachmentItem[]>([]);
+    const [drivePickerOpen, setDrivePickerOpen] = useState(false);
     const [draftId, setDraftId] = useState<string | null>(null);
 
     const formatFileSize = (bytes: number): string => {
@@ -428,16 +436,28 @@ function ComposeMailContent() {
             setSending(true);
             setSendingStep('sending');
             setSendingStatusMessage(
-                attachments.length > 0
-                    ? '첨부파일 업로드 및 메일 발송 중'
-                    : '메일을 발송하고 있습니다'
+                driveAttachments.length > 0
+                    ? '드라이브 대용량 링크 생성 및 메일 발송 중'
+                    : attachments.length > 0
+                      ? '첨부파일 업로드 및 메일 발송 중'
+                      : '메일을 발송하고 있습니다'
             );
             setSendingDetailMessage(
-                attachments.length > 0
-                    ? `첨부파일 ${attachments.length}개(${formatFileSize(totalAttachmentBytes)}) 및 메일 본문을 서버로 전송하고 있습니다.`
-                    : '수신 서버로 메일을 안전하게 전송하고 있습니다. 잠시만 기다려 주세요.'
+                driveAttachments.length > 0
+                    ? `드라이브 대용량 링크 ${driveAttachments.length}건 생성 및 메일을 서버로 전송하고 있습니다.`
+                    : attachments.length > 0
+                      ? `첨부파일 ${attachments.length}개(${formatFileSize(totalAttachmentBytes)}) 및 메일 본문을 서버로 전송하고 있습니다.`
+                      : '수신 서버로 메일을 안전하게 전송하고 있습니다. 잠시만 기다려 주세요.'
             );
             setStatusMessage(null);
+
+            const createdDriveLinks = await createDrivePublicLinksForAttachments(driveAttachments);
+            const driveHtmlCard = buildDriveLinksHtmlCard(createdDriveLinks);
+            const driveTextCard = buildDriveLinksTextCard(createdDriveLinks);
+
+            const baseBodyHtml = ensureMailTableBorders(bodyHtml || '<p></p>');
+            const finalBodyHtml = driveHtmlCard ? `${baseBodyHtml}${driveHtmlCard}` : baseBodyHtml;
+            const finalBodyText = driveTextCard ? `${bodyText || ''}${driveTextCard}` : (bodyText || '');
 
             const mode = searchParams.get('mode');
             const replyId = searchParams.get('replyId');
@@ -447,8 +467,8 @@ function ComposeMailContent() {
                 cc: cc.length > 0 ? cc.map(extractPureEmail) : undefined,
                 bcc: bcc.length > 0 ? bcc.map(extractPureEmail) : undefined,
                 subject: subject.trim() || '(제목 없음)',
-                bodyHtml: ensureMailTableBorders(bodyHtml || '<p></p>'),
-                bodyText: bodyText || '',
+                bodyHtml: finalBodyHtml,
+                bodyText: finalBodyText,
                 attachments: attachments.map((att) => ({
                     filename: att.filename,
                     contentType: att.contentType,
@@ -797,8 +817,27 @@ function ComposeMailContent() {
 
                 {/* 첨부파일 */}
                 <div className="px-3 py-2">
-                    <AttachmentUploader attachments={attachments} onChange={setAttachments} />
+                    <AttachmentUploader
+                        attachments={attachments}
+                        onChange={setAttachments}
+                        driveAttachments={driveAttachments}
+                        onDriveAttachmentsChange={setDriveAttachments}
+                        onOpenDrivePicker={() => setDrivePickerOpen(true)}
+                    />
                 </div>
+
+                <DriveFilePickerModal
+                    isOpen={drivePickerOpen}
+                    onClose={() => setDrivePickerOpen(false)}
+                    existingItemIds={driveAttachments.map((d) => d.itemId)}
+                    onConfirm={(selected) => {
+                        setDriveAttachments((prev) => {
+                            const existing = new Set(prev.map((p) => p.itemId));
+                            const additions = selected.filter((s) => !existing.has(s.itemId));
+                            return additions.length > 0 ? [...prev, ...additions] : prev;
+                        });
+                    }}
+                />
 
                 {/* AI 작성 도우미 */}
                 <div className="px-3 pb-2">

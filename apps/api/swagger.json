@@ -17327,6 +17327,9 @@
           "tenantId",
           "itemId",
           "token",
+          "shareUrl",
+          "fileName",
+          "sizeBytes",
           "hasPassword",
           "downloadCount",
           "allowDownload",
@@ -17357,6 +17360,9 @@
             ],
             "format": "date-time"
           },
+          "fileName": {
+            "type": "string"
+          },
           "hasPassword": {
             "type": "boolean"
           },
@@ -17375,6 +17381,13 @@
               "null"
             ],
             "format": "int32"
+          },
+          "shareUrl": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
           },
           "tenantId": {
             "type": "string"

@@ -182,6 +182,9 @@ pub struct DrivePublicLinkDto {
     pub tenant_id: String,
     pub item_id: String,
     pub token: String,
+    pub share_url: String,
+    pub file_name: String,
+    pub size_bytes: i64,
     pub has_password: bool,
     pub expires_at: Option<DateTime<Utc>>,
     pub max_downloads: Option<i32>,
@@ -1080,14 +1083,27 @@ async fn ensure_drive_item_write_access(
     };
     let item = map_drive_item_row(&r)?;
     if item.owner_id != user.id && item.scope != "TEAM" {
+        let user_dept: Option<String> = sqlx::query_scalar(
+            "SELECT `department_id` FROM `user` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+        )
+        .bind(&user.id)
+        .bind(&user.tenant_id)
+        .fetch_optional(&state.db)
+        .await?
+        .flatten();
+
         let edit_share = sqlx::query(
             "SELECT 1 FROM `drive_shares`
-             WHERE `item_id` = ? AND `tenant_id` = ? AND `target_id` = ? AND `permission` IN ('EDIT', 'MANAGE')
+             WHERE `item_id` = ? AND `tenant_id` = ?
+               AND `permission` IN ('EDIT', 'MANAGE')
+               AND ((`target_type` = 'USER' AND `target_id` = ?)
+                 OR (`target_type` = 'DEPARTMENT' AND `target_id` = ?))
              LIMIT 1",
         )
         .bind(&item.id)
         .bind(&user.tenant_id)
         .bind(&user.id)
+        .bind(user_dept.as_deref().unwrap_or(""))
         .fetch_optional(&state.db)
         .await?;
         if edit_share.is_none() {
@@ -1897,6 +1913,40 @@ pub(crate) fn parse_http_range(range_header: &str, total_len: usize) -> Result<(
     Ok((start, end))
 }
 
+pub(crate) fn validate_public_link_creation(
+    item_type: &str,
+    is_trashed: bool,
+    max_downloads: Option<i32>,
+    expires_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Result<(), AppError> {
+    if is_trashed {
+        return Err(AppError::BadRequest(
+            "휴지통에 있는 항목은 공개 링크를 생성할 수 없습니다.".to_string(),
+        ));
+    }
+    if item_type != "FILE" {
+        return Err(AppError::BadRequest(
+            "파일 항목만 공개 링크를 생성할 수 있습니다.".to_string(),
+        ));
+    }
+    if let Some(max_dl) = max_downloads {
+        if max_dl <= 0 {
+            return Err(AppError::BadRequest(
+                "최대 다운로드 횟수는 1 이상이어야 합니다.".to_string(),
+            ));
+        }
+    }
+    if let Some(exp) = expires_at {
+        if exp <= now {
+            return Err(AppError::BadRequest(
+                "만료 일시는 현재 시각 이후여야 합니다.".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_public_link_state(
     is_active: bool,
     expires_at: Option<DateTime<Utc>>,
@@ -2267,7 +2317,7 @@ pub async fn list_drive_public_links(
     user: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<Vec<DrivePublicLinkDto>>, AppError> {
-    let _item = ensure_drive_item_write_access(&state, &user, &id).await?;
+    let item = ensure_drive_item_write_access(&state, &user, &id).await?;
     let rows = sqlx::query(
         "SELECT `id`, `tenant_id`, `item_id`, `token`, `password_hash`, `expires_at`,
                 `max_downloads`, `download_count`, `allow_download`, `is_active`,
@@ -2284,11 +2334,16 @@ pub async fn list_drive_public_links(
     let mut links = Vec::with_capacity(rows.len());
     for r in rows {
         let ph: Option<String> = r.try_get("password_hash").ok().flatten();
+        let token: String = r.try_get("token")?;
+        let share_url = format!("/s/{token}");
         links.push(DrivePublicLinkDto {
             id: r.try_get("id")?,
             tenant_id: r.try_get("tenant_id")?,
             item_id: r.try_get("item_id")?,
-            token: r.try_get("token")?,
+            token,
+            share_url,
+            file_name: item.name.clone(),
+            size_bytes: item.size_bytes,
             has_password: ph.is_some(),
             expires_at: r.try_get("expires_at").ok().flatten(),
             max_downloads: r.try_get("max_downloads").ok().flatten(),
@@ -2318,13 +2373,24 @@ pub async fn create_drive_public_link(
     Path(id): Path<String>,
     Json(body): Json<CreatePublicLinkRequest>,
 ) -> Result<(StatusCode, Json<DrivePublicLinkDto>), AppError> {
+    // 소유자(MY), 팀 드라이브(TEAM), 또는 EDIT/MANAGE 권한이 부여된 공유 항목만 공개 링크 발급 허용
     let item = ensure_drive_item_write_access(&state, &user, &id).await?;
+    let now = Utc::now();
+    validate_public_link_creation(
+        &item.item_type,
+        item.trashed_at.is_some(),
+        body.max_downloads,
+        body.expires_at,
+        now,
+    )?;
+
     let link_id = uuid::Uuid::new_v4().to_string();
     let token = format!(
         "drv_{}{}",
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     );
+    let share_url = format!("/s/{token}");
     let password_hash = match body.password.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(pw) => Some(
             bcrypt::hash(pw, bcrypt::DEFAULT_COST)
@@ -2333,7 +2399,6 @@ pub async fn create_drive_public_link(
         None => None,
     };
     let allow_download = body.allow_download.unwrap_or(true);
-    let now = Utc::now();
 
     sqlx::query(
         "INSERT INTO `drive_public_links` (
@@ -2363,6 +2428,9 @@ pub async fn create_drive_public_link(
             tenant_id: user.tenant_id,
             item_id: item.id,
             token,
+            share_url,
+            file_name: item.name,
+            size_bytes: item.size_bytes,
             has_password: password_hash.is_some(),
             expires_at: body.expires_at,
             max_downloads: body.max_downloads,
@@ -2596,5 +2664,12 @@ mod tests {
                 .is_err()
         );
         assert!(validate_public_link_state(true, None, Some(3), 3, now).is_err());
+
+        assert!(validate_public_link_creation("FILE", false, Some(5), Some(now + Duration::days(7)), now).is_ok());
+        assert!(validate_public_link_creation("FILE", false, None, None, now).is_ok());
+        assert!(validate_public_link_creation("FILE", true, None, None, now).is_err());
+        assert!(validate_public_link_creation("FOLDER", false, None, None, now).is_err());
+        assert!(validate_public_link_creation("FILE", false, Some(0), None, now).is_err());
+        assert!(validate_public_link_creation("FILE", false, None, Some(now - Duration::seconds(1)), now).is_err());
     }
 }

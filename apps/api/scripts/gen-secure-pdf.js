@@ -4,8 +4,10 @@ const path = require('path');
 function loadPdfKit() {
   const candidates = [
     path.resolve(__dirname, '../../api/node_modules/pdfkit'),
+    path.resolve(__dirname, '../../../node_modules/pdfkit'),
     path.resolve(process.cwd(), '../api/node_modules/pdfkit'),
     path.resolve(process.cwd(), 'apps/api/node_modules/pdfkit'),
+    path.resolve(process.cwd(), 'node_modules/pdfkit'),
     'pdfkit',
   ];
   for (const c of candidates) {
@@ -32,18 +34,98 @@ function resolveKoreanFont() {
   return { regular: null, bold: null };
 }
 
-function htmlToPlain(html) {
-  return String(html || '')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
+function decodeEntities(str) {
+  return String(str || '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+function extractDriveAttachmentCards(html) {
+  const source = String(html || '');
+  const markerMatch = source.match(/(?:대용량\s+)?드라이브\s+첨부파일\s*\(\d+개\)/);
+  if (!markerMatch) {
+    return { cleanedHtml: source, driveAttachments: [] };
+  }
+
+  // 카드 시작점: 스페이서 테이블 또는 카드 루트 테이블/div
+  const markerIdx = markerMatch.index;
+  let cardStart = source.lastIndexOf('<table', markerIdx);
+  const divStart = source.lastIndexOf('<div', markerIdx);
+  if (divStart > cardStart) {
+    cardStart = divStart;
+  }
+  if (cardStart < 0) cardStart = markerIdx;
+
+  // 스페이서 테이블(<td height="20"...>)이 바로 앞에 있으면 함께 제거
+  const prefix = source.slice(0, cardStart);
+  const spacerMatch = prefix.match(/<table[^>]*>\s*<tr>\s*<td[^>]*height="20"[^>]*>[\s\S]*?<\/table>\s*$/i);
+  const cutStart = spacerMatch ? cardStart - spacerMatch[0].length : cardStart;
+
+  const cardHtml = source.slice(cardStart);
+  const cleanedHtml = source.slice(0, cutStart);
+
+  // 각 파일 행에서 파일명, 메타데이터, 다운로드 URL 추출
+  const driveAttachments = [];
+  const rowRegex = /<p[^>]*>([\s\S]*?)<\/p>\s*<p[^>]*>([\s\S]*?)<\/p>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>/gi;
+  let m;
+  while ((m = rowRegex.exec(cardHtml)) !== null) {
+    const name = decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim();
+    const meta = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim();
+    const url = decodeEntities(m[3]).trim();
+    if (name && url) {
+      driveAttachments.push({ name, meta, url });
+    }
+  }
+
+  // 구버전(div 기반) 카드 폴백 추출
+  if (driveAttachments.length === 0) {
+    const legacyRegex = /<div[^>]*>([\s\S]*?)<\/div>\s*<div[^>]*>([\s\S]*?)<\/div>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>/gi;
+    while ((m = legacyRegex.exec(cardHtml)) !== null) {
+      const name = decodeEntities(m[1].replace(/<[^>]+>/g, '')).trim();
+      const meta = decodeEntities(m[2].replace(/<[^>]+>/g, '')).trim();
+      const url = decodeEntities(m[3]).trim();
+      if (name && url) {
+        driveAttachments.push({ name, meta, url });
+      }
+    }
+  }
+
+  return { cleanedHtml, driveAttachments };
+}
+
+function htmlToPlain(html) {
+  const withLinks = String(html || '').replace(
+    /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,
+    (_, href, inner) => {
+      const text = decodeEntities(inner.replace(/<[^>]+>/g, '')).trim();
+      const cleanHref = decodeEntities(href).trim();
+      if (!cleanHref || cleanHref.startsWith('#') || cleanHref.startsWith('javascript:')) {
+        return text;
+      }
+      if (!text || text === cleanHref || text.includes(cleanHref)) {
+        return cleanHref;
+      }
+      return `${text} (${cleanHref})`;
+    }
+  );
+
+  const rawText = decodeEntities(
+    withLinks
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+  );
+
+  return rawText
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -120,8 +202,72 @@ async function main() {
   doc.y = 180;
   doc.fillColor('#1e293b').fontSize(10.5);
   if (fonts.regular) doc.font(fonts.regular);
-  const plain = (params.bodyHtml && params.bodyHtml.trim()) ? htmlToPlain(params.bodyHtml) : (params.bodyText || '');
+
+  const { cleanedHtml, driveAttachments } = extractDriveAttachmentCards(params.bodyHtml);
+  const plain = (cleanedHtml && cleanedHtml.trim()) ? htmlToPlain(cleanedHtml) : (params.bodyText || '');
   doc.text(plain || '(본문 내용 없음)', startX, 180, { width: 505, lineGap: 4 });
+
+  if (driveAttachments.length > 0) {
+    let y = Math.max(doc.y + 18, 220);
+    const pageBottom = doc.page.height - 60;
+
+    if (y + 60 > pageBottom) {
+      doc.addPage();
+      y = 45;
+    }
+
+    // 카드 헤더
+    doc.rect(startX, y, 505, 24).fillAndStroke('#eff6ff', '#dbeafe');
+    doc.fillColor('#1e40af').fontSize(10);
+    if (fonts.bold) doc.font(fonts.bold);
+    doc.text(`드라이브 첨부파일 (${driveAttachments.length}개)`, startX + 12, y + 6, { width: 480 });
+    y += 24;
+
+    for (const item of driveAttachments) {
+      const rowHeight = 52;
+      if (y + rowHeight > pageBottom) {
+        doc.addPage();
+        y = 45;
+      }
+
+      doc.rect(startX, y, 505, rowHeight).fillAndStroke('#ffffff', '#e5e7eb');
+
+      // 파일명
+      doc.fillColor('#111827').fontSize(10);
+      if (fonts.bold) doc.font(fonts.bold);
+      doc.text(item.name, startX + 12, y + 8, { width: 390, ellipsis: true, lineBreak: false });
+
+      // 메타데이터
+      if (item.meta) {
+        doc.fillColor('#6b7280').fontSize(8.5);
+        if (fonts.regular) doc.font(fonts.regular);
+        doc.text(item.meta, startX + 12, y + 22, { width: 390, ellipsis: true, lineBreak: false });
+      }
+
+      // 클릭 가능한 다운로드 URL
+      doc.fillColor('#0071e3').fontSize(8.5);
+      if (fonts.regular) doc.font(fonts.regular);
+      doc.text(item.url, startX + 12, y + 35, {
+        width: 390,
+        ellipsis: true,
+        lineBreak: false,
+        link: item.url,
+        underline: true,
+      });
+
+      // 우측 다운로드 버튼 (클릭 가능 링크)
+      doc.roundedRect(startX + 418, y + 13, 75, 24, 5).fill('#0071e3');
+      doc.fillColor('#ffffff').fontSize(9);
+      if (fonts.bold) doc.font(fonts.bold);
+      doc.text('다운로드', startX + 418, y + 19, {
+        width: 75,
+        align: 'center',
+        link: item.url,
+      });
+
+      y += rowHeight;
+    }
+  }
 
   doc.end();
 }
