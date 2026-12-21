@@ -169,10 +169,12 @@ const PRIORITY_RANK: Record<DeskPriority, number> = {
 };
 
 const STATUS_RANK: Record<DeskTaskStatus, number> = {
-  doing: 0,
-  todo: 1,
-  backlog: 2,
-  done: 3,
+  blocked: 0,
+  review: 1,
+  doing: 2,
+  todo: 3,
+  backlog: 4,
+  done: 5,
 };
 
 function parseDateMidnight(dateStr: string | null | undefined): number | null {
@@ -227,6 +229,8 @@ export function computeProjectOverview(params: {
 
   let done = 0;
   let doing = 0;
+  let review = 0;
+  let blocked = 0;
   let todo = 0;
   let backlog = 0;
   let overdue = 0;
@@ -263,6 +267,8 @@ export function computeProjectOverview(params: {
     }
 
     if (task.status === 'doing') doing += 1;
+    else if (task.status === 'review') review += 1;
+    else if (task.status === 'blocked') blocked += 1;
     else if (task.status === 'todo') todo += 1;
     else backlog += 1;
 
@@ -595,9 +601,11 @@ export function computeProjectOverview(params: {
     backlog,
     todo,
     doing,
+    review,
+    blocked,
     done,
   };
-  const statusOrder: DeskTaskStatus[] = ['backlog', 'todo', 'doing', 'done'];
+  const statusOrder: DeskTaskStatus[] = ['backlog', 'todo', 'doing', 'review', 'blocked', 'done'];
   const statusDistribution: StatusDistributionItem[] = statusOrder.map((st) => ({
     status: st,
     label: STATUS_LABELS[st],

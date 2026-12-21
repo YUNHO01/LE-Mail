@@ -35,6 +35,7 @@ import type {
   DeskTaskDto,
   DeskTaskKind,
   DeskTaskKindDto,
+  DeskTaskRelationsSummaryDto,
 } from '@lemail/shared-types';
 import { deskApi } from '../../lib/deskApi';
 import {
@@ -132,6 +133,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     Array<{ id: string; name: string; email: string }>
   >([]);
   const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
+  const [relations, setRelations] = useState<DeskTaskRelationsSummaryDto | null>(null);
+  const [relationTargetId, setRelationTargetId] = useState('');
+  const [relationType, setRelationType] = useState<'blocks' | 'relates_to'>('blocks');
+  const [relationError, setRelationError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const knownInlineIdsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
@@ -170,6 +175,9 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     deskApi.listComments(task.id).then(setComments).catch(() => {});
     deskApi.listHistory(task.id).then(setHistory).catch(() => {});
     deskApi.listAttachments(task.id).then(setAttachments).catch(() => {});
+    deskApi.listRelations(task.id).then(setRelations).catch(() => setRelations(null));
+    setRelationTargetId('');
+    setRelationError(null);
   }, [task?.id]);
 
   useEffect(() => {
@@ -812,6 +820,125 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       </div>
                     </div>
                   )}
+
+                  <div className="px-4 py-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#86868b] text-xs font-medium">선행/후행 관계</span>
+                      {relations?.hasOpenBlockers && (
+                        <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 border border-rose-200">
+                          미완료 블로커 {relations.openBlockerCount}건
+                        </span>
+                      )}
+                    </div>
+                    {relations && (relations.blockedBy.length > 0 || relations.blocking.length > 0 || relations.relatesTo.length > 0) ? (
+                      <div className="space-y-1.5 text-[11px]">
+                        {relations.blockedBy.map((rel) => (
+                          <div key={rel.id} className="flex items-center justify-between gap-2 rounded-lg border border-rose-200/80 bg-rose-50/40 px-2.5 py-1.5">
+                            <span className="truncate text-[#1d1d1f]">
+                              <span className="font-semibold text-rose-700 mr-1">선행(차단됨):</span>
+                              {rel.relatedProjectKey ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}` : `#${rel.relatedTaskNumber}`} {rel.relatedTitle}
+                              {rel.relatedArchived ? ' (보관)' : rel.relatedStatus === 'done' ? ' (완료)' : ''}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deskApi.removeRelation(task.id, rel.id).catch(() => {});
+                                  deskApi.listRelations(task.id).then(setRelations).catch(() => {});
+                                }}
+                                className="text-[#86868b] hover:text-rose-600 shrink-0"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        {relations.blocking.map((rel) => (
+                          <div key={rel.id} className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/40 px-2.5 py-1.5">
+                            <span className="truncate text-[#1d1d1f]">
+                              <span className="font-semibold text-amber-700 mr-1">후행(차단함):</span>
+                              {rel.relatedProjectKey ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}` : `#${rel.relatedTaskNumber}`} {rel.relatedTitle}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deskApi.removeRelation(task.id, rel.id).catch(() => {});
+                                  deskApi.listRelations(task.id).then(setRelations).catch(() => {});
+                                }}
+                                className="text-[#86868b] hover:text-rose-600 shrink-0"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        {relations.relatesTo.map((rel) => (
+                          <div key={rel.id} className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.08] bg-[#f5f5f7]/60 px-2.5 py-1.5">
+                            <span className="truncate text-[#1d1d1f]">
+                              <span className="font-semibold text-[#6e6e73] mr-1">연관:</span>
+                              {rel.relatedProjectKey ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}` : `#${rel.relatedTaskNumber}`} {rel.relatedTitle}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deskApi.removeRelation(task.id, rel.id).catch(() => {});
+                                  deskApi.listRelations(task.id).then(setRelations).catch(() => {});
+                                }}
+                                className="text-[#86868b] hover:text-rose-600 shrink-0"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-[#86868b]">연결된 선행/후행 업무가 없습니다.</p>
+                    )}
+                    {canEdit && (
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <select
+                          value={relationType}
+                          onChange={(e) => setRelationType(e.target.value as 'blocks' | 'relates_to')}
+                          className="rounded-lg border border-black/[0.1] bg-white px-2 py-1 text-[11px] text-[#1d1d1f]"
+                        >
+                          <option value="blocks">blocks</option>
+                          <option value="relates_to">relates_to</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={relationTargetId}
+                          onChange={(e) => setRelationTargetId(e.target.value)}
+                          placeholder="대상 업무 ID 입력"
+                          className="flex-1 min-w-0 rounded-lg border border-black/[0.1] bg-white px-2.5 py-1 text-[11px] text-[#1d1d1f] placeholder:text-[#86868b]"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!relationTargetId.trim()) return;
+                            setRelationError(null);
+                            try {
+                              await deskApi.addRelation(task.id, {
+                                targetTaskId: relationTargetId.trim(),
+                                relationType,
+                              });
+                              setRelationTargetId('');
+                              const updated = await deskApi.listRelations(task.id);
+                              setRelations(updated);
+                            } catch (err) {
+                              setRelationError(err instanceof Error ? err.message : '관계 등록에 실패했습니다.');
+                            }
+                          }}
+                          className="rounded-lg bg-[#0071e3] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0077ed] shrink-0"
+                        >
+                          추가
+                        </button>
+                      </div>
+                    )}
+                    {relationError && <p className="text-[11px] text-rose-600">{relationError}</p>}
+                  </div>
 
                   {users.length > 0 && (
                     <div className="px-4 py-3 flex items-start gap-3">

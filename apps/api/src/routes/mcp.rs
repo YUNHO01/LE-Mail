@@ -794,22 +794,29 @@ async fn execute_mcp_tool(
             let cycle_id = args.get("cycleId").and_then(|v| v.as_str()).map(|s| s.to_string());
             let module_id = args.get("moduleId").and_then(|v| v.as_str()).map(|s| s.to_string());
             let status_filter = args.get("status").and_then(|v| v.as_str()).map(|s| s.to_string());
-            let Json(mut res) = crate::routes::desk::list_tasks(
+            let query = args.get("query").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let assignee_id = args.get("assigneeId").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let limit = args.get("limit").and_then(|v| v.as_i64());
+            let offset = args.get("offset").and_then(|v| v.as_i64());
+            let compact = args.get("compact").and_then(|v| v.as_bool());
+            let res = crate::routes::desk::query_project_tasks_paged(
                 user.clone(),
-                axum::extract::Path(project_id),
-                axum::extract::Query(crate::routes::desk::TaskListQuery { archived: Some(archived), lane_id }),
-                State(state.clone()),
+                project_id,
+                crate::routes::desk::TaskListQuery {
+                    archived: Some(archived),
+                    lane_id,
+                    cycle_id,
+                    module_id,
+                    status: status_filter,
+                    query,
+                    assignee_id,
+                    limit,
+                    offset,
+                    compact,
+                },
+                state.clone(),
             )
             .await?;
-            if let Some(cid) = cycle_id {
-                res.retain(|t| t.cycle_id.as_deref() == Some(cid.as_str()));
-            }
-            if let Some(mid) = module_id {
-                res.retain(|t| t.module_id.as_deref() == Some(mid.as_str()));
-            }
-            if let Some(st) = status_filter {
-                res.retain(|t| t.status == st);
-            }
             Ok(serde_json::to_value(res).unwrap_or_default())
         }
         "desk_get_task_detail" => {
@@ -818,19 +825,21 @@ async fn execute_mcp_tool(
             let Json(tasks) = crate::routes::desk::list_tasks(
                 user.clone(),
                 axum::extract::Path(project_id),
-                axum::extract::Query(crate::routes::desk::TaskListQuery { archived: Some(false), lane_id: None }),
+                axum::extract::Query(crate::routes::desk::TaskListQuery { archived: Some(false), ..Default::default() }),
                 State(state.clone()),
             )
             .await?;
             let task = tasks.into_iter().find(|t| t.id == task_id);
             let Json(comments) = crate::routes::desk::list_comments(user.clone(), axum::extract::Path(task_id.clone()), State(state.clone())).await?;
             let Json(history) = crate::routes::desk::list_history(user.clone(), axum::extract::Path(task_id.clone()), State(state.clone())).await?;
-            let Json(attachments) = crate::routes::desk::list_attachments(user.clone(), axum::extract::Path(task_id), State(state.clone())).await?;
+            let Json(attachments) = crate::routes::desk::list_attachments(user.clone(), axum::extract::Path(task_id.clone()), State(state.clone())).await?;
+            let Json(relations) = crate::routes::desk::list_task_relations(user.clone(), axum::extract::Path(task_id), State(state.clone())).await?;
             Ok(serde_json::json!({
                 "task": task,
                 "comments": comments,
                 "history": history,
-                "attachments": attachments
+                "attachments": attachments,
+                "relations": relations
             }))
         }
         "desk_create_task" => {
@@ -1038,6 +1047,30 @@ async fn execute_mcp_tool(
             )
             .await?;
             Ok(serde_json::json!({ "success": true, "taskId": task_id, "commentId": comment_id }))
+        }
+        "desk_add_task_relation" => {
+            let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let dto: crate::routes::desk::CreateDeskTaskRelationDto = serde_json::from_value(args)
+                .map_err(|e| AppError::BadRequest(format!("desk_add_task_relation 인자 오류: {e}")))?;
+            let (_, Json(res)) = crate::routes::desk::create_task_relation(
+                user.clone(),
+                axum::extract::Path(task_id),
+                State(state.clone()),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "desk_remove_task_relation" => {
+            let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let relation_id = args.get("relationId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            crate::routes::desk::delete_task_relation(
+                user.clone(),
+                axum::extract::Path((task_id.clone(), relation_id.clone())),
+                State(state.clone()),
+            )
+            .await?;
+            Ok(serde_json::json!({ "success": true, "taskId": task_id, "relationId": relation_id }))
         }
         "desk_create_lane" => {
             let project_id = args.get("projectId").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1543,7 +1576,7 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "desk_list_projects", "description": "업무 데스크 칸반 프로젝트 목록 조회", "inputSchema": { "type": "object", "properties": {} } }),
         serde_json::json!({ "name": "desk_get_project_context", "description": "프로젝트의 레인·업무유형·사이클·모듈·라벨 메타데이터 일괄 조회", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" } }, "required": ["projectId"] } }),
         serde_json::json!({ "name": "desk_bootstrap_project", "description": "프로젝트·레인·업무유형·사이클·모듈·라벨·업무 일괄 생성", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "projectKey": { "type": "string" }, "notes": { "type": "string" }, "visibility": { "type": "string" }, "lanes": object_array, "taskKinds": object_array, "cycles": object_array, "modules": object_array, "labels": object_array, "tasks": object_array }, "required": ["name"] } }),
-        serde_json::json!({ "name": "desk_list_tasks", "description": "칸반 프로젝트 내 업무 목록 조회 (laneId/cycleId/moduleId/status 필터 지원)", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "laneId": { "type": "string" }, "cycleId": { "type": "string" }, "moduleId": { "type": "string" }, "status": { "type": "string" }, "archived": { "type": "boolean" } }, "required": ["projectId"] } }),
+        serde_json::json!({ "name": "desk_list_tasks", "description": "칸반 프로젝트 내 업무 목록 조회 (검색어/담당자/페이지네이션/compact 모드 지원)", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "laneId": { "type": "string" }, "cycleId": { "type": "string" }, "moduleId": { "type": "string" }, "status": { "type": "string" }, "archived": { "type": "boolean" }, "query": { "type": "string", "description": "제목/본문 검색어" }, "assigneeId": { "type": "string", "description": "담당자 사용자 ID" }, "limit": { "type": "number", "description": "페이지 크기 (기본 50, 최대 200)" }, "offset": { "type": "number", "description": "시작 오프셋 (기본 0)" }, "compact": { "type": "boolean", "description": "true 시 본문/메타 제외한 경량 필드만 반환" } }, "required": ["projectId"] } }),
         serde_json::json!({ "name": "desk_get_task_detail", "description": "칸반 업무 상세(본문·댓글·이력·첨부) 조회", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "taskId": { "type": "string" } }, "required": ["projectId", "taskId"] } }),
         serde_json::json!({ "name": "desk_create_task", "description": "칸반 프로젝트에 새 업무 생성", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "title": { "type": "string" }, "laneId": { "type": "string" }, "notes": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "cycleId": { "type": "string" }, "labelIds": string_array, "assigneeIds": string_array }, "required": ["projectId", "title"] } }),
         serde_json::json!({ "name": "desk_update_task", "description": "칸반 업무 수정 (레인 이동, 본문, 우선순위, 사이클/모듈/라벨 등)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" }, "laneId": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "cycleId": { "type": "string" }, "sortOrder": { "type": "number" }, "labelIds": string_array, "assigneeIds": string_array }, "required": ["taskId"] } }),
@@ -1556,9 +1589,11 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "desk_delete_task_comment", "description": "칸반 업무 댓글 삭제", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "commentId": { "type": "string" } }, "required": ["taskId", "commentId"] } }),
         serde_json::json!({ "name": "desk_create_lane", "description": "칸반 프로젝트에 레인 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "status": { "type": "string" }, "sortOrder": { "type": "number" } }, "required": ["projectId", "name", "status"] } }),
         serde_json::json!({ "name": "desk_create_task_kind", "description": "칸반 프로젝트에 업무유형 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "color": { "type": "string" }, "sortOrder": { "type": "number" } }, "required": ["projectId", "name"] } }),
-        serde_json::json!({ "name": "desk_create_cycle", "description": "칸반 프로젝트에 사이클 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "startDate": { "type": "string" }, "endDate": { "type": "string" } }, "required": ["projectId", "name", "startDate", "endDate"] } }),
-        serde_json::json!({ "name": "desk_create_module", "description": "칸반 프로젝트에 모듈 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" } }, "required": ["projectId", "name"] } }),
-        serde_json::json!({ "name": "desk_create_label", "description": "칸반 프로젝트에 라벨 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "color": { "type": "string" } }, "required": ["projectId", "name"] } }),
+        serde_json::json!({ "name": "desk_create_cycle", "description": "칸반 프로젝트에 사이클 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "startDate": { "type": "string" }, "endDate": { "type": "string" }, "sortOrder": { "type": "number" } }, "required": ["projectId", "name", "startDate", "endDate"] } }),
+        serde_json::json!({ "name": "desk_create_module", "description": "칸반 프로젝트에 모듈 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "sortOrder": { "type": "number" } }, "required": ["projectId", "name"] } }),
+        serde_json::json!({ "name": "desk_create_label", "description": "칸반 프로젝트에 라벨 추가", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "name": { "type": "string" }, "color": { "type": "string" }, "sortOrder": { "type": "number" } }, "required": ["projectId", "name"] } }),
+        serde_json::json!({ "name": "desk_add_task_relation", "description": "칸반 업무 간 선행/후행(blocks) 또는 연관(relates_to) 관계 등록 (DAG 순환 참조 검증)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string", "description": "원본 업무 ID" }, "targetTaskId": { "type": "string", "description": "대상 업무 ID" }, "relationType": { "type": "string", "description": "blocks | relates_to (기본 blocks)" } }, "required": ["taskId", "targetTaskId"] } }),
+        serde_json::json!({ "name": "desk_remove_task_relation", "description": "칸반 업무 간 관계 삭제", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "relationId": { "type": "string" } }, "required": ["taskId", "relationId"] } }),
         serde_json::json!({ "name": "visitor_list_meta", "description": "방문관리 시설 그룹(방문관리 ON)·시설 목록 및 내 권한 메타 조회", "inputSchema": { "type": "object", "properties": {} } }),
         serde_json::json!({ "name": "visitor_list_requests", "description": "내 방문 초청/접견 목록 조회", "inputSchema": { "type": "object", "properties": { "status": { "type": "string" }, "search": { "type": "string" } } } }),
         serde_json::json!({ "name": "visitor_create_invite", "description": "방문객 사전 초청 등록", "inputSchema": { "type": "object", "properties": { "siteId": { "type": "string" }, "zoneId": { "type": "string" }, "visitorName": { "type": "string" }, "visitorCompany": { "type": "string" }, "visitorEmail": { "type": "string" }, "visitorPhone": { "type": "string" }, "purpose": { "type": "string" }, "vehicleNumber": { "type": "string" }, "plannedStartAt": { "type": "string" }, "plannedEndAt": { "type": "string" } }, "required": ["siteId", "zoneId", "visitorName", "visitorEmail", "visitorPhone", "purpose", "plannedStartAt", "plannedEndAt"] } }),

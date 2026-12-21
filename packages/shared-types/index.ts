@@ -1295,7 +1295,7 @@ export interface WebPushNotificationPayload {
 
 export type DeskProjectVisibility = 'private' | 'department' | 'tenant';
 export type DeskProjectRole = 'owner' | 'member' | 'viewer';
-export type DeskTaskStatus = 'backlog' | 'todo' | 'doing' | 'done';
+export type DeskTaskStatus = 'backlog' | 'todo' | 'doing' | 'review' | 'blocked' | 'done';
 export type DeskTaskKind = string;
 export type DeskPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
 export type DeskThemeMode = 'auto' | 'light' | 'dark';
@@ -1430,6 +1430,28 @@ export interface DeskTaskAttachmentDto {
   contentType: string;
   fileSize: number;
   createdAt: string;
+}
+
+export interface DeskTaskRelationItemDto {
+  id: string;
+  sourceTaskId: string;
+  targetTaskId: string;
+  relationType: 'blocks' | 'relates_to' | string;
+  relatedTaskId: string;
+  relatedProjectKey?: string | null;
+  relatedTaskNumber: number;
+  relatedTitle: string;
+  relatedStatus: DeskTaskStatus;
+  relatedArchived: boolean;
+  createdAt: string;
+}
+
+export interface DeskTaskRelationsSummaryDto {
+  blocking: DeskTaskRelationItemDto[];
+  blockedBy: DeskTaskRelationItemDto[];
+  relatesTo: DeskTaskRelationItemDto[];
+  hasOpenBlockers: boolean;
+  openBlockerCount: number;
 }
 
 export interface DeskTaskChangeDto {

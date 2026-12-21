@@ -619,8 +619,9 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `id` VARCHAR(36) PRIMARY KEY,
     `project_id` VARCHAR(36) NOT NULL,
     `name` VARCHAR(100) NOT NULL,
-    `status` ENUM('backlog', 'todo', 'doing', 'done') NOT NULL DEFAULT 'todo',
+    `status` ENUM('backlog', 'todo', 'doing', 'review', 'blocked', 'done') NOT NULL DEFAULT 'todo',
     `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_dl_project` (`project_id`, `sort_order`),
     CONSTRAINT `fk_dl_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
@@ -630,6 +631,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `name` VARCHAR(150) NOT NULL,
     `description` TEXT NULL,
     `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_dm_project` (`project_id`, `sort_order`),
     CONSTRAINT `fk_dm_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
@@ -640,6 +642,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `start_date` DATE NOT NULL,
     `end_date` DATE NOT NULL,
     `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_dc_project` (`project_id`, `sort_order`),
     CONSTRAINT `fk_dc_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
@@ -649,6 +652,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `name` VARCHAR(80) NOT NULL,
     `color` VARCHAR(32) NOT NULL DEFAULT 'blue',
     `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_dlab_project` (`project_id`, `sort_order`),
     CONSTRAINT `fk_dlab_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
@@ -660,7 +664,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `task_number` INT NOT NULL,
     `title` VARCHAR(500) NOT NULL,
     `notes` MEDIUMTEXT NULL,
-    `status` ENUM('backlog', 'todo', 'doing', 'done') NOT NULL DEFAULT 'backlog',
+    `status` ENUM('backlog', 'todo', 'doing', 'review', 'blocked', 'done') NOT NULL DEFAULT 'backlog',
     `priority` ENUM('none', 'low', 'medium', 'high', 'urgent') NOT NULL DEFAULT 'none',
     `kind` VARCHAR(64) NOT NULL DEFAULT 'task',
     `due_date` DATE NULL,
@@ -758,9 +762,24 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `color` VARCHAR(32) NOT NULL DEFAULT '#64748b',
     `is_default` BOOLEAN NOT NULL DEFAULT FALSE,
     `sort_order` INT NOT NULL DEFAULT 0,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE INDEX `uq_dtk_project_code` (`project_id`, `code`),
     INDEX `idx_dtk_project` (`project_id`, `sort_order`),
     CONSTRAINT `fk_dtk_project` FOREIGN KEY (`project_id`) REFERENCES `desk_projects`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `task_relations` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `source_task_id` VARCHAR(36) NOT NULL,
+    `target_task_id` VARCHAR(36) NOT NULL,
+    `relation_type` ENUM('blocks', 'relates_to') NOT NULL DEFAULT 'blocks',
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE INDEX `uq_tr_edge` (`tenant_id`, `source_task_id`, `target_task_id`, `relation_type`),
+    INDEX `idx_tr_source` (`source_task_id`),
+    INDEX `idx_tr_target` (`target_task_id`),
+    CONSTRAINT `fk_tr_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_tr_source` FOREIGN KEY (`source_task_id`) REFERENCES `desk_tasks`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_tr_target` FOREIGN KEY (`target_task_id`) REFERENCES `desk_tasks`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     // ── 사내 게시판 (LEMail Board) ──
     r#"CREATE TABLE IF NOT EXISTS `boards` (
@@ -1478,6 +1497,13 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `tenants` ADD COLUMN `share_org_info` TINYINT(1) NULL DEFAULT NULL AFTER `owner_user_id`;",
     "ALTER TABLE `tenants` ADD COLUMN `sort_order` INT NOT NULL DEFAULT 0 AFTER `owner_user_id`;",
     "ALTER TABLE `desk_tasks` MODIFY COLUMN `kind` VARCHAR(64) NOT NULL DEFAULT 'task';",
+    "ALTER TABLE `desk_lanes` MODIFY COLUMN `status` ENUM('backlog', 'todo', 'doing', 'review', 'blocked', 'done') NOT NULL DEFAULT 'todo';",
+    "ALTER TABLE `desk_tasks` MODIFY COLUMN `status` ENUM('backlog', 'todo', 'doing', 'review', 'blocked', 'done') NOT NULL DEFAULT 'backlog';",
+    "ALTER TABLE `desk_lanes` ADD COLUMN `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+    "ALTER TABLE `desk_modules` ADD COLUMN `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+    "ALTER TABLE `desk_cycles` ADD COLUMN `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+    "ALTER TABLE `desk_labels` ADD COLUMN `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;",
+    "ALTER TABLE `desk_task_kinds` ADD COLUMN `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;",
     "ALTER TABLE `visitor_policies` MODIFY COLUMN `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
     "ALTER TABLE `visitor_requests` MODIFY COLUMN `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
 ];
@@ -1590,8 +1616,102 @@ pub async fn sync_schema(pool: &MySqlPool) -> Result<(), sqlx::Error> {
     // Migrate visitor_sites/visitor_zones FKs to facility_groups/facilities
     migrate_visitor_facility_fk(pool).await;
 
+    // Backfill desk metadata sort_order where all records in a project are 0
+    backfill_desk_sort_orders(pool).await;
+
+    // Backfill desk_lanes/desk_tasks blocked & review statuses (idempotent)
+    backfill_desk_blocked_review_statuses(pool).await;
+
     tracing::info!("Database schema synchronization completed.");
     Ok(())
+}
+
+async fn backfill_desk_blocked_review_statuses(pool: &MySqlPool) {
+    let _ = sqlx::query(
+        "UPDATE `desk_lanes`
+         SET `status` = 'review'
+         WHERE `status` = 'doing'
+           AND (
+             LOWER(REPLACE(`name`, ' ', '')) IN ('리뷰/qa', 'review', 'qa', '리뷰', '검수')
+             OR LOWER(`name`) LIKE '%리뷰/qa%'
+             OR LOWER(`name`) LIKE '%review%'
+           )",
+    )
+    .execute(pool)
+    .await;
+
+    let _ = sqlx::query(
+        "UPDATE `desk_lanes`
+         SET `status` = 'blocked'
+         WHERE `status` = 'backlog'
+           AND (
+             `name` LIKE '%보류%'
+             OR LOWER(`name`) LIKE '%blocked%'
+             OR LOWER(`name`) LIKE '%이슈%'
+           )",
+    )
+    .execute(pool)
+    .await;
+
+    let _ = sqlx::query(
+        "UPDATE `desk_tasks` t
+         INNER JOIN `desk_lanes` l ON l.id = t.lane_id
+         SET t.status = l.status
+         WHERE l.status IN ('blocked', 'review')
+           AND t.status <> l.status",
+    )
+    .execute(pool)
+    .await;
+}
+
+async fn backfill_desk_sort_orders(pool: &MySqlPool) {
+    let specs: &[(&str, &str)] = &[
+        ("desk_cycles", "ORDER BY `start_date` ASC, `created_at` ASC, `id` ASC"),
+        ("desk_modules", "ORDER BY `created_at` ASC, `id` ASC"),
+        ("desk_labels", "ORDER BY `created_at` ASC, `id` ASC"),
+        ("desk_lanes", "ORDER BY `created_at` ASC, `id` ASC"),
+        ("desk_task_kinds", "ORDER BY `created_at` ASC, `id` ASC"),
+    ];
+
+    for (table, order_clause) in specs {
+        let find_projects_sql = format!(
+            "SELECT `project_id` FROM `{table}` GROUP BY `project_id` HAVING COUNT(*) > 1 AND MAX(`sort_order`) = 0 AND MIN(`sort_order`) = 0"
+        );
+        let project_ids: Vec<String> = sqlx::query_scalar(&find_projects_sql)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default();
+
+        for pid in project_ids {
+            let select_ids_sql = format!(
+                "SELECT `id` FROM `{table}` WHERE `project_id` = ? {order_clause}"
+            );
+            let ids: Vec<String> = sqlx::query_scalar(&select_ids_sql)
+                .bind(&pid)
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default();
+
+            if ids.is_empty() {
+                continue;
+            }
+
+            let update_sql = format!("UPDATE `{table}` SET `sort_order` = ? WHERE `id` = ?");
+            for (idx, id) in ids.iter().enumerate() {
+                let _ = sqlx::query(&update_sql)
+                    .bind(idx as i32)
+                    .bind(id)
+                    .execute(pool)
+                    .await;
+            }
+            tracing::info!(
+                "[DeskSchema] Backfilled sort_order for {} ({} rows) in project {}",
+                table,
+                ids.len(),
+                pid
+            );
+        }
+    }
 }
 
 async fn seed_tenant_baseline(pool: &MySqlPool) {

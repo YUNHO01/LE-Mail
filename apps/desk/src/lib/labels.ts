@@ -9,6 +9,8 @@ export const STATUS_LABELS: Record<DeskTaskStatus, string> = {
   backlog: '백로그',
   todo: '할 일',
   doing: '진행 중',
+  review: '리뷰/QA',
+  blocked: '보류(이슈)',
   done: '완료',
 };
 

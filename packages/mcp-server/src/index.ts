@@ -749,7 +749,7 @@ async function main() {
           .array(
             z.object({
               name: z.string().min(1),
-              status: z.enum(['backlog', 'todo', 'doing', 'done']),
+              status: z.enum(['backlog', 'todo', 'doing', 'review', 'blocked', 'done']),
               sortOrder: z.number().int().optional(),
             }),
           )
@@ -772,6 +772,7 @@ async function main() {
               name: z.string().min(1),
               startDate: z.string().min(1).describe('YYYY-MM-DD'),
               endDate: z.string().min(1).describe('YYYY-MM-DD'),
+              sortOrder: z.number().int().optional(),
             }),
           )
           .optional(),
@@ -780,6 +781,7 @@ async function main() {
             z.object({
               name: z.string().min(1),
               description: z.string().optional(),
+              sortOrder: z.number().int().optional(),
             }),
           )
           .optional(),
@@ -788,6 +790,7 @@ async function main() {
             z.object({
               name: z.string().min(1),
               color: z.string().optional(),
+              sortOrder: z.number().int().optional(),
             }),
           )
           .optional(),
@@ -818,7 +821,8 @@ async function main() {
   server.registerTool(
     'desk_list_tasks',
     {
-      description: 'Desk 프로젝트 내 업무 목록을 조회합니다. laneId/cycleId/moduleId/status 필터를 지원합니다.',
+      description:
+        'Desk 프로젝트 내 업무 목록을 조회합니다. 검색어(query)·담당자(assigneeId)·페이지네이션(limit/offset)·compact 모드를 지원합니다.',
       inputSchema: {
         projectId: z.string().min(1),
         laneId: z.string().optional(),
@@ -826,22 +830,30 @@ async function main() {
         moduleId: z.string().optional(),
         status: z.string().optional(),
         archived: z.boolean().optional(),
+        query: z.string().optional().describe('제목/본문 검색어'),
+        assigneeId: z.string().optional().describe('담당자 사용자 ID'),
+        limit: z.number().int().min(1).max(200).optional().describe('페이지 크기 (기본 50, 최대 200)'),
+        offset: z.number().int().min(0).optional().describe('시작 오프셋 (기본 0)'),
+        compact: z.boolean().optional().describe('true 시 본문/메타 제외한 경량 필드만 반환'),
       },
     },
-    async ({ projectId, laneId, cycleId, moduleId, status, archived }) => {
+    async ({ projectId, laneId, cycleId, moduleId, status, archived, query, assigneeId, limit, offset, compact }) => {
       if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
       const params = new URLSearchParams();
       if (laneId) params.set('laneId', laneId);
+      if (cycleId) params.set('cycleId', cycleId);
+      if (moduleId) params.set('moduleId', moduleId);
+      if (status) params.set('status', status);
       if (archived !== undefined) params.set('archived', String(archived));
+      if (query && query.trim()) params.set('query', query.trim());
+      if (assigneeId) params.set('assigneeId', assigneeId);
+      if (limit !== undefined) params.set('limit', String(limit));
+      if (offset !== undefined) params.set('offset', String(offset));
+      if (compact !== undefined) params.set('compact', String(compact));
       const qs = params.toString() ? `?${params.toString()}` : '';
-      let tasks = (await api.request(
-        'GET',
-        `/desk/projects/${encodeURIComponent(projectId)}/tasks${qs}`,
-      )) as Array<Record<string, unknown>>;
-      if (cycleId) tasks = tasks.filter((t) => t.cycleId === cycleId);
-      if (moduleId) tasks = tasks.filter((t) => t.moduleId === moduleId);
-      if (status) tasks = tasks.filter((t) => t.status === status);
-      return jsonResult(tasks);
+      return jsonResult(
+        await api.request('GET', `/desk/projects/${encodeURIComponent(projectId)}/tasks/paged${qs}`),
+      );
     },
   );
 
@@ -857,16 +869,23 @@ async function main() {
     async ({ projectId, taskId }) => {
       if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
       const tid = encodeURIComponent(taskId);
-      const [tasks, comments, history, attachments] = await Promise.all([
+      const [tasks, comments, history, attachments, relations] = await Promise.all([
         api.request('GET', `/desk/projects/${encodeURIComponent(projectId)}/tasks?archived=false`) as Promise<
           Array<Record<string, unknown>>
         >,
         api.request('GET', `/desk/tasks/${tid}/comments`),
         api.request('GET', `/desk/tasks/${tid}/history`),
         api.request('GET', `/desk/tasks/${tid}/attachments`),
+        api.request('GET', `/desk/tasks/${tid}/relations`).catch(() => ({
+          blocking: [],
+          blockedBy: [],
+          relatesTo: [],
+          hasOpenBlockers: false,
+          openBlockerCount: 0,
+        })),
       ]);
       const task = tasks.find((t) => t.id === taskId) || null;
-      return jsonResult({ task, comments, history, attachments });
+      return jsonResult({ task, comments, history, attachments, relations });
     },
   );
 
@@ -1160,7 +1179,7 @@ async function main() {
       inputSchema: {
         projectId: z.string().min(1),
         name: z.string().min(1),
-        status: z.enum(['backlog', 'todo', 'doing', 'done']),
+        status: z.enum(['backlog', 'todo', 'doing', 'review', 'blocked', 'done']),
         sortOrder: z.number().int().optional(),
       },
     },
@@ -1200,6 +1219,7 @@ async function main() {
         name: z.string().min(1),
         startDate: z.string().min(1),
         endDate: z.string().min(1),
+        sortOrder: z.number().int().optional(),
       },
     },
     async ({ projectId, ...dto }) => {
@@ -1218,6 +1238,7 @@ async function main() {
         projectId: z.string().min(1),
         name: z.string().min(1),
         description: z.string().optional(),
+        sortOrder: z.number().int().optional(),
       },
     },
     async ({ projectId, ...dto }) => {
@@ -1236,6 +1257,7 @@ async function main() {
         projectId: z.string().min(1),
         name: z.string().min(1),
         color: z.string().optional(),
+        sortOrder: z.number().int().optional(),
       },
     },
     async ({ projectId, ...dto }) => {
@@ -1243,6 +1265,46 @@ async function main() {
       return jsonResult(
         await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/labels`, dto),
       );
+    },
+  );
+
+  server.registerTool(
+    'desk_add_task_relation',
+    {
+      description: 'Desk 업무 간 선행/후행(blocks) 또는 연관(relates_to) 관계를 등록합니다 (DAG 순환 참조 검증 포함).',
+      inputSchema: {
+        taskId: z.string().min(1).describe('원본 업무 ID'),
+        targetTaskId: z.string().min(1).describe('대상 업무 ID'),
+        relationType: z.enum(['blocks', 'relates_to']).optional().describe('관계 유형 (기본 blocks)'),
+      },
+    },
+    async ({ taskId, targetTaskId, relationType }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', `/desk/tasks/${encodeURIComponent(taskId)}/relations`, {
+          targetTaskId,
+          relationType: relationType ?? 'blocks',
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'desk_remove_task_relation',
+    {
+      description: 'Desk 업무 간 선행/후행 또는 연관 관계를 삭제합니다.',
+      inputSchema: {
+        taskId: z.string().min(1),
+        relationId: z.string().min(1),
+      },
+    },
+    async ({ taskId, relationId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      await api.request(
+        'DELETE',
+        `/desk/tasks/${encodeURIComponent(taskId)}/relations/${encodeURIComponent(relationId)}`,
+      );
+      return jsonResult({ success: true, taskId, relationId });
     },
   );
 

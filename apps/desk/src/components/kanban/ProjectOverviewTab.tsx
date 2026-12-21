@@ -86,6 +86,8 @@ const STATUS_BAR_COLORS: Record<DeskTaskStatus, string> = {
   backlog: 'bg-slate-300',
   todo: 'bg-slate-400',
   doing: 'bg-[#0071e3]',
+  review: 'bg-violet-500',
+  blocked: 'bg-rose-500',
   done: 'bg-emerald-500',
 };
 
@@ -93,6 +95,8 @@ const STATUS_DOT_COLORS: Record<DeskTaskStatus, string> = {
   backlog: 'bg-slate-300',
   todo: 'bg-slate-400',
   doing: 'bg-[#0071e3]',
+  review: 'bg-violet-500',
+  blocked: 'bg-rose-500',
   done: 'bg-emerald-500',
 };
 

@@ -13,6 +13,8 @@ import type {
   DeskTaskCommentDto,
   DeskTaskDto,
   DeskTaskKindDto,
+  DeskTaskRelationItemDto,
+  DeskTaskRelationsSummaryDto,
   ServiceLinksDto,
   UpdateDeskProjectPreferenceDto,
 } from '@lemail/shared-types';
@@ -245,6 +247,18 @@ export const deskApi = {
 
   deleteAttachment: (attachmentId: string) =>
     request<void>(`/desk/attachments/${attachmentId}`, { method: 'DELETE' }),
+
+  listRelations: (taskId: string) =>
+    request<DeskTaskRelationsSummaryDto>(`/desk/tasks/${taskId}/relations`),
+
+  addRelation: (taskId: string, body: { targetTaskId: string; relationType?: 'blocks' | 'relates_to' }) =>
+    request<DeskTaskRelationItemDto>(`/desk/tasks/${taskId}/relations`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  removeRelation: (taskId: string, relationId: string) =>
+    request<void>(`/desk/tasks/${taskId}/relations/${relationId}`, { method: 'DELETE' }),
 
   listUsers: () =>
     request<{ id: string; name: string; email: string; company?: string | null; department?: string | null }[]>('/desk/users'),
