@@ -3,11 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import { adminLinksApi } from '@/lib/api';
 import { PageHeader } from '@/components/common';
-import { Link2, Mail, Kanban, Save, RefreshCw, Info, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Link2, Mail, Kanban, HardDrive, Save, RefreshCw, Info, CheckCircle2, AlertCircle } from 'lucide-react';
 
 export default function ConsoleLinksPage() {
   const [webmailUrl, setWebmailUrl] = useState('');
   const [deskUrl, setDeskUrl] = useState('');
+  const [driveUrl, setDriveUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -19,6 +20,7 @@ export default function ConsoleLinksPage() {
       const data = await adminLinksApi.getLinks();
       setWebmailUrl(data.webmailUrl || '');
       setDeskUrl(data.deskUrl || '');
+      setDriveUrl(data.driveUrl || '');
     } catch (err: any) {
       setNotice({
         type: 'error',
@@ -41,12 +43,14 @@ export default function ConsoleLinksPage() {
       const saved = await adminLinksApi.saveLinks({
         webmailUrl: webmailUrl.trim(),
         deskUrl: deskUrl.trim(),
+        driveUrl: driveUrl.trim(),
       });
       setWebmailUrl(saved.webmailUrl || '');
       setDeskUrl(saved.deskUrl || '');
+      setDriveUrl(saved.driveUrl || '');
       setNotice({
         type: 'success',
-        text: '서비스 이동 링크 설정이 저장되었습니다. 웹메일 및 업무 데스크 메뉴에 즉시 반영됩니다.',
+        text: '서비스 이동 링크 설정이 저장되었습니다. 웹메일, 업무 데스크 및 드라이브 메뉴에 즉시 반영됩니다.',
       });
     } catch (err: any) {
       setNotice({
@@ -62,7 +66,7 @@ export default function ConsoleLinksPage() {
     <div className="space-y-6">
       <PageHeader
         title="링크 관리"
-        subtitle="웹메일과 업무 데스크 간 메뉴 이동에 사용되는 서비스 주소를 관리합니다."
+        subtitle="웹메일, 업무 데스크, 드라이브 간 메뉴 이동에 사용되는 서비스 주소를 관리합니다."
         icon={<Link2 className="h-5 w-5" />}
         action={
           <button
@@ -84,7 +88,8 @@ export default function ConsoleLinksPage() {
           <p className="text-sky-800">
             배포 패키지 환경에서는 이곳에 등록한 URL이 우선 적용됩니다. 값을 비워 두면 빌드 시 설정된 기본값(
             <code className="font-mono">http://localhost:9000</code> /{' '}
-            <code className="font-mono">http://localhost:9500</code>)으로 동작합니다.
+            <code className="font-mono">http://localhost:9500</code> /{' '}
+            <code className="font-mono">http://localhost:9600</code>)으로 동작합니다.
           </p>
         </div>
       </div>
@@ -119,7 +124,7 @@ export default function ConsoleLinksPage() {
             <span>웹메일 URL</span>
           </label>
           <p className="text-xs text-[#6e6e73]">
-            업무 데스크 메뉴의 <strong>웹메일로 이동</strong> 링크에서 사용됩니다. (경로 제외 기본 도메인 입력)
+            업무 데스크 및 드라이브 메뉴의 <strong>웹메일로 이동</strong> 링크에서 사용됩니다. (경로 제외 기본 도메인 입력)
           </p>
           <input
             id="webmailUrl"
@@ -141,7 +146,7 @@ export default function ConsoleLinksPage() {
             <span>업무 데스크 URL</span>
           </label>
           <p className="text-xs text-[#6e6e73]">
-            웹메일 메뉴 하단의 <strong>데스크로 이동</strong> 링크에서 사용됩니다. (경로 제외 기본 도메인 입력)
+            웹메일 및 드라이브 메뉴의 <strong>데스크로 이동</strong> 링크에서 사용됩니다. (경로 제외 기본 도메인 입력)
           </p>
           <input
             id="deskUrl"
@@ -149,6 +154,28 @@ export default function ConsoleLinksPage() {
             value={deskUrl}
             onChange={(e) => setDeskUrl(e.target.value)}
             placeholder="https://desk.yourdomain.com"
+            disabled={loading || saving}
+            className="w-full rounded-xl border border-black/[0.1] bg-[#f5f5f7]/60 px-3.5 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:bg-white focus:outline-none transition"
+          />
+        </div>
+
+        <div className="space-y-2">
+          <label
+            htmlFor="driveUrl"
+            className="flex items-center gap-2 text-sm font-semibold text-[#1d1d1f]"
+          >
+            <HardDrive className="h-4 w-4 text-[#0071e3]" />
+            <span>드라이브 URL</span>
+          </label>
+          <p className="text-xs text-[#6e6e73]">
+            웹메일 및 업무 데스크 메뉴의 <strong>드라이브로 이동</strong> 링크에서 사용됩니다. (경로 제외 기본 도메인 입력)
+          </p>
+          <input
+            id="driveUrl"
+            type="url"
+            value={driveUrl}
+            onChange={(e) => setDriveUrl(e.target.value)}
+            placeholder="https://drive.yourdomain.com"
             disabled={loading || saving}
             className="w-full rounded-xl border border-black/[0.1] bg-[#f5f5f7]/60 px-3.5 py-2.5 text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:bg-white focus:outline-none transition"
           />

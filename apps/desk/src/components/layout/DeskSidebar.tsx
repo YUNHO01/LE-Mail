@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Star,
   FolderKanban,
+  HardDrive,
 } from 'lucide-react';
 import type {
   BoardWithMyPermissionDto,
@@ -37,6 +38,7 @@ interface DeskSidebarProps {
 }
 
 const DEFAULT_WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
+const DEFAULT_DRIVE_URL = (process.env.NEXT_PUBLIC_DRIVE_URL || 'http://localhost:9600').replace(/\/$/, '');
 
 export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   sidebarOpen,
@@ -65,19 +67,22 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const [isVisitorReceptionist, setIsVisitorReceptionist] = useState<boolean>(false);
   const [visitorPendingCount, setVisitorPendingCount] = useState<number>(0);
   const [webmailUrl, setWebmailUrl] = useState<string>(DEFAULT_WEB_MAIL_URL);
+  const [driveUrl, setDriveUrl] = useState<string>(DEFAULT_DRIVE_URL);
 
   useEffect(() => {
     if (!user?.id) {
       setWebmailUrl(DEFAULT_WEB_MAIL_URL);
+      setDriveUrl(DEFAULT_DRIVE_URL);
       return;
     }
     let cancelled = false;
-    const syncWebmailUrl = () => {
+    const syncServiceLinks = () => {
       deskApi
         .getServiceLinks()
         .then((res) => {
           if (!cancelled && res) {
             setWebmailUrl(res.webmailUrl ? res.webmailUrl.replace(/\/$/, '') : DEFAULT_WEB_MAIL_URL);
+            setDriveUrl(res.driveUrl ? res.driveUrl.replace(/\/$/, '') : DEFAULT_DRIVE_URL);
           }
         })
         .catch(() => {
@@ -86,16 +91,16 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        syncWebmailUrl();
+        syncServiceLinks();
       }
     };
 
-    syncWebmailUrl();
-    window.addEventListener('focus', syncWebmailUrl);
+    syncServiceLinks();
+    window.addEventListener('focus', syncServiceLinks);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       cancelled = true;
-      window.removeEventListener('focus', syncWebmailUrl);
+      window.removeEventListener('focus', syncServiceLinks);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id]);
@@ -625,7 +630,7 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
           </div>
 
           {/* 하단 웹메일 이동 (설치된 웹메일 PWA가 있으면 링크 캡처로 실행, 없으면 새 탭) */}
-          <div className="pt-2 border-t border-black/[0.06]">
+          <div className="pt-2 border-t border-black/[0.06] space-y-0.5">
             <a
               href={`${webmailUrl}/mail/inbox`}
               target="_blank"
@@ -635,6 +640,18 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
               <span className="flex items-center gap-2">
                 <Mail className="h-3.5 w-3.5 text-[#0071e3]" />
                 <span>웹메일로 이동</span>
+              </span>
+              <ExternalLink className="h-3 w-3 text-[#86868b]" />
+            </a>
+            <a
+              href={driveUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04] transition"
+            >
+              <span className="flex items-center gap-2">
+                <HardDrive className="h-3.5 w-3.5 text-[#0071e3]" />
+                <span>드라이브로 이동</span>
               </span>
               <ExternalLink className="h-3 w-3 text-[#86868b]" />
             </a>

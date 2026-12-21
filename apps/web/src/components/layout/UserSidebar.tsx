@@ -61,18 +61,21 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
   const [groups, setGroups] = React.useState<ContactGroupDto[]>([]);
   const [calendars, setCalendars] = React.useState<CalendarDto[]>([]);
   const [deskUrl, setDeskUrl] = React.useState<string>(DEFAULT_DESK_URL);
+  const [driveUrl, setDriveUrl] = React.useState<string>(DEFAULT_DRIVE_URL);
 
   React.useEffect(() => {
     if (!user?.id) {
       setDeskUrl(DEFAULT_DESK_URL);
+      setDriveUrl(DEFAULT_DRIVE_URL);
       return;
     }
     let cancelled = false;
-    const syncDeskUrl = () => {
+    const syncServiceLinks = () => {
       fetchApi<ServiceLinksDto>('/service-links')
         .then((res) => {
           if (!cancelled && res) {
             setDeskUrl(res.deskUrl ? res.deskUrl.replace(/\/$/, '') : DEFAULT_DESK_URL);
+            setDriveUrl(res.driveUrl ? res.driveUrl.replace(/\/$/, '') : DEFAULT_DRIVE_URL);
           }
         })
         .catch(() => {
@@ -81,16 +84,16 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        syncDeskUrl();
+        syncServiceLinks();
       }
     };
 
-    syncDeskUrl();
-    window.addEventListener('focus', syncDeskUrl);
+    syncServiceLinks();
+    window.addEventListener('focus', syncServiceLinks);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       cancelled = true;
-      window.removeEventListener('focus', syncDeskUrl);
+      window.removeEventListener('focus', syncServiceLinks);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id]);
@@ -643,7 +646,7 @@ export const UserSidebar: React.FC<UserSidebarProps> = ({
             <ExternalLink className="h-3 w-3 text-[#86868b]" />
           </a>
           <a
-            href={DEFAULT_DRIVE_URL}
+            href={driveUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setSidebarOpen(false)}

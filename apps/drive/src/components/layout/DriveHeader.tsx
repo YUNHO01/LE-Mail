@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Menu, Search, LayoutGrid, Mail, Kanban, HardDrive, LogOut } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { driveApi } from '../../lib/driveApi';
 
-const WEBMAIL_URL = (process.env.NEXT_PUBLIC_WEBMAIL_URL || 'http://localhost:9000').replace(/\/$/, '');
-const DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
+const DEFAULT_WEBMAIL_URL = (process.env.NEXT_PUBLIC_WEBMAIL_URL || 'http://localhost:9000').replace(/\/$/, '');
+const DEFAULT_DESK_URL = (process.env.NEXT_PUBLIC_DESK_URL || 'http://localhost:9500').replace(/\/$/, '');
 
 interface DriveHeaderProps {
   sidebarOpen: boolean;
@@ -19,6 +20,44 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({ sidebarOpen, setSideba
   const searchParams = useSearchParams();
   const [query, setQuery] = useState(searchParams.get('q') || '');
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [webmailUrl, setWebmailUrl] = useState<string>(DEFAULT_WEBMAIL_URL);
+  const [deskUrl, setDeskUrl] = useState<string>(DEFAULT_DESK_URL);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setWebmailUrl(DEFAULT_WEBMAIL_URL);
+      setDeskUrl(DEFAULT_DESK_URL);
+      return;
+    }
+    let cancelled = false;
+    const syncServiceLinks = () => {
+      driveApi
+        .getServiceLinks()
+        .then((res) => {
+          if (!cancelled && res) {
+            setWebmailUrl(res.webmailUrl ? res.webmailUrl.replace(/\/$/, '') : DEFAULT_WEBMAIL_URL);
+            setDeskUrl(res.deskUrl ? res.deskUrl.replace(/\/$/, '') : DEFAULT_DESK_URL);
+          }
+        })
+        .catch(() => {
+          // 설정 조회 실패 시 기본값 유지
+        });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncServiceLinks();
+      }
+    };
+
+    syncServiceLinks();
+    window.addEventListener('focus', syncServiceLinks);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', syncServiceLinks);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.id]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,7 +111,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({ sidebarOpen, setSideba
             className="absolute right-0 top-10 z-40 w-52 rounded-2xl border border-black/[0.08] bg-white p-2 shadow-xl"
           >
             <a
-              href={WEBMAIL_URL}
+              href={webmailUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04]"
@@ -81,7 +120,7 @@ export const DriveHeader: React.FC<DriveHeaderProps> = ({ sidebarOpen, setSideba
               <span>LE Mail 웹메일</span>
             </a>
             <a
-              href={`${DESK_URL}/kanban`}
+              href={`${deskUrl}/kanban`}
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#1d1d1f] hover:bg-black/[0.04]"

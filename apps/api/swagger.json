@@ -12512,7 +12512,7 @@
         "operationId": "get_service_links",
         "responses": {
           "200": {
-            "description": "테넌트 서비스 이동 링크(웹메일/데스크) 조회",
+            "description": "테넌트 서비스 이동 링크(웹메일/데스크/드라이브) 조회",
             "content": {
               "application/json": {
                 "schema": {
@@ -19805,6 +19805,9 @@
         ],
         "properties": {
           "deskUrl": {
+            "type": "string"
+          },
+          "driveUrl": {
             "type": "string"
           },
           "webmailUrl": {

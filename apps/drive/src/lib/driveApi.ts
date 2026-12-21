@@ -8,6 +8,7 @@ import type {
   DriveSingleUploadRequest,
   UserDriveQuotaSummary,
   DepartmentDto,
+  ServiceLinksDto,
 } from '@lemail/shared-types';
 
 export interface DriveBreadcrumb {
@@ -58,6 +59,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const driveApi = {
+  getServiceLinks: () => requestJson<ServiceLinksDto>('/api/service-links'),
+
   getQuota: () => requestJson<UserDriveQuotaSummary>('/api/drive/quota'),
 
   listUsers: () =>

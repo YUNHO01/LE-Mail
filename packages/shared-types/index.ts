@@ -1749,6 +1749,7 @@ export interface ResolveBoardReportDto {
 export interface ServiceLinksDto {
   webmailUrl: string;
   deskUrl: string;
+  driveUrl: string;
 }
 
 // ==========================================

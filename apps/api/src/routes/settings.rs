@@ -578,12 +578,15 @@ pub async fn reveal_secret(
 
 const SERVICE_WEBMAIL_URL_KEY: &str = "SERVICE_WEBMAIL_URL";
 const SERVICE_DESK_URL_KEY: &str = "SERVICE_DESK_URL";
+const SERVICE_DRIVE_URL_KEY: &str = "SERVICE_DRIVE_URL";
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceLinksDto {
     pub webmail_url: String,
     pub desk_url: String,
+    #[serde(default)]
+    pub drive_url: String,
 }
 
 fn normalize_service_url(raw: &str, label: &str) -> Result<String, AppError> {
@@ -606,16 +609,18 @@ fn normalize_service_url(raw: &str, label: &str) -> Result<String, AppError> {
 
 async fn load_service_links(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<ServiceLinksDto, AppError> {
     let rows = sqlx::query(
-        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN (?, ?)",
+        "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN (?, ?, ?)",
     )
     .bind(tenant_id)
     .bind(SERVICE_WEBMAIL_URL_KEY)
     .bind(SERVICE_DESK_URL_KEY)
+    .bind(SERVICE_DRIVE_URL_KEY)
     .fetch_all(db)
     .await?;
 
     let mut webmail_url = String::new();
     let mut desk_url = String::new();
+    let mut drive_url = String::new();
     for row in rows {
         let key: String = row.try_get("key").unwrap_or_default();
         let val: String = row.try_get::<Option<String>, _>("value").ok().flatten().unwrap_or_default();
@@ -624,12 +629,15 @@ async fn load_service_links(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<Ser
             webmail_url = normalized;
         } else if key == SERVICE_DESK_URL_KEY {
             desk_url = normalized;
+        } else if key == SERVICE_DRIVE_URL_KEY {
+            drive_url = normalized;
         }
     }
 
     Ok(ServiceLinksDto {
         webmail_url,
         desk_url,
+        drive_url,
     })
 }
 
@@ -683,7 +691,7 @@ async fn upsert_service_link_setting(
     tag = "Settings",
     security(("bearerAuth" = [])),
     responses(
-        (status = 200, description = "테넌트 서비스 이동 링크(웹메일/데스크) 조회", body = ServiceLinksDto)
+        (status = 200, description = "테넌트 서비스 이동 링크(웹메일/데스크/드라이브) 조회", body = ServiceLinksDto)
     )
 )]
 pub async fn get_service_links(
@@ -728,6 +736,7 @@ pub async fn update_admin_service_links(
 ) -> Result<Json<ServiceLinksDto>, AppError> {
     let webmail_url = normalize_service_url(&dto.webmail_url, "웹메일 URL")?;
     let desk_url = normalize_service_url(&dto.desk_url, "업무 데스크 URL")?;
+    let drive_url = normalize_service_url(&dto.drive_url, "드라이브 URL")?;
 
     upsert_service_link_setting(
         &state.db,
@@ -747,9 +756,19 @@ pub async fn update_admin_service_links(
         "업무 데스크 서비스 기본 URL",
     )
     .await?;
+    upsert_service_link_setting(
+        &state.db,
+        &admin.0.tenant_id,
+        &admin.0.id,
+        SERVICE_DRIVE_URL_KEY,
+        &drive_url,
+        "드라이브 서비스 기본 URL",
+    )
+    .await?;
 
     Ok(Json(ServiceLinksDto {
         webmail_url,
         desk_url,
+        drive_url,
     }))
 }
