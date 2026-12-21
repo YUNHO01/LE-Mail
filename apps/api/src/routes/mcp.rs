@@ -1205,6 +1205,283 @@ async fn execute_mcp_tool(
             }
             Ok(serde_json::to_value(res).unwrap_or_default())
         }
+        // ==========================================
+        // Enterprise Drive (drive_*) MCP Tools
+        // ==========================================
+        "drive_list_items" => {
+            let q: crate::routes::drive::ListDriveItemsQuery = serde_json::from_value(args)
+                .unwrap_or_default();
+            let Json(res) = crate::routes::drive::list_drive_items(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Query(q),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_list_recent" => {
+            let Json(res) = crate::routes::drive::list_recent_drive_items(
+                State(state.clone()),
+                user.clone(),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_list_shared_with_me" => {
+            let Json(res) = crate::routes::drive::list_shared_with_me(
+                State(state.clone()),
+                user.clone(),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_get_quota" => {
+            let Json(res) = crate::routes::drive::get_my_drive_quota(
+                State(state.clone()),
+                user.clone(),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_download_file" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if id.is_empty() {
+                return Err(AppError::BadRequest("id(드라이브 항목 ID)가 필요합니다.".to_string()));
+            }
+            let item = crate::routes::drive::ensure_drive_item_read_access(state, user, &id).await?;
+            if item.item_type != "FILE" {
+                return Err(AppError::BadRequest("폴더는 직접 다운로드할 수 없습니다.".to_string()));
+            }
+            if item.size_bytes > MAX_MCP_INLINE_ATTACHMENT_BYTES as i64 {
+                return Err(AppError::BadRequest(format!(
+                    "파일 크기({} bytes)가 MCP 인라인 반환 한도({MAX_MCP_INLINE_ATTACHMENT_BYTES} bytes)를 초과합니다. 공개 링크(drive_create_public_link) 또는 REST API(/api/drive/items/{id}/download)를 이용해 주세요.",
+                    item.size_bytes
+                )));
+            }
+            let storage_key = item
+                .storage_key
+                .as_deref()
+                .ok_or_else(|| AppError::NotFound("저장된 파일 경로가 없습니다.".to_string()))?;
+            let storage = state.storage_service().await;
+            let bytes = storage.get_object(storage_key).await?;
+            let file_size = bytes.len();
+            if file_size > MAX_MCP_INLINE_ATTACHMENT_BYTES {
+                return Err(AppError::BadRequest(format!(
+                    "파일 크기({file_size} bytes)가 MCP 인라인 반환 한도({MAX_MCP_INLINE_ATTACHMENT_BYTES} bytes)를 초과합니다."
+                )));
+            }
+            let mime_type = item
+                .mime_type
+                .clone()
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            if is_text_like_attachment(&mime_type, &item.name) {
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    return Ok(serde_json::json!({
+                        "id": item.id,
+                        "name": item.name,
+                        "mimeType": mime_type,
+                        "sizeBytes": file_size,
+                        "encoding": "utf-8",
+                        "contentText": text,
+                    }));
+                }
+            }
+            use base64::Engine as _;
+            let content_base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            Ok(serde_json::json!({
+                "id": item.id,
+                "name": item.name,
+                "mimeType": mime_type,
+                "sizeBytes": file_size,
+                "encoding": "base64",
+                "contentBase64": content_base64,
+            }))
+        }
+        "drive_list_shares" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::list_drive_item_shares(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_list_public_links" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::list_drive_public_links(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_create_folder" => {
+            let dto: crate::routes::drive::CreateFolderRequest = serde_json::from_value(args)
+                .map_err(|e| AppError::BadRequest(format!("drive_create_folder 인자 오류: {e}")))?;
+            let (_, Json(res)) = crate::routes::drive::create_drive_folder(
+                State(state.clone()),
+                user.clone(),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_upload_file" => {
+            let file_name = args
+                .get("fileName")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if file_name.is_empty() {
+                return Err(AppError::BadRequest("fileName이 필요합니다.".to_string()));
+            }
+            let content_base64 = if let Some(b64) = args
+                .get("contentBase64")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                b64.to_string()
+            } else if let Some(txt) = args.get("contentText").and_then(|v| v.as_str()) {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.encode(txt.as_bytes())
+            } else {
+                return Err(AppError::BadRequest(
+                    "contentBase64 또는 contentText 중 하나는 필수입니다.".to_string(),
+                ));
+            };
+            let dto = crate::routes::drive::SingleUploadRequest {
+                file_name,
+                parent_id: args.get("parentId").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                scope: args.get("scope").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                mime_type: args.get("mimeType").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                content_base64,
+            };
+            let (_, Json(res)) = crate::routes::drive::upload_single_file(
+                State(state.clone()),
+                user.clone(),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_rename_item" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::rename_drive_item(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+                Json(crate::routes::drive::RenameDriveItemRequest { name }),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_move_item" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let target_parent_id = args
+                .get("targetParentId")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let Json(res) = crate::routes::drive::move_drive_item(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+                Json(crate::routes::drive::MoveDriveItemRequest { target_parent_id }),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_copy_item" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let target_parent_id = args
+                .get("targetParentId")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let name = args.get("name").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let (_, Json(res)) = crate::routes::drive::copy_drive_item(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+                Json(crate::routes::drive::CopyDriveItemRequest {
+                    target_parent_id,
+                    name,
+                }),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_trash_item" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::trash_drive_item(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_restore_item" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::restore_drive_item(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_upsert_share" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let dto: crate::routes::drive::UpsertDriveShareRequest = serde_json::from_value(args)
+                .map_err(|e| AppError::BadRequest(format!("drive_upsert_share 인자 오류: {e}")))?;
+            let (_, Json(res)) = crate::routes::drive::upsert_drive_item_share(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_delete_share" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let share_id = args.get("shareId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::delete_drive_item_share(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path((id, share_id)),
+            )
+            .await?;
+            Ok(res)
+        }
+        "drive_create_public_link" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let dto: crate::routes::drive::CreatePublicLinkRequest = serde_json::from_value(args)
+                .map_err(|e| AppError::BadRequest(format!("drive_create_public_link 인자 오류: {e}")))?;
+            let (_, Json(res)) = crate::routes::drive::create_drive_public_link(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path(id),
+                Json(dto),
+            )
+            .await?;
+            Ok(serde_json::to_value(res).unwrap_or_default())
+        }
+        "drive_delete_public_link" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let link_id = args.get("linkId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let Json(res) = crate::routes::drive::delete_drive_public_link(
+                State(state.clone()),
+                user.clone(),
+                axum::extract::Path((id, link_id)),
+            )
+            .await?;
+            Ok(res)
+        }
         _ => Err(AppError::BadRequest(format!("지원하지 않는 MCP 도구: {name}"))),
     }
 }
@@ -1227,7 +1504,14 @@ pub fn required_scope_for_tool(name: &str) -> &'static str {
         | "desk_download_task_attachment"
         | "visitor_list_meta"
         | "visitor_list_requests"
-        | "visitor_reception_dashboard" => "mcp:read",
+        | "visitor_reception_dashboard"
+        | "drive_list_items"
+        | "drive_list_recent"
+        | "drive_list_shared_with_me"
+        | "drive_get_quota"
+        | "drive_download_file"
+        | "drive_list_shares"
+        | "drive_list_public_links" => "mcp:read",
         _ => "mcp:write",
     }
 }
@@ -1282,6 +1566,24 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "visitor_reject_request", "description": "방문 요청 반려 (사유 필수)", "inputSchema": { "type": "object", "properties": { "requestId": { "type": "string" }, "reason": { "type": "string" } }, "required": ["requestId", "reason"] } }),
         serde_json::json!({ "name": "visitor_cancel_request", "description": "방문 예약 취소 (사유 필수)", "inputSchema": { "type": "object", "properties": { "requestId": { "type": "string" }, "reason": { "type": "string" } }, "required": ["requestId", "reason"] } }),
         serde_json::json!({ "name": "visitor_reception_dashboard", "description": "안내데스크 당일 방문객 현황 조회 (리셉션 권한 필요)", "inputSchema": { "type": "object", "properties": { "date": { "type": "string" }, "siteId": { "type": "string" }, "status": { "type": "string" }, "search": { "type": "string" } } } }),
+        serde_json::json!({ "name": "drive_list_items", "description": "드라이브 폴더/파일 목록 조회 (MY/TEAM, 폴더, 검색어 q, 확장자 ext 필터)", "inputSchema": { "type": "object", "properties": { "parentId": { "type": "string" }, "scope": { "type": "string" }, "sortBy": { "type": "string" }, "sortDir": { "type": "string" }, "itemType": { "type": "string" }, "starredOnly": { "type": "boolean" }, "q": { "type": "string" }, "ext": { "type": "string" }, "limit": { "type": "number" } } } }),
+        serde_json::json!({ "name": "drive_list_recent", "description": "최근 사용한 드라이브 파일 목록 조회", "inputSchema": { "type": "object", "properties": {} } }),
+        serde_json::json!({ "name": "drive_list_shared_with_me", "description": "나에게 공유된 드라이브 항목 목록 조회", "inputSchema": { "type": "object", "properties": {} } }),
+        serde_json::json!({ "name": "drive_get_quota", "description": "드라이브 사용자 및 테넌트 스토리지 용량 요약 조회", "inputSchema": { "type": "object", "properties": {} } }),
+        serde_json::json!({ "name": "drive_download_file", "description": "드라이브 파일 다운로드 (텍스트는 contentText, 바이너리는 contentBase64 반환, 10MB 이하)", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_list_shares", "description": "드라이브 항목의 내부 공유 대상 목록 조회", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_list_public_links", "description": "드라이브 항목의 외부 공개 링크 목록 조회", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_create_folder", "description": "드라이브 새 폴더 생성", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "parentId": { "type": "string" }, "scope": { "type": "string" } }, "required": ["name"] } }),
+        serde_json::json!({ "name": "drive_upload_file", "description": "드라이브 파일 단일 업로드 (contentText 또는 contentBase64, 쿼터 검증 포함)", "inputSchema": { "type": "object", "properties": { "fileName": { "type": "string" }, "contentBase64": { "type": "string" }, "contentText": { "type": "string" }, "parentId": { "type": "string" }, "scope": { "type": "string" }, "mimeType": { "type": "string" } }, "required": ["fileName"] } }),
+        serde_json::json!({ "name": "drive_rename_item", "description": "드라이브 항목 이름 변경", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } }, "required": ["id", "name"] } }),
+        serde_json::json!({ "name": "drive_move_item", "description": "드라이브 항목 이동", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "targetParentId": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_copy_item", "description": "드라이브 파일 복사", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "targetParentId": { "type": "string" }, "name": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_trash_item", "description": "드라이브 항목 휴지통 이동", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_restore_item", "description": "휴지통 드라이브 항목 복원", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_upsert_share", "description": "드라이브 항목 내부 공유 부여/갱신 (USER 또는 DEPARTMENT)", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "targetType": { "type": "string" }, "targetId": { "type": "string" }, "permission": { "type": "string" } }, "required": ["id", "targetType", "targetId"] } }),
+        serde_json::json!({ "name": "drive_delete_share", "description": "드라이브 항목 내부 공유 해제", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "shareId": { "type": "string" } }, "required": ["id", "shareId"] } }),
+        serde_json::json!({ "name": "drive_create_public_link", "description": "드라이브 파일 외부 공개 링크 생성 (대용량 링크 첨부 연계, shareUrl=/s/{token} 반환)", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "password": { "type": "string" }, "expiresAt": { "type": "string" }, "maxDownloads": { "type": "number" }, "allowDownload": { "type": "boolean" } }, "required": ["id"] } }),
+        serde_json::json!({ "name": "drive_delete_public_link", "description": "드라이브 파일 외부 공개 링크 삭제", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" }, "linkId": { "type": "string" } }, "required": ["id", "linkId"] } }),
     ]
 }
 
@@ -1311,8 +1613,13 @@ mod tests {
         assert_eq!(required_scope_for_tool("list_mails"), "mcp:read");
         assert_eq!(required_scope_for_tool("desk_list_tasks"), "mcp:read");
         assert_eq!(required_scope_for_tool("desk_download_task_attachment"), "mcp:read");
+        assert_eq!(required_scope_for_tool("drive_list_items"), "mcp:read");
+        assert_eq!(required_scope_for_tool("drive_download_file"), "mcp:read");
+        assert_eq!(required_scope_for_tool("drive_get_quota"), "mcp:read");
         assert_eq!(required_scope_for_tool("send_mail"), "mcp:write");
         assert_eq!(required_scope_for_tool("desk_create_task"), "mcp:write");
+        assert_eq!(required_scope_for_tool("drive_upload_file"), "mcp:write");
+        assert_eq!(required_scope_for_tool("drive_create_public_link"), "mcp:write");
 
         let read_only = AuthUser {
             id: "u1".to_string(),

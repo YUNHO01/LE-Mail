@@ -148,4 +148,102 @@ export class LemailApiClient {
     const buffer = Buffer.from(await res.arrayBuffer());
     return { buffer, contentType, fileName };
   }
+
+  // ==========================================
+  // Enterprise Drive (/api/drive/*) Helpers
+  // ==========================================
+  driveListItems(qs: string) {
+    return this.request('GET', `/drive/items${qs}`);
+  }
+
+  driveListRecent() {
+    return this.request('GET', '/drive/items/recent');
+  }
+
+  driveListSharedWithMe() {
+    return this.request('GET', '/drive/shared-with-me');
+  }
+
+  driveGetQuota() {
+    return this.request('GET', '/drive/quota');
+  }
+
+  driveDownloadFile(id: string) {
+    return this.requestBinary('GET', `/drive/items/${encodeURIComponent(id)}/download`);
+  }
+
+  driveListShares(id: string) {
+    return this.request('GET', `/drive/items/${encodeURIComponent(id)}/shares`);
+  }
+
+  driveListPublicLinks(id: string) {
+    return this.request('GET', `/drive/items/${encodeURIComponent(id)}/public-links`);
+  }
+
+  driveCreateFolder(body: { name: string; parentId?: string | null; scope?: string }) {
+    return this.request('POST', '/drive/folders', body);
+  }
+
+  driveUploadSingleFile(body: {
+    fileName: string;
+    contentBase64: string;
+    parentId?: string | null;
+    scope?: string;
+    mimeType?: string;
+  }) {
+    return this.request('POST', '/drive/upload/single', body);
+  }
+
+  driveRenameItem(id: string, name: string) {
+    return this.request('PATCH', `/drive/items/${encodeURIComponent(id)}/rename`, { name });
+  }
+
+  driveMoveItem(id: string, targetParentId: string | null) {
+    return this.request('POST', `/drive/items/${encodeURIComponent(id)}/move`, { targetParentId });
+  }
+
+  driveCopyItem(id: string, body: { targetParentId?: string | null; name?: string }) {
+    return this.request('POST', `/drive/items/${encodeURIComponent(id)}/copy`, body);
+  }
+
+  driveTrashItem(id: string) {
+    return this.request('POST', `/drive/items/${encodeURIComponent(id)}/trash`);
+  }
+
+  driveRestoreItem(id: string) {
+    return this.request('POST', `/drive/items/${encodeURIComponent(id)}/restore`);
+  }
+
+  driveUpsertShare(
+    id: string,
+    body: { targetType: string; targetId: string; permission?: string },
+  ) {
+    return this.request('POST', `/drive/items/${encodeURIComponent(id)}/shares`, body);
+  }
+
+  driveDeleteShare(id: string, shareId: string) {
+    return this.request(
+      'DELETE',
+      `/drive/items/${encodeURIComponent(id)}/shares/${encodeURIComponent(shareId)}`,
+    );
+  }
+
+  driveCreatePublicLink(
+    id: string,
+    body: {
+      password?: string;
+      expiresAt?: string;
+      maxDownloads?: number;
+      allowDownload?: boolean;
+    },
+  ) {
+    return this.request('POST', `/drive/items/${encodeURIComponent(id)}/public-links`, body);
+  }
+
+  driveDeletePublicLink(id: string, linkId: string) {
+    return this.request(
+      'DELETE',
+      `/drive/items/${encodeURIComponent(id)}/public-links/${encodeURIComponent(linkId)}`,
+    );
+  }
 }

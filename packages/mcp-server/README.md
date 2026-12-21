@@ -48,3 +48,7 @@ npx @lineedge/lemail-mcp-server install-skill --print --skill desk-ops-project
 ## 주요 Desk MCP 도구
 - **조회 (`mcp:read`)**: `desk_list_projects`, `desk_get_project_context`, `desk_list_tasks`, `desk_get_task_detail`
 - **생성/수정 (`mcp:write`)**: `desk_bootstrap_project`(프로젝트·6단계 레인·업무유형·사이클·모듈·라벨·업무 일괄 생성), `desk_create_task`, `desk_update_task`, `desk_move_task_lane`, `desk_archive_task`, `desk_upload_task_attachment`, `desk_add_task_comment`, `desk_create_lane`, `desk_create_task_kind`, `desk_create_cycle`, `desk_create_module`, `desk_create_label`
+
+## 주요 Drive MCP 도구
+- **조회 (`mcp:read`)**: `drive_list_items`(폴더·검색·확장자 필터), `drive_list_recent`, `drive_list_shared_with_me`, `drive_get_quota`, `drive_download_file`(`outputPath` 로컬 저장 또는 인라인 텍스트/Base64 반환), `drive_list_shares`, `drive_list_public_links`
+- **생성/수정 (`mcp:write`)**: `drive_create_folder`, `drive_upload_file`(`filePath`, `contentText`, `contentBase64` 지원), `drive_rename_item`, `drive_move_item`, `drive_copy_item`, `drive_trash_item`, `drive_restore_item`, `drive_upsert_share`, `drive_delete_share`, `drive_create_public_link`(`shareUrl: "/s/{token}"` 및 `fullShareUrl` 반환), `drive_delete_public_link`

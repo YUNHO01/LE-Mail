@@ -1370,6 +1370,372 @@ async function main() {
   );
 
   // ==========================================
+  // 3-2. Enterprise Drive Tools (drive_*)
+  // ==========================================
+  server.registerTool(
+    'drive_list_items',
+    {
+      description: '드라이브 폴더/파일 목록 조회 (MY/TEAM, 폴더, 검색어 q, 확장자 ext 필터)',
+      inputSchema: {
+        parentId: z.string().optional(),
+        scope: z.string().optional(),
+        sortBy: z.string().optional(),
+        sortDir: z.string().optional(),
+        itemType: z.string().optional(),
+        starredOnly: z.boolean().optional(),
+        q: z.string().optional(),
+        ext: z.string().optional(),
+        limit: z.number().optional(),
+      },
+    },
+    async ({ parentId, scope, sortBy, sortDir, itemType, starredOnly, q, ext, limit }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const params = new URLSearchParams();
+      if (parentId) params.set('parentId', parentId);
+      if (scope) params.set('scope', scope);
+      if (sortBy) params.set('sortBy', sortBy);
+      if (sortDir) params.set('sortDir', sortDir);
+      if (itemType) params.set('itemType', itemType);
+      if (starredOnly !== undefined) params.set('starredOnly', String(starredOnly));
+      if (q) params.set('q', q);
+      if (ext) params.set('ext', ext);
+      if (limit !== undefined) params.set('limit', String(limit));
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      return jsonResult(await api.driveListItems(qs));
+    },
+  );
+
+  server.registerTool(
+    'drive_list_recent',
+    {
+      description: '최근 사용한 드라이브 파일 목록을 조회합니다.',
+      inputSchema: {},
+    },
+    async () => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.driveListRecent());
+    },
+  );
+
+  server.registerTool(
+    'drive_list_shared_with_me',
+    {
+      description: '나에게 공유된 드라이브 항목 목록을 조회합니다.',
+      inputSchema: {},
+    },
+    async () => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.driveListSharedWithMe());
+    },
+  );
+
+  server.registerTool(
+    'drive_get_quota',
+    {
+      description: '드라이브 사용자 및 테넌트 스토리지 용량 요약을 조회합니다.',
+      inputSchema: {},
+    },
+    async () => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.driveGetQuota());
+    },
+  );
+
+  server.registerTool(
+    'drive_download_file',
+    {
+      description:
+        '드라이브 파일을 다운로드합니다. outputPath 지정 시 로컬에 저장하고, 미지정 시 텍스트는 contentText, 바이너리는 contentBase64를 반환합니다.',
+      inputSchema: {
+        id: z.string().min(1).describe('드라이브 파일 ID'),
+        outputPath: z.string().optional().describe('로컬 저장 경로 (파일 또는 디렉터리)'),
+      },
+    },
+    async ({ id, outputPath }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      const { buffer, contentType, fileName } = await api.driveDownloadFile(id);
+      const resolvedName = fileName || `${id}.bin`;
+
+      if (outputPath) {
+        const resolved = path.resolve(outputPath);
+        const targetPath =
+          fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()
+            ? path.join(resolved, path.basename(resolvedName))
+            : resolved;
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, buffer);
+        return jsonResult({
+          id,
+          fileName: resolvedName,
+          contentType,
+          sizeBytes: buffer.length,
+          savedPath: targetPath,
+        });
+      }
+
+      if (buffer.length > MAX_INLINE_ATTACHMENT_BYTES) {
+        throw new Error(
+          `파일 크기(${buffer.length} bytes)가 인라인 반환 한도(${MAX_INLINE_ATTACHMENT_BYTES} bytes)를 초과합니다. outputPath를 지정하거나 drive_create_public_link를 사용해 주세요.`,
+        );
+      }
+
+      if (isTextLikeAttachment(contentType, resolvedName)) {
+        return jsonResult({
+          id,
+          name: resolvedName,
+          mimeType: contentType,
+          sizeBytes: buffer.length,
+          encoding: 'utf-8',
+          contentText: buffer.toString('utf8'),
+        });
+      }
+
+      return jsonResult({
+        id,
+        name: resolvedName,
+        mimeType: contentType,
+        sizeBytes: buffer.length,
+        encoding: 'base64',
+        contentBase64: buffer.toString('base64'),
+      });
+    },
+  );
+
+  server.registerTool(
+    'drive_list_shares',
+    {
+      description: '드라이브 항목의 내부 공유 대상 목록을 조회합니다.',
+      inputSchema: { id: z.string().min(1) },
+    },
+    async ({ id }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.driveListShares(id));
+    },
+  );
+
+  server.registerTool(
+    'drive_list_public_links',
+    {
+      description: '드라이브 항목의 외부 공개 링크 목록을 조회합니다.',
+      inputSchema: { id: z.string().min(1) },
+    },
+    async ({ id }) => {
+      if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
+      return jsonResult(await api.driveListPublicLinks(id));
+    },
+  );
+
+  server.registerTool(
+    'drive_create_folder',
+    {
+      description: '드라이브에 새 폴더를 생성합니다.',
+      inputSchema: {
+        name: z.string().min(1),
+        parentId: z.string().optional(),
+        scope: z.string().optional(),
+      },
+    },
+    async ({ name, parentId, scope }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveCreateFolder({ name, parentId, scope }));
+    },
+  );
+
+  server.registerTool(
+    'drive_upload_file',
+    {
+      description:
+        '드라이브에 파일을 업로드합니다 (filePath, contentText 또는 contentBase64 지원, 쿼터 검증 포함).',
+      inputSchema: {
+        fileName: z.string().optional().describe('업로드할 파일명 (filePath 미지정 시 필수)'),
+        filePath: z.string().optional().describe('로컬 파일 경로'),
+        contentBase64: z.string().optional(),
+        contentText: z.string().optional(),
+        parentId: z.string().optional(),
+        scope: z.string().optional(),
+        mimeType: z.string().optional(),
+      },
+    },
+    async ({ fileName, filePath, contentBase64, contentText, parentId, scope, mimeType }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      let resolvedName = fileName?.trim() || '';
+      let b64 = contentBase64?.trim() || '';
+      let resolvedMime = mimeType;
+
+      if (filePath) {
+        const absPath = path.resolve(filePath);
+        const buf = fs.readFileSync(absPath);
+        if (!resolvedName) resolvedName = path.basename(absPath);
+        b64 = buf.toString('base64');
+        if (!resolvedMime) resolvedMime = inferContentType(resolvedName);
+      } else if (!b64 && contentText !== undefined) {
+        b64 = Buffer.from(contentText, 'utf8').toString('base64');
+        if (!resolvedMime && resolvedName) resolvedMime = inferContentType(resolvedName);
+      }
+
+      if (!resolvedName) {
+        throw new Error('fileName 또는 filePath가 필요합니다.');
+      }
+      if (!b64) {
+        throw new Error('filePath, contentBase64 또는 contentText 중 하나는 필수입니다.');
+      }
+
+      return jsonResult(
+        await api.driveUploadSingleFile({
+          fileName: resolvedName,
+          contentBase64: b64,
+          parentId,
+          scope,
+          mimeType: resolvedMime,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
+    'drive_rename_item',
+    {
+      description: '드라이브 항목의 이름을 변경합니다.',
+      inputSchema: { id: z.string().min(1), name: z.string().min(1) },
+    },
+    async ({ id, name }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveRenameItem(id, name));
+    },
+  );
+
+  server.registerTool(
+    'drive_move_item',
+    {
+      description: '드라이브 항목을 다른 폴더(또는 루트)로 이동합니다.',
+      inputSchema: {
+        id: z.string().min(1),
+        targetParentId: z.string().nullable().optional(),
+      },
+    },
+    async ({ id, targetParentId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveMoveItem(id, targetParentId ?? null));
+    },
+  );
+
+  server.registerTool(
+    'drive_copy_item',
+    {
+      description: '드라이브 파일을 복사합니다.',
+      inputSchema: {
+        id: z.string().min(1),
+        targetParentId: z.string().nullable().optional(),
+        name: z.string().optional(),
+      },
+    },
+    async ({ id, targetParentId, name }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveCopyItem(id, { targetParentId, name }));
+    },
+  );
+
+  server.registerTool(
+    'drive_trash_item',
+    {
+      description: '드라이브 항목을 휴지통으로 이동합니다.',
+      inputSchema: { id: z.string().min(1) },
+    },
+    async ({ id }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveTrashItem(id));
+    },
+  );
+
+  server.registerTool(
+    'drive_restore_item',
+    {
+      description: '휴지통에 있는 드라이브 항목을 복원합니다.',
+      inputSchema: { id: z.string().min(1) },
+    },
+    async ({ id }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveRestoreItem(id));
+    },
+  );
+
+  server.registerTool(
+    'drive_upsert_share',
+    {
+      description: '드라이브 항목의 내부 공유를 부여하거나 권한을 변경합니다 (USER 또는 DEPARTMENT).',
+      inputSchema: {
+        id: z.string().min(1),
+        targetType: z.enum(['USER', 'DEPARTMENT']),
+        targetId: z.string().min(1),
+        permission: z.enum(['VIEW', 'EDIT', 'MANAGE']).optional(),
+      },
+    },
+    async ({ id, targetType, targetId, permission }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveUpsertShare(id, { targetType, targetId, permission }));
+    },
+  );
+
+  server.registerTool(
+    'drive_delete_share',
+    {
+      description: '드라이브 항목의 내부 공유를 해제합니다.',
+      inputSchema: { id: z.string().min(1), shareId: z.string().min(1) },
+    },
+    async ({ id, shareId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveDeleteShare(id, shareId));
+    },
+  );
+
+  server.registerTool(
+    'drive_create_public_link',
+    {
+      description:
+        '드라이브 파일의 외부 공개 링크를 생성합니다 (shareUrl=/s/{token} 및 서비스 링크 기반 fullShareUrl 반환).',
+      inputSchema: {
+        id: z.string().min(1),
+        password: z.string().optional(),
+        expiresAt: z.string().optional(),
+        maxDownloads: z.number().optional(),
+        allowDownload: z.boolean().optional(),
+      },
+    },
+    async ({ id, password, expiresAt, maxDownloads, allowDownload }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      const link = await api.driveCreatePublicLink(id, {
+        password,
+        expiresAt,
+        maxDownloads,
+        allowDownload,
+      });
+      let fullShareUrl: string | undefined;
+      try {
+        const svc = (await api.request('GET', '/service-links')) as { driveUrl?: string };
+        if (svc?.driveUrl && link?.shareUrl) {
+          const base = svc.driveUrl.replace(/\/$/, '');
+          fullShareUrl = `${base}${link.shareUrl}`;
+        }
+      } catch {
+        // optional enrichment
+      }
+      return jsonResult(fullShareUrl ? { ...link, fullShareUrl } : link);
+    },
+  );
+
+  server.registerTool(
+    'drive_delete_public_link',
+    {
+      description: '드라이브 파일의 외부 공개 링크를 삭제합니다.',
+      inputSchema: { id: z.string().min(1), linkId: z.string().min(1) },
+    },
+    async ({ id, linkId }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(await api.driveDeletePublicLink(id, linkId));
+    },
+  );
+
+  // ==========================================
   // 4. Prompts
   // ==========================================
   server.registerPrompt(

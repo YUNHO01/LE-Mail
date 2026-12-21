@@ -1970,7 +1970,7 @@ pub(crate) fn validate_public_link_state(
     Ok(())
 }
 
-async fn ensure_drive_item_read_access(
+pub(crate) async fn ensure_drive_item_read_access(
     state: &AppState,
     user: &AuthUser,
     item_id: &str,
