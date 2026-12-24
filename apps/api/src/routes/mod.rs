@@ -263,6 +263,7 @@ impl Modify for SecurityAddon {
         push::delete_subscription,
         push::update_push_settings,
         push::send_test_push,
+        push::send_push_to_users,
         ai::get_ai_policy,
         ai::get_ai_settings,
         ai::update_ai_settings,
@@ -575,6 +576,7 @@ impl Modify for SecurityAddon {
         push::PushSubscriptionDto,
         push::PushKeysDto,
         push::PushSettingsDto,
+        push::SendPushDto,
         ai::UpdateUserAiSettingsDto,
         ai::SummarizeMailDto,
         crate::services::entitlement::TenantEntitlement,
@@ -1022,6 +1024,7 @@ pub fn api_router() -> Router<AppState> {
             axum::routing::patch(push::update_push_settings),
         )
         .route("/push/test", post(push::send_test_push))
+        .route("/push/send", post(push::send_push_to_users))
         // AI
         .route("/ai/policy", get(ai::get_ai_policy))
         .route(

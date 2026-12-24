@@ -33,6 +33,32 @@ pub struct PushSettingsDto {
     pub calendar_notify_channel: Option<String>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SendPushDto {
+    #[serde(default, alias = "userIds")]
+    pub target_user_ids: Vec<String>,
+    #[serde(default, alias = "emails")]
+    pub target_emails: Vec<String>,
+    #[serde(default, alias = "names")]
+    pub target_names: Vec<String>,
+    #[serde(default)]
+    pub recipients: Vec<String>,
+    #[serde(default)]
+    pub target_user_id: Option<String>,
+    #[serde(default)]
+    pub target_email: Option<String>,
+    #[serde(default)]
+    pub target_name: Option<String>,
+    pub title: String,
+    #[serde(alias = "message")]
+    pub body: String,
+    pub url: Option<String>,
+    pub icon: Option<String>,
+    pub badge: Option<String>,
+    pub tag: Option<String>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/push/vapid-public-key",
@@ -264,4 +290,288 @@ pub async fn send_test_push(
         "failed": failed,
         "message": if sent > 0 { format!("{sent}개 기기로 Web Push 알림을 전송했습니다.") } else { "전송 가능한 푸시 구독 기기가 없습니다.".to_string() }
     })))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PushTargetKind {
+    UserId,
+    Email,
+    Name,
+}
+
+#[derive(Debug)]
+struct ResolvedPushUser {
+    id: String,
+    email: String,
+    name: String,
+    push_enabled: bool,
+}
+
+fn collect_push_targets(dto: &SendPushDto) -> Vec<(PushTargetKind, String)> {
+    let mut targets = Vec::new();
+    for id in &dto.target_user_ids {
+        let t = id.trim();
+        if !t.is_empty() {
+            targets.push((PushTargetKind::UserId, t.to_string()));
+        }
+    }
+    if let Some(id) = dto.target_user_id.as_deref() {
+        let t = id.trim();
+        if !t.is_empty() {
+            targets.push((PushTargetKind::UserId, t.to_string()));
+        }
+    }
+    for email in &dto.target_emails {
+        let t = email.trim();
+        if !t.is_empty() {
+            targets.push((PushTargetKind::Email, t.to_string()));
+        }
+    }
+    if let Some(email) = dto.target_email.as_deref() {
+        let t = email.trim();
+        if !t.is_empty() {
+            targets.push((PushTargetKind::Email, t.to_string()));
+        }
+    }
+    for name in &dto.target_names {
+        let t = name.trim();
+        if !t.is_empty() {
+            targets.push((PushTargetKind::Name, t.to_string()));
+        }
+    }
+    if let Some(name) = dto.target_name.as_deref() {
+        let t = name.trim();
+        if !t.is_empty() {
+            targets.push((PushTargetKind::Name, t.to_string()));
+        }
+    }
+    for raw in &dto.recipients {
+        let t = raw.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let kind = if uuid::Uuid::parse_str(t).is_ok() {
+            PushTargetKind::UserId
+        } else if t.contains('@') {
+            PushTargetKind::Email
+        } else {
+            PushTargetKind::Name
+        };
+        targets.push((kind, t.to_string()));
+    }
+    targets
+}
+
+async fn resolve_push_target_user(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+    kind: PushTargetKind,
+    value: &str,
+) -> Result<ResolvedPushUser, &'static str> {
+    let rows = match kind {
+        PushTargetKind::UserId => sqlx::query(
+            "SELECT `id`, `email`, `name`, `push_enabled` FROM `user` WHERE `id` = ? AND `tenant_id` = ? AND `is_active` = 1 LIMIT 1",
+        )
+        .bind(value)
+        .bind(tenant_id)
+        .fetch_all(db)
+        .await
+        .map_err(|_| "DB_ERROR")?,
+        PushTargetKind::Email => sqlx::query(
+            "SELECT `id`, `email`, `name`, `push_enabled` FROM `user` WHERE LOWER(`email`) = LOWER(?) AND `tenant_id` = ? AND `is_active` = 1 LIMIT 1",
+        )
+        .bind(value)
+        .bind(tenant_id)
+        .fetch_all(db)
+        .await
+        .map_err(|_| "DB_ERROR")?,
+        PushTargetKind::Name => sqlx::query(
+            "SELECT `id`, `email`, `name`, `push_enabled` FROM `user` WHERE `name` = ? AND `tenant_id` = ? AND `is_active` = 1 LIMIT 2",
+        )
+        .bind(value)
+        .bind(tenant_id)
+        .fetch_all(db)
+        .await
+        .map_err(|_| "DB_ERROR")?,
+    };
+
+    if rows.is_empty() {
+        return Err("USER_NOT_FOUND");
+    }
+    if kind == PushTargetKind::Name && rows.len() > 1 {
+        return Err("AMBIGUOUS_NAME");
+    }
+
+    let r = &rows[0];
+    Ok(ResolvedPushUser {
+        id: r.try_get("id").unwrap_or_default(),
+        email: r.try_get("email").unwrap_or_default(),
+        name: r.try_get("name").unwrap_or_default(),
+        push_enabled: r.try_get("push_enabled").unwrap_or(true),
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/push/send",
+    tag = "Push",
+    security(("bearerAuth" = [])),
+    request_body = SendPushDto,
+    responses((status = 200, description = "지정 사용자(단일/다중)에게 Web Push 발송"))
+)]
+pub async fn send_push_to_users(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Json(dto): Json<SendPushDto>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let title = dto.title.trim();
+    let body = dto.body.trim();
+    if title.is_empty() || body.is_empty() {
+        return Err(AppError::BadRequest(
+            "알림 제목(title)과 메시지(body)를 모두 입력해 주세요.".to_string(),
+        ));
+    }
+
+    let targets = collect_push_targets(&dto);
+    if targets.is_empty() {
+        return Err(AppError::BadRequest(
+            "수신자(targetUserIds, targetEmails, targetNames 또는 recipients)를 최소 1명 이상 지정해 주세요."
+                .to_string(),
+        ));
+    }
+
+    let mut payload = serde_json::json!({
+        "type": "MCP_PUSH",
+        "title": title,
+        "body": body,
+        "url": dto.url.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("/mail/inbox"),
+        "senderUserId": user.id,
+        "senderName": user.name,
+    });
+    if let Some(obj) = payload.as_object_mut() {
+        if let Some(icon) = dto.icon.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            obj.insert("icon".to_string(), serde_json::json!(icon));
+        }
+        if let Some(badge) = dto.badge.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            obj.insert("badge".to_string(), serde_json::json!(badge));
+        }
+        if let Some(tag) = dto.tag.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            obj.insert("tag".to_string(), serde_json::json!(tag));
+        }
+    }
+
+    let mut seen_user_ids = std::collections::HashSet::new();
+    let mut results = Vec::new();
+    let mut total_sent = 0usize;
+    let mut total_failed = 0usize;
+
+    for (kind, identifier) in targets {
+        match resolve_push_target_user(&state.db, &user.tenant_id, kind, &identifier).await {
+            Ok(target) => {
+                if !seen_user_ids.insert(target.id.clone()) {
+                    continue;
+                }
+                if !target.push_enabled {
+                    results.push(serde_json::json!({
+                        "identifier": identifier,
+                        "userId": target.id,
+                        "email": target.email,
+                        "name": target.name,
+                        "sent": 0,
+                        "failed": 0,
+                        "status": "skipped",
+                        "reason": "PUSH_DISABLED",
+                    }));
+                    continue;
+                }
+
+                let (sent, failed) = crate::services::webpush::send_web_push_to_user(
+                    &state.db,
+                    &state.crypto,
+                    &target.id,
+                    &payload,
+                )
+                .await;
+                total_sent += sent;
+                total_failed += failed;
+
+                let (status, reason) = if sent == 0 && failed == 0 {
+                    ("skipped", Some("NO_SUBSCRIPTION"))
+                } else if sent > 0 {
+                    ("sent", None)
+                } else {
+                    ("failed", Some("DELIVERY_FAILED"))
+                };
+
+                results.push(serde_json::json!({
+                    "identifier": identifier,
+                    "userId": target.id,
+                    "email": target.email,
+                    "name": target.name,
+                    "sent": sent,
+                    "failed": failed,
+                    "status": status,
+                    "reason": reason,
+                }));
+            }
+            Err(err_code) => {
+                total_failed += 1;
+                results.push(serde_json::json!({
+                    "identifier": identifier,
+                    "userId": serde_json::Value::Null,
+                    "email": serde_json::Value::Null,
+                    "name": serde_json::Value::Null,
+                    "sent": 0,
+                    "failed": 1,
+                    "status": "failed",
+                    "reason": err_code,
+                }));
+            }
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "success": total_sent > 0,
+        "totalTargets": results.len(),
+        "sent": total_sent,
+        "failed": total_failed,
+        "results": results,
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collect_push_targets_handles_arrays_singles_and_auto_detection() {
+        let dto = SendPushDto {
+            target_user_ids: vec![" 11111111-1111-1111-1111-111111111111 ".into(), "".into()],
+            target_emails: vec!["a@lineedge.life".into()],
+            target_names: vec!["홍길동".into()],
+            recipients: vec![
+                "22222222-2222-2222-2222-222222222222".into(),
+                "b@lineedge.life".into(),
+                "김철수".into(),
+            ],
+            target_user_id: Some("33333333-3333-3333-3333-333333333333".into()),
+            target_email: None,
+            target_name: None,
+            title: "테스트".into(),
+            body: "내용".into(),
+            url: None,
+            icon: None,
+            badge: None,
+            tag: None,
+        };
+        let targets = collect_push_targets(&dto);
+        assert_eq!(targets.len(), 7);
+        assert_eq!(targets[0], (PushTargetKind::UserId, "11111111-1111-1111-1111-111111111111".into()));
+        assert_eq!(targets[1], (PushTargetKind::UserId, "33333333-3333-3333-3333-333333333333".into()));
+        assert_eq!(targets[2], (PushTargetKind::Email, "a@lineedge.life".into()));
+        assert_eq!(targets[3], (PushTargetKind::Name, "홍길동".into()));
+        assert_eq!(targets[4], (PushTargetKind::UserId, "22222222-2222-2222-2222-222222222222".into()));
+        assert_eq!(targets[5], (PushTargetKind::Email, "b@lineedge.life".into()));
+        assert_eq!(targets[6], (PushTargetKind::Name, "김철수".into()));
+    }
 }

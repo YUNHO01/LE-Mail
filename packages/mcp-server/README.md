@@ -52,3 +52,6 @@ npx @lineedge/lemail-mcp-server install-skill --print --skill desk-ops-project
 ## 주요 Drive MCP 도구
 - **조회 (`mcp:read`)**: `drive_list_items`(폴더·검색·확장자 필터), `drive_list_recent`, `drive_list_shared_with_me`, `drive_get_quota`, `drive_download_file`(`outputPath` 로컬 저장 또는 인라인 텍스트/Base64 반환), `drive_list_shares`, `drive_list_public_links`
 - **생성/수정 (`mcp:write`)**: `drive_create_folder`, `drive_upload_file`(`filePath`, `contentText`, `contentBase64` 지원), `drive_rename_item`, `drive_move_item`, `drive_copy_item`, `drive_trash_item`, `drive_restore_item`, `drive_upsert_share`, `drive_delete_share`, `drive_create_public_link`(`shareUrl: "/s/{token}"` 및 `fullShareUrl` 반환), `drive_delete_public_link`
+
+## Web Push 알림 전송 MCP 도구 (`mcp:write`)
+- `send_web_push`: 동일 테넌트 내 한 명 이상의 사용자(`userIds`, `emails`, `names`, `recipients`)를 지정해 Web Push 알림(`title`, `body`/`message`, 선택 `url`, `icon`, `badge`, `tag`)을 전송합니다. 중복 지정된 사용자는 자동으로 1회만 발송됩니다.

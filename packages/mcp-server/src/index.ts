@@ -620,6 +620,44 @@ async function main() {
   );
 
   server.registerTool(
+    'send_web_push',
+    {
+      description:
+        '지정한 사내 사용자(단일 또는 다중)에게 Web Push 알림을 전송합니다. userIds, emails, names 또는 recipients 중 최소 1개 이상을 지정해야 합니다.',
+      inputSchema: {
+        userIds: z.array(z.string()).optional(),
+        emails: z.array(z.string().email()).optional(),
+        names: z.array(z.string()).optional(),
+        recipients: z.array(z.string()).optional(),
+        title: z.string().min(1),
+        body: z.string().optional(),
+        message: z.string().optional(),
+        url: z.string().optional(),
+        icon: z.string().optional(),
+        badge: z.string().optional(),
+        tag: z.string().optional(),
+      },
+    },
+    async ({ userIds, emails, names, recipients, title, body, message, url, icon, badge, tag }) => {
+      if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      return jsonResult(
+        await api.request('POST', '/push/send', {
+          targetUserIds: userIds,
+          targetEmails: emails,
+          targetNames: names,
+          recipients,
+          title,
+          body: body ?? message ?? '',
+          url,
+          icon,
+          badge,
+          tag,
+        }),
+      );
+    },
+  );
+
+  server.registerTool(
     'create_folder',
     {
       description: '사용자 정의 메일함(폴더)을 생성합니다.',

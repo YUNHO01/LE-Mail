@@ -641,6 +641,17 @@ async fn execute_mcp_tool(
             .await?;
             Ok(res)
         }
+        "send_web_push" => {
+            let dto: crate::routes::push::SendPushDto = serde_json::from_value(args)
+                .map_err(|e| AppError::BadRequest(format!("send_web_push 인자 오류: {e}")))?;
+            let Json(res) = crate::routes::push::send_push_to_users(
+                user.clone(),
+                State(state.clone()),
+                Json(dto),
+            )
+            .await?;
+            Ok(res)
+        }
         "create_draft" => {
             let (_, Json(res)) = crate::routes::mail::save_draft(
                 user.clone(),
@@ -1569,6 +1580,27 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "report_spam", "description": "스팸 신고", "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } }),
         serde_json::json!({ "name": "create_draft", "description": "임시저장 생성", "inputSchema": { "type": "object", "properties": { "subject": { "type": "string" }, "bodyText": { "type": "string" } } } }),
         serde_json::json!({ "name": "send_mail", "description": "메일 발송", "inputSchema": { "type": "object", "properties": { "to": string_array, "subject": { "type": "string" }, "bodyText": { "type": "string" } }, "required": ["to", "subject"] } }),
+        serde_json::json!({
+            "name": "send_web_push",
+            "description": "지정한 사내 사용자(단일/다중)에게 Web Push 알림을 전송합니다.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "userIds": string_array,
+                    "emails": string_array,
+                    "names": string_array,
+                    "recipients": string_array,
+                    "title": { "type": "string", "description": "알림 제목" },
+                    "body": { "type": "string", "description": "알림 메시지 본문" },
+                    "message": { "type": "string", "description": "알림 메시지 본문 (body 별칭)" },
+                    "url": { "type": "string", "description": "알림 클릭 시 이동 경로 (기본 /mail/inbox)" },
+                    "icon": { "type": "string", "description": "알림 아이콘 경로 (기본 /icons/icon-192x192.png)" },
+                    "badge": { "type": "string", "description": "알림 배지 아이콘 경로" },
+                    "tag": { "type": "string", "description": "알림 그룹 태그" }
+                },
+                "required": ["title"]
+            }
+        }),
         serde_json::json!({ "name": "create_folder", "description": "편지함 생성", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] } }),
         serde_json::json!({ "name": "create_contact", "description": "연락처 생성", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "email": { "type": "string" } }, "required": ["name", "email"] } }),
         serde_json::json!({ "name": "create_event", "description": "일정 생성", "inputSchema": { "type": "object", "properties": { "calendarId": { "type": "string" }, "title": { "type": "string" }, "startAt": { "type": "string" }, "endAt": { "type": "string" } }, "required": ["calendarId", "title", "startAt", "endAt"] } }),
@@ -1652,9 +1684,15 @@ mod tests {
         assert_eq!(required_scope_for_tool("drive_download_file"), "mcp:read");
         assert_eq!(required_scope_for_tool("drive_get_quota"), "mcp:read");
         assert_eq!(required_scope_for_tool("send_mail"), "mcp:write");
+        assert_eq!(required_scope_for_tool("send_web_push"), "mcp:write");
         assert_eq!(required_scope_for_tool("desk_create_task"), "mcp:write");
         assert_eq!(required_scope_for_tool("drive_upload_file"), "mcp:write");
         assert_eq!(required_scope_for_tool("drive_create_public_link"), "mcp:write");
+
+        let has_send_web_push = mcp_tools_list()
+            .iter()
+            .any(|t| t["name"].as_str() == Some("send_web_push"));
+        assert!(has_send_web_push);
 
         let read_only = AuthUser {
             id: "u1".to_string(),

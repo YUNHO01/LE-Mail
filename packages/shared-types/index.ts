@@ -1289,6 +1289,38 @@ export interface WebPushNotificationPayload {
   badge?: string;
 }
 
+export interface SendPushToUsersDto {
+  targetUserIds?: string[];
+  targetEmails?: string[];
+  targetNames?: string[];
+  recipients?: string[];
+  title: string;
+  body: string;
+  url?: string;
+  icon?: string;
+  badge?: string;
+  tag?: string;
+}
+
+export interface SendPushResultItem {
+  identifier: string;
+  userId: string | null;
+  email: string | null;
+  name: string | null;
+  sent: number;
+  failed: number;
+  status: 'sent' | 'skipped' | 'failed';
+  reason: string | null;
+}
+
+export interface SendPushResponse {
+  success: boolean;
+  totalTargets: number;
+  sent: number;
+  failed: number;
+  results: SendPushResultItem[];
+}
+
 
 
 // ============================================================================
