@@ -89,6 +89,7 @@ interface TaskDetailDrawerProps {
   onClose: () => void;
   onUpdated: (updated: DeskTaskDto) => void;
   onArchived: (taskId: string) => void;
+  onDeleted?: (taskId: string) => void;
 }
 
 export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
@@ -108,6 +109,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onClose,
   onUpdated,
   onArchived,
+  onDeleted,
 }) => {
   const { user } = useAuth();
   const [tab, setTab] = useState<'details' | 'comments' | 'history'>('details');
@@ -137,6 +139,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [relationTargetId, setRelationTargetId] = useState('');
   const [relationType, setRelationType] = useState<'blocks' | 'relates_to'>('blocks');
   const [relationError, setRelationError] = useState<string | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const knownInlineIdsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
@@ -404,6 +407,21 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     onClose();
   };
 
+  const handleDeleteTask = async () => {
+    if (!task || !canWrite || !task.archivedAt || deletingTask) return;
+    if (!window.confirm('이 보관된 업무를 영구 삭제하시겠습니까? 삭제 후 복구할 수 없습니다.')) return;
+    setDeletingTask(true);
+    try {
+      await deskApi.deleteTask(task.id);
+      (onDeleted ?? onArchived)(task.id);
+      onClose();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : '업무 삭제에 실패했습니다.');
+    } finally {
+      setDeletingTask(false);
+    }
+  };
+
   const currentKind = kinds.find((k) => k.code === task.kind);
   const currentKindColor = currentKind?.color || '#64748b';
   const currentKindName = currentKind?.name || KIND_LABELS[task.kind] || task.kind;
@@ -478,6 +496,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               }`}
             >
               <Pin className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {canWrite && isArchived && (
+            <button
+              type="button"
+              onClick={handleDeleteTask}
+              disabled={deletingTask}
+              title="보관된 업무 영구 삭제"
+              className="flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-50 transition"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{deletingTask ? '삭제 중' : '삭제'}</span>
             </button>
           )}
           {canWrite && (

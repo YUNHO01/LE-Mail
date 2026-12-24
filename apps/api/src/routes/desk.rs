@@ -2047,6 +2047,93 @@ pub async fn restore_task(
 }
 
 #[utoipa::path(
+    delete,
+    path = "/api/desk/tasks/{task_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 204, description = "보관된 업무 영구 삭제"),
+        (status = 400, description = "보관되지 않은 업무 삭제 불가")
+    )
+)]
+pub async fn delete_task(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let row = sqlx::query(
+        "SELECT `project_id`, `tenant_id`, (`archived_at` IS NOT NULL) AS `is_archived` FROM `desk_tasks` WHERE `id` = ?",
+    )
+    .bind(&task_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+
+    let project_id: String = row.get("project_id");
+    let tenant_id: String = row.get("tenant_id");
+    let is_archived: i64 = row.get("is_archived");
+
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
+
+    if is_archived == 0 {
+        return Err(AppError::BadRequest(
+            "보관된 업무만 영구 삭제할 수 있습니다.".to_string(),
+        ));
+    }
+
+    let attachment_rows = sqlx::query(
+        "SELECT `storage_path`, `file_size` FROM `desk_task_attachments` WHERE `task_id` = ?",
+    )
+    .bind(&task_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut storage_paths: Vec<String> = Vec::with_capacity(attachment_rows.len());
+    let mut total_bytes: i64 = 0;
+    for r in &attachment_rows {
+        let path: String = r.get("storage_path");
+        let size: u64 = r.get("file_size");
+        storage_paths.push(path);
+        total_bytes = total_bytes.saturating_add(i64::try_from(size).unwrap_or(0));
+    }
+    let total_files = i64::try_from(storage_paths.len()).unwrap_or(0);
+
+    let mut tx = state.db.begin().await?;
+    sqlx::query("DELETE FROM `desk_pins` WHERE `kind` = 'task' AND `item_id` = ?")
+        .bind(&task_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM `desk_tasks` WHERE `id` = ? AND `tenant_id` = ?")
+        .bind(&task_id)
+        .bind(&tenant_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    if !storage_paths.is_empty() {
+        let storage = state.storage_service().await;
+        for path in storage_paths {
+            let _ = storage.delete_object(&path).await;
+        }
+    }
+    if total_bytes > 0 || total_files > 0 {
+        let _ = crate::services::entitlement::adjust_service_storage_usage(
+            &state,
+            &tenant_id,
+            "desk",
+            -total_bytes,
+            -total_files,
+        )
+        .await;
+    }
+
+    publish_desk_event(&project_id, "task.deleted", &user.id);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
     get,
     path = "/api/desk/tasks/{task_id}/comments",
     tag = "Desk",
@@ -5707,6 +5794,72 @@ mod tests {
         let (m_st, metrics) = env.send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/metrics"), &tok, None).await;
         assert_eq!(m_st, StatusCode::OK);
         assert_eq!(metrics["doneTasks"], 1);
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn test_db_integration_dbrd8_delete_archived_task() {
+        let Some(env) = DeskTestEnv::try_new().await else {
+            return;
+        };
+        let (_uid, tok) = env.seed_user("d8", crate::db::DEFAULT_TENANT_ID).await;
+        let (_uid2, tok2) = env.seed_user("d8v", crate::db::DEFAULT_TENANT_ID).await;
+        let key = format!("D{}", &env.prefix[env.prefix.len() - 4..].to_ascii_uppercase());
+
+        let (_, proj) = env
+            .send_json(
+                axum::http::Method::POST,
+                "/desk/projects/bootstrap",
+                &tok,
+                Some(serde_json::json!({
+                    "name": format!("{} DeleteTask", env.prefix),
+                    "projectKey": key
+                })),
+            )
+            .await;
+        let pid = proj["project"]["id"].as_str().unwrap().to_string();
+
+        let (cst, created) = env
+            .send_json(
+                axum::http::Method::POST,
+                &format!("/desk/projects/{pid}/tasks"),
+                &tok,
+                Some(serde_json::json!({ "title": "To delete" })),
+            )
+            .await;
+        assert_eq!(cst, StatusCode::CREATED);
+        let tid = created["id"].as_str().unwrap();
+
+        // Active (non-archived) task cannot be deleted -> 400
+        let (bad_st, _) = env
+            .send_json(axum::http::Method::DELETE, &format!("/desk/tasks/{tid}"), &tok, None)
+            .await;
+        assert_eq!(bad_st, StatusCode::BAD_REQUEST);
+
+        // Archive task
+        let (arch_st, _) = env
+            .send_json(axum::http::Method::POST, &format!("/desk/tasks/{tid}/archive"), &tok, None)
+            .await;
+        assert_eq!(arch_st, StatusCode::OK);
+
+        // Non-member cannot delete -> 403/404
+        let (unauth_st, _) = env
+            .send_json(axum::http::Method::DELETE, &format!("/desk/tasks/{tid}"), &tok2, None)
+            .await;
+        assert!(unauth_st == StatusCode::FORBIDDEN || unauth_st == StatusCode::NOT_FOUND);
+
+        // Owner deletes archived task -> 204
+        let (del_st, _) = env
+            .send_json(axum::http::Method::DELETE, &format!("/desk/tasks/{tid}"), &tok, None)
+            .await;
+        assert_eq!(del_st, StatusCode::NO_CONTENT);
+
+        // Second delete -> 404
+        let (nf_st, _) = env
+            .send_json(axum::http::Method::DELETE, &format!("/desk/tasks/{tid}"), &tok, None)
+            .await;
+        assert_eq!(nf_st, StatusCode::NOT_FOUND);
 
         env.cleanup().await;
     }

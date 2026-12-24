@@ -7434,6 +7434,35 @@
       }
     },
     "/api/desk/tasks/{task_id}": {
+      "delete": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "delete_task",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "보관된 업무 영구 삭제"
+          },
+          "400": {
+            "description": "보관되지 않은 업무 삭제 불가"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "patch": {
         "tags": [
           "Desk"
@@ -12550,6 +12579,34 @@
             "description": "외부 방문객 현장 직접 등록 완료"
           }
         }
+      }
+    },
+    "/api/push/send": {
+      "post": {
+        "tags": [
+          "Push"
+        ],
+        "operationId": "send_push_to_users",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendPushDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "지정 사용자(단일/다중)에게 Web Push 발송"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/push/settings": {
@@ -20248,6 +20305,87 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SendPushDto": {
+        "type": "object",
+        "required": [
+          "title",
+          "body"
+        ],
+        "properties": {
+          "badge": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetEmails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "targetName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "targetUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "targetUserIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

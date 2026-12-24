@@ -18,13 +18,10 @@ import {
 import type { DeskProjectDto } from '@lemail/shared-types';
 import { deskApi } from '../../../lib/deskApi';
 import { VISIBILITY_LABELS } from '../../../lib/labels';
+import { stripHtmlTags } from '../../../lib/text';
 import { CreateProjectModal } from '../../../components/kanban/CreateProjectModal';
 
 type ProjectFilterTab = 'active' | 'hidden' | 'archived';
-
-function stripHtmlTags(html: string): string {
-  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-}
 
 export default function KanbanProjectsPage() {
   const router = useRouter();

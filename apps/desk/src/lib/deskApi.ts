@@ -148,6 +148,9 @@ export const deskApi = {
   restoreTask: (taskId: string) =>
     request<void>(`/desk/tasks/${taskId}/restore`, { method: 'POST' }),
 
+  deleteTask: (taskId: string) =>
+    request<void>(`/desk/tasks/${taskId}`, { method: 'DELETE' }),
+
   listComments: (taskId: string) =>
     request<DeskTaskCommentDto[]>(`/desk/tasks/${taskId}/comments`),
 

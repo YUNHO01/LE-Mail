@@ -36,6 +36,7 @@ import {
   STATUS_LABELS,
   VISIBILITY_LABELS,
 } from '../../lib/labels';
+import { formatProjectNotesPlainText } from '../../lib/text';
 import {
   RISK_THRESHOLDS,
   computeProjectOverview,
@@ -589,24 +590,32 @@ export function ProjectOverviewTab({
                 생성 {formatShortDate(project.createdAt)} · 업데이트 {formatShortDate(project.updatedAt)}
               </span>
             </div>
-            {project.notes ? (
-              <div className="text-xs leading-relaxed text-[#424245]">
-                <p className={notesExpanded ? '' : 'line-clamp-2'}>{project.notes}</p>
-                {project.notes.length > 120 && (
-                  <button
-                    type="button"
-                    onClick={() => setNotesExpanded((v) => !v)}
-                    className="mt-0.5 text-[11px] font-medium text-[#0071e3] hover:underline"
-                  >
-                    {notesExpanded ? '접기' : '더 보기'}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-[#86868b]">
-                등록된 프로젝트 설명이 없습니다. 설정 탭에서 프로젝트 목표와 안내를 추가할 수 있습니다.
-              </p>
-            )}
+            {(() => {
+              const plainNotes = formatProjectNotesPlainText(project.notes);
+              if (!plainNotes) {
+                return (
+                  <p className="text-xs text-[#86868b]">
+                    등록된 프로젝트 설명이 없습니다. 설정 탭에서 프로젝트 목표와 안내를 추가할 수 있습니다.
+                  </p>
+                );
+              }
+              return (
+                <div className="text-xs leading-relaxed text-[#424245]">
+                  <p className={`whitespace-pre-line ${notesExpanded ? '' : 'line-clamp-2'}`}>
+                    {plainNotes}
+                  </p>
+                  {plainNotes.length > 120 && (
+                    <button
+                      type="button"
+                      onClick={() => setNotesExpanded((v) => !v)}
+                      className="mt-0.5 text-[11px] font-medium text-[#0071e3] hover:underline"
+                    >
+                      {notesExpanded ? '접기' : '더 보기'}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex items-center gap-3 shrink-0 self-start lg:self-center">

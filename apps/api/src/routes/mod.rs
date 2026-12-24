@@ -333,6 +333,7 @@ impl Modify for SecurityAddon {
         desk::update_task,
         desk::archive_task,
         desk::restore_task,
+        desk::delete_task,
         desk::list_comments,
         desk::create_comment,
         desk::update_comment,
@@ -1162,7 +1163,10 @@ pub fn api_router() -> Router<AppState> {
             "/desk/projects/{id}/tasks",
             get(desk::list_tasks).post(desk::create_task),
         )
-        .route("/desk/tasks/{task_id}", axum::routing::patch(desk::update_task))
+        .route(
+            "/desk/tasks/{task_id}",
+            axum::routing::patch(desk::update_task).delete(desk::delete_task),
+        )
         .route("/desk/tasks/{task_id}/archive", post(desk::archive_task))
         .route("/desk/tasks/{task_id}/restore", post(desk::restore_task))
         .route(
