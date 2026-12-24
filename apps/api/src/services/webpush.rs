@@ -255,6 +255,8 @@ async fn enrich_push_payload_links(
         }
     }
 
+    apply_default_push_icons(obj);
+
     if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
         let app = if !desk_base.is_empty() && raw_url.starts_with(&desk_base) {
             "desk"
@@ -293,6 +295,26 @@ async fn enrich_push_payload_links(
     }
 
     enriched
+}
+
+const DEFAULT_PUSH_ICON: &str = "/icons/icon-192x192.png";
+
+fn apply_default_push_icons(obj: &mut serde_json::Map<String, serde_json::Value>) {
+    let has_icon = obj
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty());
+    if !has_icon {
+        obj.insert("icon".to_string(), serde_json::json!(DEFAULT_PUSH_ICON));
+    }
+
+    let has_badge = obj
+        .get("badge")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty());
+    if !has_badge {
+        obj.insert("badge".to_string(), serde_json::json!(DEFAULT_PUSH_ICON));
+    }
 }
 
 pub async fn send_web_push_to_user(
@@ -380,4 +402,32 @@ pub async fn send_web_push_to_user(
     }
 
     (sent, failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_default_push_icons_sets_defaults_when_missing_or_blank() {
+        let mut val = serde_json::json!({
+            "title": "Test",
+            "icon": "   ",
+        });
+        apply_default_push_icons(val.as_object_mut().unwrap());
+        assert_eq!(val["icon"], DEFAULT_PUSH_ICON);
+        assert_eq!(val["badge"], DEFAULT_PUSH_ICON);
+    }
+
+    #[test]
+    fn apply_default_push_icons_preserves_custom_icon_and_badge() {
+        let mut val = serde_json::json!({
+            "title": "Test",
+            "icon": "/icons/notify-mail.png",
+            "badge": "/icons/badge-mono.png",
+        });
+        apply_default_push_icons(val.as_object_mut().unwrap());
+        assert_eq!(val["icon"], "/icons/notify-mail.png");
+        assert_eq!(val["badge"], "/icons/badge-mono.png");
+    }
 }

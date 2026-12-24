@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lemail-mobile-v4';
+const CACHE_VERSION = 'lemail-mobile-v5';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = '/offline';
 
@@ -129,11 +129,20 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const icon =
+    typeof payload.icon === 'string' && payload.icon.trim()
+      ? payload.icon.trim()
+      : '/icons/icon-192x192.png';
+  const badge =
+    typeof payload.badge === 'string' && payload.badge.trim()
+      ? payload.badge.trim()
+      : '/icons/icon-192x192.png';
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/icons/icon-192x192.png',
-      badge: '/icons/icon-192x192.png',
+      icon,
+      badge,
       tag: payload.tag || 'lemail-new-mail',
       renotify: true,
       data: {

@@ -1,0 +1,19 @@
+{
+  "projectId": "fc8b93af-4d9e-4c92-a100-288099c7acba",
+  "projectKey": "MCP2",
+  "projectName": "MCP 개선",
+  "lanes": {
+    "backlog": "b0563a42-53b1-4d92-81e0-84f13012aa9b",
+    "ready": "72e69a90-ad9c-4eff-8b08-3444d3aff07b",
+    "inProgress": "ac841e86-7a9f-4bc7-8539-e2346bd16caa",
+    "review": "9be38e7b-9ca0-49bb-af4c-f79723a32517",
+    "done": "2ccb8a6d-67d3-473c-ba58-ab82100f20a4",
+    "blocked": "b464ca4d-d3df-410c-8c05-c706b189da1a"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

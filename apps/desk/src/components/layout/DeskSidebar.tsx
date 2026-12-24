@@ -20,6 +20,7 @@ import {
   Star,
   FolderKanban,
   HardDrive,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   BoardWithMyPermissionDto,
@@ -60,6 +61,7 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const [bookingExpanded, setBookingExpanded] = useState<boolean>(Boolean(isBooking));
   const [visitorExpanded, setVisitorExpanded] = useState<boolean>(Boolean(isVisitor));
   const [projects, setProjects] = useState<DeskProjectDto[]>([]);
+  const [reloadingProjects, setReloadingProjects] = useState<boolean>(false);
   const [pins, setPins] = useState<DeskPinDto[]>([]);
   const [boards, setBoards] = useState<BoardWithMyPermissionDto[]>([]);
   const [isFacilityManager, setIsFacilityManager] = useState<boolean>(false);
@@ -104,6 +106,20 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id]);
+
+  const handleReloadProjects = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (reloadingProjects) return;
+    setReloadingProjects(true);
+    try {
+      const latest = await deskApi.listProjects();
+      setProjects(latest);
+    } catch {
+      // 조회 실패 시 기존 목록 유지
+    } finally {
+      setReloadingProjects(false);
+    }
+  };
 
   useEffect(() => {
     if (!user?.id) {
@@ -316,8 +332,22 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
 
                     return (
                       <div className="pt-1.5">
-                        <div className="px-3 py-1 text-[10px] font-semibold text-[#86868b]">
-                          내 프로젝트
+                        <div className="flex items-center justify-between px-3 py-1">
+                          <span className="text-[10px] font-semibold text-[#86868b]">
+                            내 프로젝트
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleReloadProjects}
+                            disabled={reloadingProjects}
+                            aria-label="내 프로젝트 목록 새로고침"
+                            title="내 프로젝트 목록 새로고침"
+                            className="p-0.5 rounded text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.06] disabled:opacity-50 transition"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${reloadingProjects ? 'animate-spin text-[#0071e3]' : ''}`}
+                            />
+                          </button>
                         </div>
                         {visibleProjects.map((p) => {
                           const active = pathname === `/kanban/projects/${p.projectKey}`;

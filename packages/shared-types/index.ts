@@ -1285,6 +1285,8 @@ export interface WebPushNotificationPayload {
   folderId?: string;
   url?: string;
   tag?: string;
+  icon?: string;
+  badge?: string;
 }
 
 
