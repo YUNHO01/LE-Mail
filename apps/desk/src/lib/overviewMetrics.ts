@@ -3,7 +3,9 @@ import type {
   DeskLaneDto,
   DeskModuleDto,
   DeskPriority,
+  DeskProjectBlockedTaskDto,
   DeskProjectMemberDto,
+  DeskProjectRelationsSummaryDto,
   DeskTaskDto,
   DeskTaskStatus,
 } from '@lemail/shared-types';
@@ -91,6 +93,7 @@ export interface OverviewRisks {
   overloadedAssignees: OverloadedAssigneeRiskItem[];
   cycleRisks: CycleRiskItem[];
   missingDueDate: DeskTaskDto[];
+  blockedByDependencies: DeskProjectBlockedTaskDto[];
   totalAlertCategories: number;
 }
 
@@ -202,9 +205,10 @@ export function computeProjectOverview(params: {
   users: { id: string; name: string; email: string }[];
   modules: DeskModuleDto[];
   cycles: DeskCycleDto[];
+  projectRelations?: DeskProjectRelationsSummaryDto | null;
   now?: Date;
 }): ProjectOverviewMetrics {
-  const { tasks, lanes, members, users, modules, cycles } = params;
+  const { tasks, lanes, members, users, modules, cycles, projectRelations } = params;
   const now = params.now ?? new Date();
   const nowMs = now.getTime();
   const todayMidnight = getTodayMidnight(now);
@@ -627,6 +631,8 @@ export function computeProjectOverview(params: {
   const healthReasons: string[] = [];
   const overdueSharePct = open > 0 ? (overdue / open) * 100 : 0;
 
+  const blockedByDependencies = projectRelations?.blockedTasks ?? [];
+
   const isAtRisk =
     overdue >= RISK_THRESHOLDS.HEALTH_AT_RISK_OVERDUE_COUNT ||
     (open > 0 && overdueSharePct >= RISK_THRESHOLDS.HEALTH_AT_RISK_OVERDUE_SHARE_PCT) ||
@@ -639,11 +645,15 @@ export function computeProjectOverview(params: {
       dueSoon >= 1 ||
       staleRisks.length >= 1 ||
       neglectedPriorityRisks.length >= 1 ||
-      overloadedAssignees.length >= 1);
+      overloadedAssignees.length >= 1 ||
+      blockedByDependencies.length >= 1);
 
   if (overdue > 0) healthReasons.push(`마감 초과 ${overdue}건`);
   if (hasUrgentOverdue) healthReasons.push('긴급 업무 마감 초과');
   if (cycleRisks.length > 0) healthReasons.push(`사이클 지연 ${cycleRisks.length}건`);
+  if (blockedByDependencies.length > 0) {
+    healthReasons.push(`선행 업무 차단 ${blockedByDependencies.length}건`);
+  }
   if (dueSoon > 0) healthReasons.push(`마감 임박 ${dueSoon}건`);
   if (staleRisks.length > 0) healthReasons.push(`장기 정체 ${staleRisks.length}건`);
   if (neglectedPriorityRisks.length > 0) healthReasons.push(`핵심 업무 방치 ${neglectedPriorityRisks.length}건`);
@@ -661,6 +671,7 @@ export function computeProjectOverview(params: {
 
   const totalAlertCategories = [
     scheduleRisks.length > 0,
+    blockedByDependencies.length > 0,
     staleRisks.length > 0,
     neglectedPriorityRisks.length > 0,
     overloadedAssignees.length > 0,
@@ -697,6 +708,7 @@ export function computeProjectOverview(params: {
       overloadedAssignees,
       cycleRisks,
       missingDueDate: missingDueDateRisks,
+      blockedByDependencies,
       totalAlertCategories,
     },
     statusDistribution,

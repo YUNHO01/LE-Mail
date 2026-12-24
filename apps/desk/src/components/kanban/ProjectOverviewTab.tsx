@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -13,6 +13,7 @@ import {
   FolderKanban,
   Info,
   Layers,
+  Link2,
   Repeat,
   ShieldAlert,
   ShieldCheck,
@@ -27,9 +28,12 @@ import type {
   DeskModuleDto,
   DeskProjectDto,
   DeskProjectMemberDto,
+  DeskProjectMetricsDto,
+  DeskProjectRelationsSummaryDto,
   DeskTaskDto,
   DeskTaskStatus,
 } from '@lemail/shared-types';
+import { deskApi } from '../../lib/deskApi';
 import {
   PRIORITY_BADGE_CLASSES,
   PRIORITY_LABELS,
@@ -56,6 +60,7 @@ interface ProjectOverviewTabProps {
 
 type RiskCategoryKey =
   | 'schedule'
+  | 'blockedByDependencies'
   | 'stale'
   | 'neglectedPriority'
   | 'overloadedAssignees'
@@ -121,6 +126,19 @@ function getInitials(name: string): string {
   return trimmed.slice(0, 1).toUpperCase();
 }
 
+function formatDurationCompact(seconds: number): string {
+  if (!seconds || seconds <= 0) return '0분';
+  const hours = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return remH > 0 ? `${days}일 ${remH}시간` : `${days}일`;
+  }
+  if (hours > 0) return mins > 0 ? `${hours}시간 ${mins}분` : `${hours}시간`;
+  return `${Math.max(1, mins)}분`;
+}
+
 export function ProjectOverviewTab({
   project,
   tasks,
@@ -131,6 +149,32 @@ export function ProjectOverviewTab({
   cycles,
   onSelectTask,
 }: ProjectOverviewTabProps) {
+  const [projectRelations, setProjectRelations] = useState<DeskProjectRelationsSummaryDto | null>(null);
+  const [projectMetrics, setProjectMetrics] = useState<DeskProjectMetricsDto | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    deskApi
+      .getProjectRelations(project.id)
+      .then((res) => {
+        if (!cancelled) setProjectRelations(res);
+      })
+      .catch(() => {
+        if (!cancelled) setProjectRelations(null);
+      });
+    deskApi
+      .getProjectMetrics(project.id)
+      .then((res) => {
+        if (!cancelled) setProjectMetrics(res);
+      })
+      .catch(() => {
+        if (!cancelled) setProjectMetrics(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.id, tasks.length]);
+
   const metrics = useMemo(
     () =>
       computeProjectOverview({
@@ -140,8 +184,9 @@ export function ProjectOverviewTab({
         users,
         modules,
         cycles,
+        projectRelations,
       }),
-    [tasks, lanes, members, users, modules, cycles],
+    [tasks, lanes, members, users, modules, cycles, projectRelations],
   );
 
   const userNameMap = useMemo(() => {
@@ -165,6 +210,7 @@ export function ProjectOverviewTab({
   const defaultOpenMap = useMemo(() => {
     const ordered: { key: RiskCategoryKey; count: number }[] = [
       { key: 'schedule', count: metrics.risks.schedule.length },
+      { key: 'blockedByDependencies', count: metrics.risks.blockedByDependencies.length },
       { key: 'stale', count: metrics.risks.stale.length },
       { key: 'neglectedPriority', count: metrics.risks.neglectedPriority.length },
       { key: 'cycleRisks', count: metrics.risks.cycleRisks.length },
@@ -173,6 +219,7 @@ export function ProjectOverviewTab({
     ];
     const openKeys: Record<RiskCategoryKey, boolean> = {
       schedule: false,
+      blockedByDependencies: false,
       stale: false,
       neglectedPriority: false,
       overloadedAssignees: false,
@@ -210,6 +257,7 @@ export function ProjectOverviewTab({
 
   const allCategoryKeys: RiskCategoryKey[] = [
     'schedule',
+    'blockedByDependencies',
     'stale',
     'neglectedPriority',
     'overloadedAssignees',
@@ -254,6 +302,51 @@ export function ProjectOverviewTab({
     icon: React.ComponentType<{ className?: string }>;
     content: React.ReactNode;
   }[] = [
+    {
+      key: 'blockedByDependencies',
+      title: '선행 업무 차단',
+      criterion: '미완료 선행(blocks) 업무로 인해 착수·완료가 대기 중인 업무',
+      count: metrics.risks.blockedByDependencies.length,
+      severity: metrics.risks.blockedByDependencies.length >= 3 ? 'high' : 'medium',
+      icon: Link2,
+      content:
+        metrics.risks.blockedByDependencies.length === 0 ? (
+          <p className="text-xs text-[#86868b] py-1">미완료 선행 업무에 차단된 업무가 없습니다.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {metrics.risks.blockedByDependencies.slice(0, 8).map((item) => {
+              const targetTask = tasks.find((t) => t.id === item.taskId);
+              return (
+                <div
+                  key={item.taskId}
+                  onClick={() => targetTask && onSelectTask(targetTask)}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafafa] px-3 py-2 text-xs hover:bg-[#f5f5f7] cursor-pointer transition"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[11px] font-semibold text-[#0071e3] shrink-0">
+                        {item.projectKey}-{item.taskNumber}
+                      </span>
+                      <span className="truncate font-medium text-[#1d1d1f]">{item.title}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-rose-700">
+                      <span className="font-semibold">선행 블로커:</span>
+                      {item.blockers.map((b) => (
+                        <span
+                          key={b.taskId}
+                          className="rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 font-mono"
+                        >
+                          {b.projectKey}-{b.taskNumber} ({STATUS_LABELS[b.status] || b.status})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ),
+    },
     {
       key: 'schedule',
       title: '마감 초과 & 임박',
@@ -898,6 +991,30 @@ export function ProjectOverviewTab({
               ))}
             </div>
           </div>
+
+          {/* 평균 체류시간 (Cycle / Review / Blocked) */}
+          {projectMetrics && (
+            <div className="border-t border-black/[0.06] pt-3 grid grid-cols-3 gap-2">
+              <div className="rounded-lg bg-[#f5f5f7]/70 px-2.5 py-2">
+                <p className="text-[10px] text-[#6e6e73]">평균 Cycle Time</p>
+                <p className="text-xs font-bold text-[#1d1d1f] mt-0.5">
+                  {formatDurationCompact(projectMetrics.avgCycleTimeSeconds)}
+                </p>
+              </div>
+              <div className="rounded-lg bg-violet-50/70 px-2.5 py-2">
+                <p className="text-[10px] text-violet-700">평균 Review 체류</p>
+                <p className="text-xs font-bold text-violet-900 mt-0.5">
+                  {formatDurationCompact(projectMetrics.avgReviewTimeSeconds)}
+                </p>
+              </div>
+              <div className="rounded-lg bg-rose-50/70 px-2.5 py-2">
+                <p className="text-[10px] text-rose-700">평균 Blocked 체류</p>
+                <p className="text-xs font-bold text-rose-900 mt-0.5">
+                  {formatDurationCompact(projectMetrics.avgBlockedTimeSeconds)}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* 커스텀 레인별 분포 */}
           <div className="border-t border-black/[0.06] pt-3 space-y-2.5">

@@ -845,6 +845,9 @@ async function main() {
               cycleName: z.string().optional(),
               labelNames: z.array(z.string()).optional(),
               sortOrder: z.number().int().optional(),
+              assigneeIds: z.array(z.string()).optional().describe('담당자 ID 목록 (생략 시 호출자 본인 자동 배정)'),
+              blockedByTitles: z.array(z.string()).optional().describe('선행(차단) 업무 제목 목록 — task_relations 자동 등록'),
+              relatesToTitles: z.array(z.string()).optional().describe('연관 업무 제목 목록 — task_relations 자동 등록'),
             }),
           )
           .optional(),
@@ -927,10 +930,26 @@ async function main() {
     },
   );
 
+  let cachedMyUserId: string | null = null;
+  const resolveMyUserId = async (): Promise<string | null> => {
+    if (cachedMyUserId) return cachedMyUserId;
+    try {
+      const me = (await api.request('GET', '/auth/me')) as { id?: string } | null;
+      if (me?.id) {
+        cachedMyUserId = me.id;
+        return me.id;
+      }
+    } catch {
+      // 프로필 조회 실패 시 무시
+    }
+    return null;
+  };
+
   server.registerTool(
     'desk_create_task',
     {
-      description: 'Desk 프로젝트에 새 업무를 생성합니다.',
+      description:
+        'Desk 프로젝트에 새 업무를 생성합니다. assigneeIds 생략 시 호출자 본인이 자동 배정되며, kindName/moduleName/labelNames는 미존재 시 자동 생성됩니다.',
       inputSchema: {
         projectId: z.string().min(1),
         title: z.string().min(1),
@@ -938,17 +957,30 @@ async function main() {
         notes: z.string().optional(),
         priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
         kind: z.string().optional(),
+        kindName: z.string().optional().describe('업무유형 이름 (미존재 시 자동 생성)'),
         dueDate: z.string().optional(),
         moduleId: z.string().optional(),
+        moduleName: z.string().optional().describe('모듈 이름 (미존재 시 자동 생성)'),
         cycleId: z.string().optional(),
         labelIds: z.array(z.string()).optional(),
-        assigneeIds: z.array(z.string()).optional(),
+        labelNames: z.array(z.string()).optional().describe('라벨 이름 목록 (미존재 시 자동 생성)'),
+        assigneeIds: z.array(z.string()).optional().describe('담당자 ID 목록 (생략 시 호출자 본인 자동 배정)'),
+        blockedByTaskIds: z.array(z.string()).optional().describe('선행(차단) 업무 ID 목록 — task_relations 자동 등록'),
+        blocksTaskIds: z.array(z.string()).optional().describe('후행(차단할) 업무 ID 목록 — task_relations 자동 등록'),
+        relatesToTaskIds: z.array(z.string()).optional().describe('연관 업무 ID 목록 — task_relations 자동 등록'),
       },
     },
     async ({ projectId, ...dto }) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      const payload = { ...dto };
+      if (!payload.assigneeIds || payload.assigneeIds.length === 0) {
+        const myId = await resolveMyUserId();
+        if (myId) {
+          payload.assigneeIds = [myId];
+        }
+      }
       return jsonResult(
-        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/tasks`, dto),
+        await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/tasks`, payload),
       );
     },
   );
@@ -970,6 +1002,9 @@ async function main() {
         sortOrder: z.number().int().optional(),
         labelIds: z.array(z.string()).optional(),
         assigneeIds: z.array(z.string()).optional(),
+        blockedByTaskIds: z.array(z.string()).optional().describe('선행(차단) 업무 ID 목록 — task_relations 자동 등록'),
+        blocksTaskIds: z.array(z.string()).optional().describe('후행(차단할) 업무 ID 목록 — task_relations 자동 등록'),
+        relatesToTaskIds: z.array(z.string()).optional().describe('연관 업무 ID 목록 — task_relations 자동 등록'),
       },
     },
     async ({ taskId, ...dto }) => {

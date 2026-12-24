@@ -232,7 +232,7 @@ pub struct DeskTaskDto {
     pub archived_at: Option<String>,
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+#[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateDeskTaskDto {
     pub title: String,
@@ -242,10 +242,16 @@ pub struct CreateDeskTaskDto {
     pub kind: Option<String>,
     pub due_date: Option<String>,
     pub module_id: Option<String>,
+    pub module_name: Option<String>,
     pub cycle_id: Option<String>,
     pub source_mail_id: Option<String>,
     pub label_ids: Option<Vec<String>>,
+    pub label_names: Option<Vec<String>>,
     pub assignee_ids: Option<Vec<String>>,
+    pub kind_name: Option<String>,
+    pub blocked_by_task_ids: Option<Vec<String>>,
+    pub blocks_task_ids: Option<Vec<String>>,
+    pub relates_to_task_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1506,6 +1512,10 @@ fn push_task_filters<'a>(
         qb.push_bind(pattern.as_str());
         qb.push(" OR COALESCE(t.notes, '') LIKE ");
         qb.push_bind(pattern.as_str());
+        qb.push(" OR EXISTS (SELECT 1 FROM `desk_projects` pk WHERE pk.id = t.project_id AND CONCAT(pk.project_key, '-', t.task_number) LIKE ");
+        qb.push_bind(pattern.as_str());
+        qb.push(") OR CAST(t.task_number AS CHAR) LIKE ");
+        qb.push_bind(pattern.as_str());
         qb.push(")");
     }
     if let Some(ref assignee_id) = query.assignee_id {
@@ -1684,13 +1694,27 @@ pub async fn create_task(
         .filter(|p| matches!(*p, "none" | "low" | "medium" | "high" | "urgent"))
         .unwrap_or("none")
         .to_string();
-    let kind = body
-        .kind
-        .as_deref()
-        .map(|k| k.trim())
-        .filter(|k| !k.is_empty() && k.len() <= 64)
-        .unwrap_or("task")
-        .to_string();
+    let kind = resolve_or_create_task_kind(
+        &state,
+        &project_id,
+        body.kind.as_deref(),
+        body.kind_name.as_deref(),
+    )
+    .await?;
+    let resolved_module_id = resolve_or_create_module(
+        &state,
+        &project_id,
+        body.module_id,
+        body.module_name.as_deref(),
+    )
+    .await?;
+    let resolved_label_ids = resolve_or_create_labels(
+        &state,
+        &project_id,
+        body.label_ids,
+        body.label_names,
+    )
+    .await?;
 
     if let Some(ref assignees) = body.assignee_ids {
         validate_project_assignees(&state, &project_id, assignees).await?;
@@ -1731,7 +1755,7 @@ pub async fn create_task(
     .bind(&priority)
     .bind(&kind)
     .bind(body.due_date)
-    .bind(body.module_id)
+    .bind(resolved_module_id)
     .bind(body.cycle_id)
     .bind(body.source_mail_id)
     .bind(&user.id)
@@ -1749,19 +1773,52 @@ pub async fn create_task(
         }
     }
 
-    if let Some(labels) = body.label_ids {
-        for lid in labels {
-            sqlx::query("INSERT IGNORE INTO `desk_task_labels` (`task_id`, `label_id`) VALUES (?, ?)")
-                .bind(&task_id)
-                .bind(lid)
-                .execute(&mut *tx)
-                .await?;
-        }
+    for lid in resolved_label_ids {
+        sqlx::query("INSERT IGNORE INTO `desk_task_labels` (`task_id`, `label_id`) VALUES (?, ?)")
+            .bind(&task_id)
+            .bind(lid)
+            .execute(&mut *tx)
+            .await?;
     }
 
     tx.commit().await?;
 
     let _ = record_task_change(&state, &task_id, &user.id, "status_code", "", &status).await;
+
+    let mut auto_edges: Vec<(String, String, &'static str)> = Vec::new();
+    if let Some(ref ids) = body.blocked_by_task_ids {
+        for blocker_id in ids {
+            let b = blocker_id.trim();
+            if !b.is_empty() {
+                auto_edges.push((b.to_string(), task_id.clone(), "blocks"));
+            }
+        }
+    }
+    if let Some(ref ids) = body.blocks_task_ids {
+        for target_id in ids {
+            let t = target_id.trim();
+            if !t.is_empty() {
+                auto_edges.push((task_id.clone(), t.to_string(), "blocks"));
+            }
+        }
+    }
+    if let Some(ref ids) = body.relates_to_task_ids {
+        for rel_id in ids {
+            let r = rel_id.trim();
+            if !r.is_empty() {
+                auto_edges.push((task_id.clone(), r.to_string(), "relates_to"));
+            }
+        }
+    }
+    for (src, tgt, rel_type) in auto_edges {
+        if let Err(err) = insert_task_relation_checked(&state, &user, &src, &tgt, rel_type, true).await {
+            let _ = sqlx::query("DELETE FROM `desk_tasks` WHERE `id` = ?")
+                .bind(&task_id)
+                .execute(&state.db)
+                .await;
+            return Err(err);
+        }
+    }
 
     let _ = record_task_change(&state, &task_id, &user.id, "생성", "", title).await;
     publish_desk_event(&project_id, "task.created", &user.id);
@@ -3072,8 +3129,7 @@ pub async fn create_task_from_mail(
             module_id: None,
             cycle_id: None,
             source_mail_id: Some(body.source_mail_id),
-            label_ids: None,
-            assignee_ids: None,
+            ..Default::default()
         }),
     )
     .await?;
@@ -4065,7 +4121,7 @@ pub async fn import_project_json(
                         cycle_id: resolved_cycle_id,
                         source_mail_id: None,
                         label_ids: resolved_label_ids,
-                        assignee_ids: None,
+                        ..Default::default()
                     }),
                 )
                 .await;
@@ -4369,6 +4425,163 @@ pub struct BootstrapDeskTaskItemDto {
     pub cycle_name: Option<String>,
     pub label_names: Option<Vec<String>>,
     pub sort_order: Option<i32>,
+    pub assignee_ids: Option<Vec<String>>,
+    pub blocked_by_titles: Option<Vec<String>>,
+    pub relates_to_titles: Option<Vec<String>>,
+}
+
+async fn resolve_or_create_task_kind(
+    state: &AppState,
+    project_id: &str,
+    kind: Option<&str>,
+    kind_name: Option<&str>,
+) -> Result<String, AppError> {
+    let target_name = kind_name
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.len() <= 80);
+    let target_code = kind
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.len() <= 64);
+
+    if target_name.is_none() && target_code.is_none() {
+        return Ok("task".to_string());
+    }
+
+    let lookup = target_name.or(target_code).unwrap();
+    let lookup_lower = lookup.to_lowercase();
+    if let Some(existing_code) = sqlx::query_scalar::<_, String>(
+        "SELECT `code` FROM `desk_task_kinds` WHERE `project_id` = ? AND (LOWER(`code`) = ? OR LOWER(`name`) = ?) LIMIT 1",
+    )
+    .bind(project_id)
+    .bind(&lookup_lower)
+    .bind(&lookup_lower)
+    .fetch_optional(&state.db)
+    .await?
+    {
+        return Ok(existing_code);
+    }
+
+    if target_name.is_none() {
+        if let Some(code_str) = target_code {
+            let cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM `desk_task_kinds` WHERE `project_id` = ?")
+                .bind(project_id)
+                .fetch_one(&state.db)
+                .await
+                .unwrap_or(0);
+            if cnt == 0 && matches!(code_str, "task" | "bug" | "feature" | "improvement") {
+                seed_default_task_kinds(state, project_id).await?;
+                return Ok(code_str.to_string());
+            }
+        }
+    }
+
+    let mut tx = state.db.begin().await?;
+    let sort_order = next_project_sort_order(&mut tx, DeskMetaTable::TaskKinds, project_id).await?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let code = format!("custom_{}", &id[..8]);
+    let name = target_name.or(target_code).unwrap();
+    sqlx::query(
+        "INSERT INTO `desk_task_kinds` (`id`, `project_id`, `code`, `name`, `color`, `is_default`, `sort_order`)
+         VALUES (?, ?, ?, ?, '#0071e3', FALSE, ?)",
+    )
+    .bind(&id)
+    .bind(project_id)
+    .bind(&code)
+    .bind(name)
+    .bind(sort_order)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(code)
+}
+
+async fn resolve_or_create_module(
+    state: &AppState,
+    project_id: &str,
+    module_id: Option<String>,
+    module_name: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    if let Some(mid) = module_id {
+        if !mid.trim().is_empty() {
+            return Ok(Some(mid));
+        }
+    }
+    let Some(name) = module_name.map(|s| s.trim()).filter(|s| !s.is_empty() && s.len() <= 150) else {
+        return Ok(None);
+    };
+    let lower = name.to_lowercase();
+    if let Some(existing_id) = sqlx::query_scalar::<_, String>(
+        "SELECT `id` FROM `desk_modules` WHERE `project_id` = ? AND LOWER(TRIM(`name`)) = ? LIMIT 1",
+    )
+    .bind(project_id)
+    .bind(&lower)
+    .fetch_optional(&state.db)
+    .await?
+    {
+        return Ok(Some(existing_id));
+    }
+    let mut tx = state.db.begin().await?;
+    let sort_order = next_project_sort_order(&mut tx, DeskMetaTable::Modules, project_id).await?;
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `desk_modules` (`id`, `project_id`, `name`, `description`, `sort_order`) VALUES (?, ?, ?, '', ?)",
+    )
+    .bind(&id)
+    .bind(project_id)
+    .bind(name)
+    .bind(sort_order)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
+async fn resolve_or_create_labels(
+    state: &AppState,
+    project_id: &str,
+    label_ids: Option<Vec<String>>,
+    label_names: Option<Vec<String>>,
+) -> Result<Vec<String>, AppError> {
+    let mut result: Vec<String> = label_ids.unwrap_or_default();
+    let Some(names) = label_names else {
+        return Ok(result);
+    };
+    for raw in names {
+        let name = raw.trim();
+        if name.is_empty() || name.len() > 80 {
+            continue;
+        }
+        let lower = name.to_lowercase();
+        let lid = if let Some(existing_id) = sqlx::query_scalar::<_, String>(
+            "SELECT `id` FROM `desk_labels` WHERE `project_id` = ? AND LOWER(TRIM(`name`)) = ? LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(&lower)
+        .fetch_optional(&state.db)
+        .await?
+        {
+            existing_id
+        } else {
+            let mut tx = state.db.begin().await?;
+            let sort_order = next_project_sort_order(&mut tx, DeskMetaTable::Labels, project_id).await?;
+            let id = uuid::Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO `desk_labels` (`id`, `project_id`, `name`, `color`, `sort_order`) VALUES (?, ?, ?, 'blue', ?)",
+            )
+            .bind(&id)
+            .bind(project_id)
+            .bind(name)
+            .bind(sort_order)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            id
+        };
+        if !result.contains(&lid) {
+            result.push(lid);
+        }
+    }
+    Ok(result)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -4602,11 +4815,15 @@ pub async fn bootstrap_project(
     // 6) 업무 일괄 생성
     let default_lane_id = lanes.first().map(|l| l.id.clone());
     let mut tasks: Vec<DeskTaskDto> = Vec::new();
+    let mut title_to_task_id = std::collections::HashMap::<String, String>::new();
+    let mut pending_relations: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
     if let Some(task_list) = body.tasks {
         for (idx, t) in task_list.into_iter().enumerate() {
             if t.title.trim().is_empty() {
                 continue;
             }
+            let blocked_by_titles = t.blocked_by_titles.unwrap_or_default();
+            let relates_to_titles = t.relates_to_titles.unwrap_or_default();
             let lane_id = t
                 .lane_name
                 .as_deref()
@@ -4616,6 +4833,7 @@ pub async fn bootstrap_project(
                 .module_name
                 .as_deref()
                 .and_then(|n| module_map.get(&n.trim().to_lowercase()).cloned());
+            let module_name_fallback = if module_id.is_none() { t.module_name.clone() } else { None };
             let cycle_id = t
                 .cycle_name
                 .as_deref()
@@ -4629,12 +4847,28 @@ pub async fn bootstrap_project(
                         .cloned()
                         .unwrap_or_else(|| k.trim().to_string())
                 });
+            let mut unresolved_label_names: Vec<String> = Vec::new();
             let label_ids = t.label_names.map(|names| {
                 names
                     .into_iter()
-                    .filter_map(|n| label_map.get(&n.trim().to_lowercase()).cloned())
+                    .filter_map(|n| {
+                        let trimmed = n.trim();
+                        if trimmed.is_empty() {
+                            return None;
+                        }
+                        if let Some(id) = label_map.get(&trimmed.to_lowercase()) {
+                            Some(id.clone())
+                        } else {
+                            unresolved_label_names.push(trimmed.to_string());
+                            None
+                        }
+                    })
                     .collect::<Vec<_>>()
             });
+            let assignee_ids = match t.assignee_ids {
+                Some(list) if !list.is_empty() => Some(list),
+                _ => Some(vec![user.id.clone()]),
+            };
 
             let (_, Json(mut created)) = create_task(
                 user.clone(),
@@ -4648,10 +4882,16 @@ pub async fn bootstrap_project(
                     kind,
                     due_date: t.due_date,
                     module_id,
+                    module_name: module_name_fallback,
                     cycle_id,
-                    source_mail_id: None,
                     label_ids,
-                    assignee_ids: None,
+                    label_names: if unresolved_label_names.is_empty() {
+                        None
+                    } else {
+                        Some(unresolved_label_names)
+                    },
+                    assignee_ids,
+                    ..Default::default()
                 }),
             )
             .await?;
@@ -4663,7 +4903,35 @@ pub async fn bootstrap_project(
                 .execute(&state.db)
                 .await?;
             created.sort_order = desired_sort;
+            title_to_task_id.insert(created.title.trim().to_lowercase(), created.id.clone());
+            if !blocked_by_titles.is_empty() || !relates_to_titles.is_empty() {
+                pending_relations.push((created.id.clone(), blocked_by_titles, relates_to_titles));
+            }
             tasks.push(created);
+        }
+    }
+
+    // 6-1) 2-pass 선행/후행·연관 관계 일괄 등록
+    for (task_id, blocked_by_titles, relates_to_titles) in pending_relations {
+        for title_ref in blocked_by_titles {
+            let key = title_ref.trim().to_lowercase();
+            if key.is_empty() {
+                continue;
+            }
+            let blocker_id = title_to_task_id.get(&key).ok_or_else(|| {
+                AppError::BadRequest(format!("선행 업무 제목을 찾을 수 없습니다: {}", title_ref))
+            })?;
+            insert_task_relation_checked(&state, &user, blocker_id, &task_id, "blocks", true).await?;
+        }
+        for title_ref in relates_to_titles {
+            let key = title_ref.trim().to_lowercase();
+            if key.is_empty() {
+                continue;
+            }
+            let rel_id = title_to_task_id.get(&key).ok_or_else(|| {
+                AppError::BadRequest(format!("연관 업무 제목을 찾을 수 없습니다: {}", title_ref))
+            })?;
+            insert_task_relation_checked(&state, &user, &task_id, rel_id, "relates_to", true).await?;
         }
     }
 
@@ -4839,41 +5107,29 @@ pub async fn list_task_relations(
     }))
 }
 
-#[utoipa::path(
-    post,
-    path = "/api/desk/tasks/{id}/relations",
-    tag = "Desk",
-    security(("bearerAuth" = [])),
-    request_body = CreateDeskTaskRelationDto,
-    responses((status = 201, description = "업무 관계 등록", body = DeskTaskRelationItemDto))
-)]
-pub async fn create_task_relation(
-    user: AuthUser,
-    Path(source_task_id): Path<String>,
-    State(state): State<AppState>,
-    Json(body): Json<CreateDeskTaskRelationDto>,
-) -> Result<(StatusCode, Json<DeskTaskRelationItemDto>), AppError> {
-    let target_task_id = body.target_task_id.trim().to_string();
+async fn insert_task_relation_checked(
+    state: &AppState,
+    user: &AuthUser,
+    source_task_id: &str,
+    target_task_id: &str,
+    relation_type: &str,
+    ignore_duplicate: bool,
+) -> Result<DeskTaskRelationItemDto, AppError> {
+    let target_task_id = target_task_id.trim().to_string();
     if target_task_id.is_empty() {
         return Err(AppError::BadRequest("대상 업무 ID가 필요합니다.".to_string()));
     }
     if source_task_id == target_task_id {
         return Err(AppError::BadRequest("자기 자신을 참조할 수 없습니다.".to_string()));
     }
-    let relation_type = body
-        .relation_type
-        .as_deref()
-        .unwrap_or("blocks")
-        .trim()
-        .to_string();
-    if !matches!(relation_type.as_str(), "blocks" | "relates_to") {
+    if !matches!(relation_type, "blocks" | "relates_to") {
         return Err(AppError::BadRequest("유효하지 않은 관계 유형입니다. (blocks | relates_to)".to_string()));
     }
 
     let src_row = sqlx::query(
         "SELECT `project_id`, `tenant_id`, `archived_at` FROM `desk_tasks` WHERE `id` = ?",
     )
-    .bind(&source_task_id)
+    .bind(source_task_id)
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::NotFound("원본 업무를 찾을 수 없습니다.".to_string()))?;
@@ -4881,9 +5137,9 @@ pub async fn create_task_relation(
     let src_tenant_id: String = src_row.get("tenant_id");
     let src_archived: Option<NaiveDateTime> = src_row.get("archived_at");
 
-    let role = resolve_project_role(&state, &src_project_id, &user).await?;
+    let role = resolve_project_role(state, &src_project_id, user).await?;
     require_write_role(&role)?;
-    require_project_not_archived(&state, &src_project_id).await?;
+    require_project_not_archived(state, &src_project_id).await?;
 
     let tgt_row = sqlx::query(
         "SELECT t.`project_id`, t.`tenant_id`, t.`task_number`, t.`title`, t.`status`, t.`archived_at`, p.`project_key`
@@ -4928,7 +5184,7 @@ pub async fn create_task_relation(
             let t: String = er.get("target_task_id");
             adj.entry(s).or_default().push(t);
         }
-        if has_blocks_path(&adj, &target_task_id, &source_task_id) {
+        if has_blocks_path(&adj, &target_task_id, source_task_id) {
             return Err(AppError::BadRequest(
                 "순환 참조가 발생하여 선행/후행 관계를 등록할 수 없습니다.".to_string(),
             ));
@@ -4942,15 +5198,30 @@ pub async fn create_task_relation(
     )
     .bind(&id)
     .bind(&src_tenant_id)
-    .bind(&source_task_id)
+    .bind(source_task_id)
     .bind(&target_task_id)
-    .bind(&relation_type)
+    .bind(relation_type)
     .execute(&state.db)
     .await;
 
     if let Err(e) = res {
         if let sqlx::Error::Database(ref db_err) = e {
             if db_err.code().as_deref() == Some("1062") {
+                if ignore_duplicate {
+                    return Ok(DeskTaskRelationItemDto {
+                        id,
+                        source_task_id: source_task_id.to_string(),
+                        target_task_id: target_task_id.clone(),
+                        relation_type: relation_type.to_string(),
+                        related_task_id: target_task_id,
+                        related_project_key: tgt_row.try_get("project_key").ok(),
+                        related_task_number: tgt_row.get("task_number"),
+                        related_title: tgt_row.get("title"),
+                        related_status: tgt_row.get("status"),
+                        related_archived: false,
+                        created_at: Utc::now().to_rfc3339(),
+                    });
+                }
                 return Err(AppError::BadRequest("이미 등록된 업무 관계입니다.".to_string()));
             }
         }
@@ -4959,22 +5230,46 @@ pub async fn create_task_relation(
 
     publish_desk_event(&src_project_id, "task.relation_created", &user.id);
 
-    Ok((
-        StatusCode::CREATED,
-        Json(DeskTaskRelationItemDto {
-            id,
-            source_task_id,
-            target_task_id: target_task_id.clone(),
-            relation_type,
-            related_task_id: target_task_id,
-            related_project_key: tgt_row.try_get("project_key").ok(),
-            related_task_number: tgt_row.get("task_number"),
-            related_title: tgt_row.get("title"),
-            related_status: tgt_row.get("status"),
-            related_archived: false,
-            created_at: Utc::now().to_rfc3339(),
-        }),
-    ))
+    Ok(DeskTaskRelationItemDto {
+        id,
+        source_task_id: source_task_id.to_string(),
+        target_task_id: target_task_id.clone(),
+        relation_type: relation_type.to_string(),
+        related_task_id: target_task_id,
+        related_project_key: tgt_row.try_get("project_key").ok(),
+        related_task_number: tgt_row.get("task_number"),
+        related_title: tgt_row.get("title"),
+        related_status: tgt_row.get("status"),
+        related_archived: false,
+        created_at: Utc::now().to_rfc3339(),
+    })
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{id}/relations",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    request_body = CreateDeskTaskRelationDto,
+    responses((status = 201, description = "업무 관계 등록", body = DeskTaskRelationItemDto))
+)]
+pub async fn create_task_relation(
+    user: AuthUser,
+    Path(source_task_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<CreateDeskTaskRelationDto>,
+) -> Result<(StatusCode, Json<DeskTaskRelationItemDto>), AppError> {
+    let relation_type = body.relation_type.as_deref().unwrap_or("blocks").trim();
+    let item = insert_task_relation_checked(
+        &state,
+        &user,
+        &source_task_id,
+        &body.target_task_id,
+        relation_type,
+        false,
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(item)))
 }
 
 #[utoipa::path(
@@ -5018,6 +5313,145 @@ pub async fn delete_task_relation(
 
     publish_desk_event(&project_id, "task.relation_deleted", &user.id);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectBlockerRefDto {
+    pub task_id: String,
+    pub project_key: String,
+    pub task_number: i32,
+    pub title: String,
+    pub status: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectBlockedTaskDto {
+    pub task_id: String,
+    pub project_key: String,
+    pub task_number: i32,
+    pub title: String,
+    pub status: String,
+    pub blockers: Vec<DeskProjectBlockerRefDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectTopBlockerDto {
+    pub task_id: String,
+    pub project_key: String,
+    pub task_number: i32,
+    pub title: String,
+    pub status: String,
+    pub blocked_count: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectRelationsSummaryDto {
+    pub project_id: String,
+    pub blocked_task_count: usize,
+    pub total_active_block_edges: usize,
+    pub blocked_tasks: Vec<DeskProjectBlockedTaskDto>,
+    pub top_blockers: Vec<DeskProjectTopBlockerDto>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/relations",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 내 활성 선행/후행 블로커 요약 조회", body = DeskProjectRelationsSummaryDto))
+)]
+pub async fn get_project_relations(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeskProjectRelationsSummaryDto>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let rows = sqlx::query(
+        "SELECT r.source_task_id, r.target_task_id,
+                s.task_number AS src_num, s.title AS src_title, s.status AS src_status, (s.archived_at IS NOT NULL) AS src_archived,
+                t.task_number AS tgt_num, t.title AS tgt_title, t.status AS tgt_status, (t.archived_at IS NOT NULL) AS tgt_archived,
+                p.project_key, p.tenant_id
+         FROM `task_relations` r
+         INNER JOIN `desk_tasks` s ON s.id = r.source_task_id
+         INNER JOIN `desk_tasks` t ON t.id = r.target_task_id
+         INNER JOIN `desk_projects` p ON p.id = s.project_id
+         WHERE s.project_id = ? AND t.project_id = ? AND r.relation_type = 'blocks'
+         ORDER BY t.task_number ASC, s.task_number ASC",
+    )
+    .bind(&project_id)
+    .bind(&project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut blocked_map: std::collections::BTreeMap<String, DeskProjectBlockedTaskDto> =
+        std::collections::BTreeMap::new();
+    let mut blocker_counts: std::collections::HashMap<String, DeskProjectTopBlockerDto> =
+        std::collections::HashMap::new();
+    let mut total_active_block_edges = 0usize;
+
+    for r in rows {
+        let src_archived: bool = r.try_get::<i64, _>("src_archived").unwrap_or(0) != 0;
+        let tgt_archived: bool = r.try_get::<i64, _>("tgt_archived").unwrap_or(0) != 0;
+        let src_status: String = r.get("src_status");
+        let tgt_status: String = r.get("tgt_status");
+        if src_archived || tgt_archived || src_status == "done" || tgt_status == "done" {
+            continue;
+        }
+        total_active_block_edges += 1;
+
+        let src_id: String = r.get("source_task_id");
+        let tgt_id: String = r.get("target_task_id");
+        let pkey: String = r.get("project_key");
+        let src_num: i32 = r.get("src_num");
+        let tgt_num: i32 = r.get("tgt_num");
+        let src_title: String = r.get("src_title");
+        let tgt_title: String = r.get("tgt_title");
+
+        let entry = blocked_map.entry(tgt_id.clone()).or_insert_with(|| DeskProjectBlockedTaskDto {
+            task_id: tgt_id,
+            project_key: pkey.clone(),
+            task_number: tgt_num,
+            title: tgt_title,
+            status: tgt_status,
+            blockers: Vec::new(),
+        });
+        entry.blockers.push(DeskProjectBlockerRefDto {
+            task_id: src_id.clone(),
+            project_key: pkey.clone(),
+            task_number: src_num,
+            title: src_title.clone(),
+            status: src_status.clone(),
+        });
+
+        let top_entry = blocker_counts.entry(src_id.clone()).or_insert_with(|| DeskProjectTopBlockerDto {
+            task_id: src_id,
+            project_key: pkey,
+            task_number: src_num,
+            title: src_title,
+            status: src_status,
+            blocked_count: 0,
+        });
+        top_entry.blocked_count += 1;
+    }
+
+    let mut blocked_tasks: Vec<DeskProjectBlockedTaskDto> = blocked_map.into_values().collect();
+    blocked_tasks.sort_by_key(|b| b.task_number);
+
+    let mut top_blockers: Vec<DeskProjectTopBlockerDto> = blocker_counts.into_values().collect();
+    top_blockers.sort_by(|a, b| b.blocked_count.cmp(&a.blocked_count).then(a.task_number.cmp(&b.task_number)));
+
+    Ok(Json(DeskProjectRelationsSummaryDto {
+        project_id,
+        blocked_task_count: blocked_tasks.len(),
+        total_active_block_edges,
+        blocked_tasks,
+        top_blockers,
+    }))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -5860,6 +6294,194 @@ mod tests {
             .send_json(axum::http::Method::DELETE, &format!("/desk/tasks/{tid}"), &tok, None)
             .await;
         assert_eq!(nf_st, StatusCode::NOT_FOUND);
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn test_db_integration_dbrd11_mcp_auto_relations() {
+        let Some(env) = DeskTestEnv::try_new().await else {
+            return;
+        };
+        let (_uid, tok) = env.seed_user("r11", crate::db::DEFAULT_TENANT_ID).await;
+        let key = format!("M{}", &env.prefix[env.prefix.len() - 4..].to_ascii_uppercase());
+
+        // 1. Bootstrap with blockedByTitles & relatesToTitles
+        let (bst, proj) = env
+            .send_json(
+                axum::http::Method::POST,
+                "/desk/projects/bootstrap",
+                &tok,
+                Some(serde_json::json!({
+                    "name": format!("{} AutoRel", env.prefix),
+                    "projectKey": key,
+                    "tasks": [
+                        { "title": "Task Step 1" },
+                        { "title": "Task Step 2", "blockedByTitles": ["Task Step 1"], "relatesToTitles": ["Task Step 1"] }
+                    ]
+                })),
+            )
+            .await;
+        assert_eq!(bst, StatusCode::CREATED, "bootstrap failed: {proj}");
+        let pid = proj["project"]["id"].as_str().unwrap();
+        let t1_id = proj["tasks"][0]["id"].as_str().unwrap();
+        let t2_id = proj["tasks"][1]["id"].as_str().unwrap();
+
+        let (rst, rels) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/tasks/{t2_id}/relations"), &tok, None)
+            .await;
+        assert_eq!(rst, StatusCode::OK);
+        assert_eq!(rels["hasOpenBlockers"], true);
+        assert_eq!(rels["openBlockerCount"], 1);
+        assert_eq!(rels["relatesTo"].as_array().unwrap().len(), 1);
+
+        // 2. create_task with blockedByTaskIds
+        let (cst, t3) = env
+            .send_json(
+                axum::http::Method::POST,
+                &format!("/desk/projects/{pid}/tasks"),
+                &tok,
+                Some(serde_json::json!({
+                    "title": "Task Step 3",
+                    "blockedByTaskIds": [t2_id],
+                    "relatesToTaskIds": [t1_id]
+                })),
+            )
+            .await;
+        assert_eq!(cst, StatusCode::CREATED, "create_task failed: {t3}");
+        let t3_id = t3["id"].as_str().unwrap();
+        let (_, rels3) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/tasks/{t3_id}/relations"), &tok, None)
+            .await;
+        assert_eq!(rels3["hasOpenBlockers"], true);
+        assert_eq!(rels3["blockedBy"][0]["relatedTaskId"], t2_id);
+
+        // 3. Bootstrap with cycle -> 400
+        let key2 = format!("C{}", &env.prefix[env.prefix.len() - 4..].to_ascii_uppercase());
+        let (cyc_st, _) = env
+            .send_json(
+                axum::http::Method::POST,
+                "/desk/projects/bootstrap",
+                &tok,
+                Some(serde_json::json!({
+                    "name": format!("{} Cycle", env.prefix),
+                    "projectKey": key2,
+                    "tasks": [
+                        { "title": "A", "blockedByTitles": ["B"] },
+                        { "title": "B", "blockedByTitles": ["A"] }
+                    ]
+                })),
+            )
+            .await;
+        assert_eq!(cyc_st, StatusCode::BAD_REQUEST);
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn test_db_integration_dbrd13_and_dbrd14_auto_assignee_and_metadata() {
+        let Some(env) = DeskTestEnv::try_new().await else {
+            return;
+        };
+        let (uid, tok) = env.seed_user("r14", crate::db::DEFAULT_TENANT_ID).await;
+        let key = format!("A{}", &env.prefix[env.prefix.len() - 4..].to_ascii_uppercase());
+
+        // DBRD-13 + DBRD-14: bootstrap_project auto-assigns caller & creates undeclared module/label
+        let (bst, proj) = env
+            .send_json(
+                axum::http::Method::POST,
+                "/desk/projects/bootstrap",
+                &tok,
+                Some(serde_json::json!({
+                    "name": format!("{} AutoMeta", env.prefix),
+                    "projectKey": key,
+                    "tasks": [
+                        {
+                            "title": "Auto Task 1",
+                            "moduleName": "UndeclaredModule",
+                            "labelNames": ["UndeclaredLabel"]
+                        }
+                    ]
+                })),
+            )
+            .await;
+        assert_eq!(bst, StatusCode::CREATED, "bootstrap failed: {proj}");
+        let pid = proj["project"]["id"].as_str().unwrap();
+        let t0 = &proj["tasks"][0];
+        assert_eq!(t0["assigneeIds"][0], uid);
+        assert!(t0["moduleId"].as_str().is_some());
+        assert_eq!(t0["labelIds"].as_array().unwrap().len(), 1);
+
+        // DBRD-14: create_task with kindName, moduleName, labelNames
+        let (cst, t2) = env
+            .send_json(
+                axum::http::Method::POST,
+                &format!("/desk/projects/{pid}/tasks"),
+                &tok,
+                Some(serde_json::json!({
+                    "title": "Auto Task 2",
+                    "kindName": "인프라",
+                    "moduleName": "NewMod",
+                    "labelNames": ["NewLbl", "UndeclaredLabel"]
+                })),
+            )
+            .await;
+        assert_eq!(cst, StatusCode::CREATED, "create_task failed: {t2}");
+        assert!(t2["kind"].as_str().unwrap().starts_with("custom_"));
+        assert!(t2["moduleId"].as_str().is_some());
+        assert_eq!(t2["labelIds"].as_array().unwrap().len(), 2);
+
+        // Verify labels weren't duplicated
+        let (_, lbls) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/labels"), &tok, None)
+            .await;
+        assert_eq!(lbls.as_array().unwrap().len(), 2);
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn test_db_integration_dbrd15_project_relations_summary() {
+        let Some(env) = DeskTestEnv::try_new().await else {
+            return;
+        };
+        let (_uid, tok) = env.seed_user("r15", crate::db::DEFAULT_TENANT_ID).await;
+        let key = format!("O{}", &env.prefix[env.prefix.len() - 4..].to_ascii_uppercase());
+
+        let (_, proj) = env
+            .send_json(
+                axum::http::Method::POST,
+                "/desk/projects/bootstrap",
+                &tok,
+                Some(serde_json::json!({
+                    "name": format!("{} OverviewRel", env.prefix),
+                    "projectKey": key,
+                    "tasks": [
+                        { "title": "Blocker 1" },
+                        { "title": "Blocked A", "blockedByTitles": ["Blocker 1"] },
+                        { "title": "Blocked B", "blockedByTitles": ["Blocker 1"] }
+                    ]
+                })),
+            )
+            .await;
+        let pid = proj["project"]["id"].as_str().unwrap();
+        let blocker_id = proj["tasks"][0]["id"].as_str().unwrap();
+        let done_lane = proj["lanes"].as_array().unwrap().iter().find(|l| l["status"] == "done").unwrap()["id"].as_str().unwrap();
+
+        let (st, summary) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/relations"), &tok, None)
+            .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(summary["blockedTaskCount"], 2);
+        assert_eq!(summary["totalActiveBlockEdges"], 2);
+        assert_eq!(summary["topBlockers"][0]["blockedCount"], 2);
+
+        // Complete blocker -> active blocked tasks become 0
+        env.send_json(axum::http::Method::PATCH, &format!("/desk/tasks/{blocker_id}"), &tok, Some(serde_json::json!({ "laneId": done_lane }))).await;
+        let (_, summary2) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/relations"), &tok, None)
+            .await;
+        assert_eq!(summary2["blockedTaskCount"], 0);
 
         env.cleanup().await;
     }

@@ -137,6 +137,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
   const [relations, setRelations] = useState<DeskTaskRelationsSummaryDto | null>(null);
   const [relationTargetId, setRelationTargetId] = useState('');
+  const [relationQuery, setRelationQuery] = useState('');
+  const [relationFocused, setRelationFocused] = useState(false);
+  const [relationSearching, setRelationSearching] = useState(false);
+  const [relationCandidates, setRelationCandidates] = useState<
+    Array<{
+      id: string;
+      projectKey?: string | null;
+      taskNumber: number;
+      title: string;
+      status: string;
+    }>
+  >([]);
+  const [addingRelation, setAddingRelation] = useState(false);
   const [relationType, setRelationType] = useState<'blocks' | 'relates_to'>('blocks');
   const [relationError, setRelationError] = useState<string | null>(null);
   const [deletingTask, setDeletingTask] = useState(false);
@@ -180,8 +193,45 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     deskApi.listAttachments(task.id).then(setAttachments).catch(() => {});
     deskApi.listRelations(task.id).then(setRelations).catch(() => setRelations(null));
     setRelationTargetId('');
+    setRelationQuery('');
+    setRelationFocused(false);
+    setRelationSearching(false);
+    setRelationCandidates([]);
     setRelationError(null);
   }, [task?.id]);
+
+  useEffect(() => {
+    if (!task?.projectId) return;
+    const q = relationQuery.trim();
+    if (!q || relationTargetId) {
+      setRelationCandidates([]);
+      setRelationSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setRelationSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await deskApi.listTasksPaged(task.projectId, {
+          query: q,
+          compact: true,
+          limit: 15,
+          archived: false,
+        });
+        if (!cancelled) {
+          setRelationCandidates(res.items || []);
+        }
+      } catch {
+        if (!cancelled) setRelationCandidates([]);
+      } finally {
+        if (!cancelled) setRelationSearching(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [relationQuery, relationTargetId, task?.projectId]);
 
   useEffect(() => {
     const q = assigneeQuery.trim();
@@ -929,41 +979,123 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     )}
                     {canEdit && (
                       <div className="flex items-center gap-1.5 pt-1">
-                        <select
+                        <SelectDropdown<'blocks' | 'relates_to'>
+                          size="sm"
                           value={relationType}
-                          onChange={(e) => setRelationType(e.target.value as 'blocks' | 'relates_to')}
-                          className="rounded-lg border border-black/[0.1] bg-white px-2 py-1 text-[11px] text-[#1d1d1f]"
-                        >
-                          <option value="blocks">blocks</option>
-                          <option value="relates_to">relates_to</option>
-                        </select>
-                        <input
-                          type="text"
-                          value={relationTargetId}
-                          onChange={(e) => setRelationTargetId(e.target.value)}
-                          placeholder="대상 업무 ID 입력"
-                          className="flex-1 min-w-0 rounded-lg border border-black/[0.1] bg-white px-2.5 py-1 text-[11px] text-[#1d1d1f] placeholder:text-[#86868b]"
+                          onChange={(v) => setRelationType(v)}
+                          menuWidthClass="min-w-[165px]"
+                          options={[
+                            { value: 'blocks', label: '차단함 (후행 차단)' },
+                            { value: 'relates_to', label: '연관됨' },
+                          ]}
                         />
+                        <div className="relative flex-1 min-w-0">
+                          <input
+                            type="text"
+                            value={relationQuery}
+                            onFocus={() => setRelationFocused(true)}
+                            onBlur={() => setTimeout(() => setRelationFocused(false), 150)}
+                            onChange={(e) => {
+                              setRelationQuery(e.target.value);
+                              setRelationTargetId('');
+                              setRelationFocused(true);
+                              setRelationError(null);
+                            }}
+                            placeholder="업무 키(DBRD-1) 또는 제목 검색"
+                            className="w-full rounded-lg border border-black/[0.12] bg-white px-2.5 py-1.5 pr-7 text-[11px] text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20 transition"
+                          />
+                          {relationSearching && (
+                            <Loader2 className="absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-[#0071e3]" />
+                          )}
+                          {relationFocused &&
+                            relationQuery.trim().length > 0 &&
+                            !relationTargetId &&
+                            (() => {
+                              const linkedIds = new Set<string>([
+                                task.id,
+                                ...(relations?.blocking.map((r) => r.relatedTaskId) ?? []),
+                                ...(relations?.blockedBy.map((r) => r.relatedTaskId) ?? []),
+                                ...(relations?.relatesTo.map((r) => r.relatedTaskId) ?? []),
+                              ]);
+                              const filtered = relationCandidates
+                                .filter((c) => !linkedIds.has(c.id))
+                                .slice(0, 8);
+                              if (relationSearching && filtered.length === 0) {
+                                return (
+                                  <div className="absolute left-0 right-0 top-full z-30 mt-1 flex items-center justify-center gap-1.5 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0071e3]" />
+                                    <span>업무 검색 중...</span>
+                                  </div>
+                                );
+                              }
+                              if (filtered.length === 0) {
+                                return (
+                                  <div className="absolute left-0 right-0 top-full z-30 mt-1 rounded-xl border border-black/[0.1] bg-white px-3 py-2.5 text-xs text-[#86868b] shadow-lg">
+                                    일치하는 업무가 없습니다.
+                                  </div>
+                                );
+                              }
+                              return (
+                                <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-black/[0.1] bg-white p-1 shadow-lg">
+                                  {relationSearching && (
+                                    <div className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] text-[#86868b]">
+                                      <Loader2 className="h-3 w-3 animate-spin text-[#0071e3]" />
+                                      <span>업무 검색 중...</span>
+                                    </div>
+                                  )}
+                                  {filtered.map((c) => {
+                                    const keyStr = c.projectKey
+                                      ? `${c.projectKey}-${c.taskNumber}`
+                                      : `#${c.taskNumber}`;
+                                    return (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        onMouseDown={(e) => {
+                                          e.preventDefault();
+                                          setRelationTargetId(c.id);
+                                          setRelationQuery(`${keyStr} ${c.title}`);
+                                          setRelationFocused(false);
+                                          setRelationError(null);
+                                        }}
+                                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] hover:bg-[#0071e3]/10 transition"
+                                      >
+                                        <span className="font-mono font-semibold text-[#0071e3] shrink-0">
+                                          {keyStr}
+                                        </span>
+                                        <span className="truncate text-[#1d1d1f]">{c.title}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })()}
+                        </div>
                         <button
                           type="button"
+                          disabled={addingRelation || !relationTargetId.trim()}
                           onClick={async () => {
-                            if (!relationTargetId.trim()) return;
+                            if (!relationTargetId.trim() || addingRelation) return;
                             setRelationError(null);
+                            setAddingRelation(true);
                             try {
                               await deskApi.addRelation(task.id, {
                                 targetTaskId: relationTargetId.trim(),
                                 relationType,
                               });
                               setRelationTargetId('');
+                              setRelationQuery('');
                               const updated = await deskApi.listRelations(task.id);
                               setRelations(updated);
                             } catch (err) {
                               setRelationError(err instanceof Error ? err.message : '관계 등록에 실패했습니다.');
+                            } finally {
+                              setAddingRelation(false);
                             }
                           }}
-                          className="rounded-lg bg-[#0071e3] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#0077ed] shrink-0"
+                          className="rounded-lg bg-[#0071e3] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#0077ed] disabled:opacity-50 shrink-0"
                         >
-                          추가
+                          {addingRelation ? '추가 중' : '추가'}
                         </button>
                       </div>
                     )}

@@ -642,9 +642,14 @@ pub async fn get_platform_monitoring_usage(
     })))
 }
 
-fn naive_dt_to_iso(dt: Option<NaiveDateTime>) -> String {
-    dt.map(|n| DateTime::<Utc>::from_naive_utc_and_offset(n, Utc).to_rfc3339())
-        .unwrap_or_else(|| Utc::now().to_rfc3339())
+fn row_timestamp_to_iso(row: &sqlx::mysql::MySqlRow, col: &str) -> String {
+    if let Ok(Some(dt)) = row.try_get::<Option<DateTime<Utc>>, _>(col) {
+        return dt.to_rfc3339();
+    }
+    if let Ok(Some(naive)) = row.try_get::<Option<NaiveDateTime>, _>(col) {
+        return DateTime::<Utc>::from_naive_utc_and_offset(naive, Utc).to_rfc3339();
+    }
+    Utc::now().to_rfc3339()
 }
 
 #[utoipa::path(
@@ -720,7 +725,7 @@ pub async fn list_platform_monitoring_errors(
                 "errorMessage": r.try_get::<String, _>("error_message").unwrap_or_default(),
                 "latencyMs": r.try_get::<u32, _>("latency_ms").unwrap_or(0),
                 "clientIp": r.try_get::<Option<String>, _>("client_ip").ok().flatten(),
-                "createdAt": naive_dt_to_iso(r.try_get::<Option<NaiveDateTime>, _>("created_at").ok().flatten()),
+                "createdAt": row_timestamp_to_iso(&r, "created_at"),
             })
         })
         .collect();
@@ -768,6 +773,6 @@ pub async fn get_platform_monitoring_error_detail(
         "latencyMs": row.try_get::<u32, _>("latency_ms").unwrap_or(0),
         "clientIp": row.try_get::<Option<String>, _>("client_ip").ok().flatten(),
         "userAgent": row.try_get::<Option<String>, _>("user_agent").ok().flatten(),
-        "createdAt": naive_dt_to_iso(row.try_get::<Option<NaiveDateTime>, _>("created_at").ok().flatten()),
+        "createdAt": row_timestamp_to_iso(&row, "created_at"),
     })))
 }

@@ -1488,6 +1488,54 @@ export interface DeskTaskRelationsSummaryDto {
   openBlockerCount: number;
 }
 
+export interface DeskProjectMetricsDto {
+  projectId: string;
+  totalTasks: number;
+  doneTasks: number;
+  statusCounts: Record<DeskTaskStatus, number>;
+  totalDoingSeconds: number;
+  totalReviewSeconds: number;
+  totalBlockedSeconds: number;
+  avgCycleTimeSeconds: number;
+  avgReviewTimeSeconds: number;
+  avgBlockedTimeSeconds: number;
+  avgLeadTimeSeconds: number;
+}
+
+export interface DeskProjectBlockerRefDto {
+  taskId: string;
+  projectKey: string;
+  taskNumber: number;
+  title: string;
+  status: DeskTaskStatus;
+}
+
+export interface DeskProjectBlockedTaskDto {
+  taskId: string;
+  projectKey: string;
+  taskNumber: number;
+  title: string;
+  status: DeskTaskStatus;
+  blockers: DeskProjectBlockerRefDto[];
+}
+
+export interface DeskProjectTopBlockerDto {
+  taskId: string;
+  projectKey: string;
+  taskNumber: number;
+  title: string;
+  status: DeskTaskStatus;
+  blockedCount: number;
+}
+
+export interface DeskProjectRelationsSummaryDto {
+  projectId: string;
+  blockedTaskCount: number;
+  totalActiveBlockEdges: number;
+  blockedTasks: DeskProjectBlockedTaskDto[];
+  topBlockers: DeskProjectTopBlockerDto[];
+}
+
 export interface DeskTaskChangeDto {
   id: string;
   taskId: string;

@@ -326,6 +326,7 @@ impl Modify for SecurityAddon {
         desk::list_tasks,
         desk::list_tasks_paged,
         desk::get_project_metrics,
+        desk::get_project_relations,
         desk::list_task_relations,
         desk::create_task_relation,
         desk::delete_task_relation,
@@ -1150,6 +1151,10 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/tasks/{id}/relations/{relation_id}",
             axum::routing::delete(desk::delete_task_relation),
+        )
+        .route(
+            "/desk/projects/{id}/relations",
+            get(desk::get_project_relations),
         )
         .route(
             "/desk/projects/{id}/metrics",

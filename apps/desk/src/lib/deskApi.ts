@@ -8,6 +8,8 @@ import type {
   DeskPinDto,
   DeskProjectDto,
   DeskProjectMemberDto,
+  DeskProjectMetricsDto,
+  DeskProjectRelationsSummaryDto,
   DeskTaskAttachmentDto,
   DeskTaskChangeDto,
   DeskTaskCommentDto,
@@ -101,6 +103,38 @@ export const deskApi = {
 
   listTasks: (projectId: string, archived = false) =>
     request<DeskTaskDto[]>(`/desk/projects/${projectId}/tasks?archived=${archived}`),
+
+  listTasksPaged: (
+    projectId: string,
+    opts?: {
+      query?: string;
+      limit?: number;
+      offset?: number;
+      compact?: boolean;
+      archived?: boolean;
+    },
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.query) params.set('query', opts.query);
+    if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+    if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+    if (opts?.compact !== undefined) params.set('compact', String(opts.compact));
+    if (opts?.archived !== undefined) params.set('archived', String(opts.archived));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return request<{
+      items: Array<{
+        id: string;
+        projectKey?: string | null;
+        taskNumber: number;
+        title: string;
+        status: string;
+      }>;
+      total: number;
+      limit: number;
+      offset: number;
+      hasMore: boolean;
+    }>(`/desk/projects/${projectId}/tasks/paged${qs}`);
+  },
 
   createTask: (
     projectId: string,
@@ -262,6 +296,12 @@ export const deskApi = {
 
   removeRelation: (taskId: string, relationId: string) =>
     request<void>(`/desk/tasks/${taskId}/relations/${relationId}`, { method: 'DELETE' }),
+
+  getProjectMetrics: (projectId: string) =>
+    request<DeskProjectMetricsDto>(`/desk/projects/${projectId}/metrics`),
+
+  getProjectRelations: (projectId: string) =>
+    request<DeskProjectRelationsSummaryDto>(`/desk/projects/${projectId}/relations`),
 
   listUsers: () =>
     request<{ id: string; name: string; email: string; company?: string | null; department?: string | null }[]>('/desk/users'),
