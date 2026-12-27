@@ -295,6 +295,17 @@
           ]
         }
       ],
+      "relations": [
+        { "from": "t9", "to": "t3", "type": "blocks" },
+        { "from": "t9", "to": "t4", "type": "blocks" },
+        { "from": "t9", "to": "t5", "type": "blocks" },
+        { "from": "t8", "to": "t6", "type": "blocks" },
+        { "from": "t3", "to": "t7", "type": "blocks" },
+        { "from": "t4", "to": "t7", "type": "blocks" },
+        { "from": "t1", "to": "t7", "type": "blocks" },
+        { "from": "t5", "to": "t2", "type": "relates_to" },
+        { "from": "t1", "to": "t4", "type": "relates_to" }
+      ],
       "pins": [
         { "kind": "task", "ref": "t1" },
         { "kind": "cycle", "ref": "s12" },
@@ -470,6 +481,13 @@
           ]
         }
       ],
+      "relations": [
+        { "from": "m5", "to": "m1", "type": "blocks" },
+        { "from": "m1", "to": "m2", "type": "blocks" },
+        { "from": "m1", "to": "m4", "type": "blocks" },
+        { "from": "m2", "to": "m3", "type": "blocks" },
+        { "from": "m3", "to": "m4", "type": "relates_to" }
+      ],
       "pins": [
         { "kind": "task", "ref": "m1" }
       ]
@@ -595,6 +613,10 @@
             { "actor": "owner", "offsetDays": -4, "field": "상태", "oldValue": "진행 중", "newValue": "완료" }
           ]
         }
+      ],
+      "relations": [
+        { "from": "p4", "to": "p2", "type": "blocks" },
+        { "from": "p1", "to": "p2", "type": "relates_to" }
       ],
       "pins": [
         { "kind": "task", "ref": "p1" }

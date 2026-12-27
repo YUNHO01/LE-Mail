@@ -155,9 +155,11 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 ### 2단계: 실행 대상 선별 및 정렬
 1. `laneId === lanes.ready` (`구현대기`)인 업무만 필터링합니다. 대상이 없으면 "구현대기 레인에 처리할 업무가 없습니다."를 보고하고 종료합니다.
 2. 정렬 기준: `sortOrder` 오름차순(칸반 위→아래), 동률 시 `priority` (`urgent` > `high` > `medium` > `low`), 그다음 `taskNumber` 오름차순.
-3. **선행업무(`Depends-On`) 충족 검사**:
-   - 업무 `notes`의 `선행업무 (Depends-On)` 섹션(HTML `<h3>선행업무 (Depends-On)</h3>` 또는 마크다운 `## 선행업무 (Depends-On)`)에서 `KEY-숫자` 패턴을 파싱합니다.
-   - 모든 선행업무가 `리뷰/QA`(`lanes.review`) 또는 `완료`(`lanes.done`) 레인에 있어야 실행 가능합니다.
+3. **선행업무(`task_relations` 우선 / `Depends-On` 보조) 충족 검사**:
+   - **최우선(DB 관계)**: `desk_list_tasks` 응답의 `hasOpenBlockers` / `openBlockerCount`를 1차로 확인하고, 상세 조회(`desk_get_task_detail`)의 `relations.blockedBy` 및 `relations.hasOpenBlockers`를 반드시 검증합니다.
+   - `relations.unavailable === true` 또는 `relationsUnavailable === true`로 조회 실패가 반환된 경우, **미차단으로 간주하지 말고** 해당 업무를 건너뛰거나 오류 원인을 보고합니다.
+   - **충족 기준**: 백엔드/MCP 기준과 동일하게, 미보관 선행 `blocks` 업무가 `완료`(`status === "done"`) 상태여야 충족으로 인정합니다(`리뷰/QA` 단계는 미완료 블로커로 간주). `desk_move_task_lane` 및 `desk_update_task`도 미완료 블로커가 남아 있으면 `doing`/`review`/`done` 이동을 차단합니다(의도적 강제 우회 시에만 `ignoreBlockers: true` 사용).
+   - **보조(하위 호환)**: DB `task_relations`가 등록되지 않은 레거시 업무에 한해, `notes`의 `선행업무 (Depends-On)` 섹션에서 `KEY-숫자` 패턴을 파싱해 `done` 여부를 보조 점검합니다.
    - 선행업무가 미충족이면 해당 업무는 이번 순회에서 건너뛰고(skip), 실행 가능한 다음 독립 업무를 선택합니다. (실행 가능한 업무가 하나도 남지 않으면 미충족 사유를 요약 보고하고 종료)
 
 ### 3단계: 단건 구현·검증·기록 루프

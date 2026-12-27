@@ -10,6 +10,7 @@ import type {
   DeskProjectMemberDto,
   DeskProjectMetricsDto,
   DeskProjectRelationsSummaryDto,
+  DeskProjectWorkflowDto,
   DeskTaskAttachmentDto,
   DeskTaskChangeDto,
   DeskTaskCommentDto,
@@ -302,6 +303,9 @@ export const deskApi = {
 
   getProjectRelations: (projectId: string) =>
     request<DeskProjectRelationsSummaryDto>(`/desk/projects/${projectId}/relations`),
+
+  getProjectWorkflow: (projectId: string) =>
+    request<DeskProjectWorkflowDto>(`/desk/projects/${projectId}/workflow`),
 
   listUsers: () =>
     request<{ id: string; name: string; email: string; company?: string | null; department?: string | null }[]>('/desk/users'),

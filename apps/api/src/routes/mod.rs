@@ -327,6 +327,7 @@ impl Modify for SecurityAddon {
         desk::list_tasks_paged,
         desk::get_project_metrics,
         desk::get_project_relations,
+        desk::get_project_workflow,
         desk::list_task_relations,
         desk::create_task_relation,
         desk::delete_task_relation,
@@ -633,6 +634,8 @@ impl Modify for SecurityAddon {
         desk::BootstrapDeskProjectResponse,
         desk::CreateDeskTaskKindDto,
         desk::UpdateDeskTaskKindDto,
+        desk::DeskProjectWorkflowEdgeDto,
+        desk::DeskProjectWorkflowDto,
         facility::FacilityStatus,
         facility::FacilityApprovalPolicy,
         facility::FacilityGroupDto,
@@ -1155,6 +1158,10 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/projects/{id}/relations",
             get(desk::get_project_relations),
+        )
+        .route(
+            "/desk/projects/{id}/workflow",
+            get(desk::get_project_workflow),
         )
         .route(
             "/desk/projects/{id}/metrics",

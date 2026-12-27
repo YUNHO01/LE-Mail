@@ -230,6 +230,8 @@ pub struct DeskTaskDto {
     pub updated_at: String,
     pub completed_at: Option<String>,
     pub archived_at: Option<String>,
+    pub has_open_blockers: bool,
+    pub open_blocker_count: i64,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -271,6 +273,14 @@ pub struct UpdateDeskTaskDto {
     pub sort_order: Option<i32>,
     pub label_ids: Option<Vec<String>>,
     pub assignee_ids: Option<Vec<String>>,
+    pub kind_name: Option<String>,
+    pub module_name: Option<String>,
+    pub label_names: Option<Vec<String>>,
+    pub blocked_by_task_ids: Option<Vec<String>>,
+    pub blocks_task_ids: Option<Vec<String>>,
+    pub relates_to_task_ids: Option<Vec<String>>,
+    pub ignore_blockers: Option<bool>,
+    pub enforce_blockers: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -351,6 +361,8 @@ pub struct DeskCompactTaskDto {
     pub module_id: Option<String>,
     pub assignee_ids: Vec<String>,
     pub due_date: Option<String>,
+    pub has_open_blockers: bool,
+    pub open_blocker_count: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -543,10 +555,72 @@ async fn record_task_change(
     Ok(())
 }
 
+async fn fetch_open_blocker_counts(
+    state: &AppState,
+    task_ids: &[String],
+) -> std::collections::HashMap<String, i64> {
+    let mut map = std::collections::HashMap::new();
+    if task_ids.is_empty() {
+        return map;
+    }
+    let mut qb = sqlx::QueryBuilder::new(
+        "SELECT r.target_task_id, COUNT(*) AS cnt
+         FROM `task_relations` r
+         INNER JOIN `desk_tasks` s ON s.id = r.source_task_id
+         WHERE r.relation_type = 'blocks'
+           AND s.archived_at IS NULL
+           AND s.status <> 'done'
+           AND r.target_task_id IN (",
+    );
+    let mut sep = qb.separated(", ");
+    for id in task_ids {
+        sep.push_bind(id);
+    }
+    sep.push_unseparated(") GROUP BY r.target_task_id");
+    if let Ok(rows) = qb.build().fetch_all(&state.db).await {
+        for r in rows {
+            let tid: String = r.get("target_task_id");
+            let cnt: i64 = r.try_get("cnt").unwrap_or(0);
+            map.insert(tid, cnt);
+        }
+    }
+    map
+}
+
+async fn list_open_blocker_labels(state: &AppState, task_id: &str) -> Result<Vec<String>, AppError> {
+    let rows = sqlx::query(
+        "SELECT p.project_key, s.task_number, s.title, s.status
+         FROM `task_relations` r
+         INNER JOIN `desk_tasks` s ON s.id = r.source_task_id
+         INNER JOIN `desk_projects` p ON p.id = s.project_id
+         WHERE r.target_task_id = ?
+           AND r.relation_type = 'blocks'
+           AND s.archived_at IS NULL
+           AND s.status <> 'done'
+         ORDER BY s.task_number ASC",
+    )
+    .bind(task_id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let pkey: String = r.get("project_key");
+            let num: i32 = r.get("task_number");
+            let title: String = r.get("title");
+            let status: String = r.get("status");
+            format!("{pkey}-{num} {title} ({status})")
+        })
+        .collect())
+}
+
 async fn hydrate_tasks(state: &AppState, rows: Vec<sqlx::mysql::MySqlRow>) -> Result<Vec<DeskTaskDto>, AppError> {
+    let task_ids: Vec<String> = rows.iter().map(|r| r.get::<String, _>("id")).collect();
+    let blocker_counts = fetch_open_blocker_counts(state, &task_ids).await;
     let mut tasks = Vec::with_capacity(rows.len());
     for row in rows {
         let task_id: String = row.get("id");
+        let open_blocker_count = *blocker_counts.get(&task_id).unwrap_or(&0);
         let label_ids: Vec<String> = sqlx::query_scalar(
             "SELECT `label_id` FROM `desk_task_labels` WHERE `task_id` = ?",
         )
@@ -587,6 +661,8 @@ async fn hydrate_tasks(state: &AppState, rows: Vec<sqlx::mysql::MySqlRow>) -> Re
             updated_at: row_dt_iso(&row, "updated_at"),
             completed_at: row_opt_dt_iso(&row, "completed_at"),
             archived_at: row_opt_dt_iso(&row, "archived_at"),
+            has_open_blockers: open_blocker_count > 0,
+            open_blocker_count,
         });
     }
     Ok(tasks)
@@ -1576,6 +1652,8 @@ pub async fn query_project_tasks_paged(
                     module_id: t.module_id,
                     assignee_ids: t.assignee_ids,
                     due_date: t.due_date,
+                    has_open_blockers: t.has_open_blockers,
+                    open_blocker_count: t.open_blocker_count,
                 })
                 .unwrap_or_default()
             })
@@ -1694,6 +1772,10 @@ pub async fn create_task(
         .filter(|p| matches!(*p, "none" | "low" | "medium" | "high" | "urgent"))
         .unwrap_or("none")
         .to_string();
+    if let Some(ref assignees) = body.assignee_ids {
+        validate_project_assignees(&state, &project_id, assignees).await?;
+    }
+
     let kind = resolve_or_create_task_kind(
         &state,
         &project_id,
@@ -1715,10 +1797,6 @@ pub async fn create_task(
         body.label_names,
     )
     .await?;
-
-    if let Some(ref assignees) = body.assignee_ids {
-        validate_project_assignees(&state, &project_id, assignees).await?;
-    }
 
     let mut tx = state.db.begin().await?;
     let next_num: i32 = sqlx::query_scalar(
@@ -1859,6 +1937,23 @@ pub async fn update_task(
     require_write_role(&role)?;
     require_project_not_archived(&state, &project_id).await?;
 
+    if let Some(ref assignees) = body.assignee_ids {
+        let existing_assignees: std::collections::HashSet<String> = sqlx::query_scalar::<_, String>(
+            "SELECT `user_id` FROM `desk_task_assignees` WHERE `task_id` = ?",
+        )
+        .bind(&task_id)
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .collect();
+        let added_assignees: Vec<String> = assignees
+            .iter()
+            .filter(|uid| !existing_assignees.contains(*uid))
+            .cloned()
+            .collect();
+        validate_project_assignees(&state, &project_id, &added_assignees).await?;
+    }
+
     if let Some(title) = body.title {
         let old_title: String = existing.get("title");
         let trimmed = title.trim().to_string();
@@ -1895,6 +1990,18 @@ pub async fn update_task(
             .ok_or_else(|| AppError::BadRequest("유효한 레인이 아닙니다.".to_string()))?;
             let new_status: String = lane_row.get("status");
             let new_lane_name: String = lane_row.get("name");
+            if body.enforce_blockers.unwrap_or(false)
+                && !body.ignore_blockers.unwrap_or(false)
+                && matches!(new_status.as_str(), "doing" | "review" | "done")
+            {
+                let open_blockers = list_open_blocker_labels(&state, &task_id).await?;
+                if !open_blockers.is_empty() {
+                    return Err(AppError::BadRequest(format!(
+                        "선행 미완료 업무로 인해 '{new_lane_name}'({new_status}) 상태로 이동할 수 없습니다: {}. 강제 이동이 필요하면 ignoreBlockers: true를 지정하세요.",
+                        open_blockers.join(", ")
+                    )));
+                }
+            }
             let old_lane_name: String = sqlx::query_scalar(
                 "SELECT `name` FROM `desk_lanes` WHERE `id` = ?",
             )
@@ -1937,9 +2044,31 @@ pub async fn update_task(
             }
         }
     }
-    if let Some(kind) = body.kind {
+    let has_kind_name = body
+        .kind_name
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    if has_kind_name {
+        let old_k: String = existing.get("kind");
+        let resolved_k = resolve_or_create_task_kind(
+            &state,
+            &project_id,
+            body.kind.as_deref(),
+            body.kind_name.as_deref(),
+        )
+        .await?;
+        if resolved_k != old_k {
+            sqlx::query("UPDATE `desk_tasks` SET `kind` = ? WHERE `id` = ?")
+                .bind(&resolved_k)
+                .bind(&task_id)
+                .execute(&state.db)
+                .await?;
+            let _ = record_task_change(&state, &task_id, &user.id, "유형", &old_k, &resolved_k).await;
+        }
+    } else if let Some(kind) = body.kind {
         let kind = kind.trim().to_string();
-        if !kind.is_empty() && kind.len() <= 64 {
+        if !kind.is_empty() && kind.chars().count() <= 64 {
             let old_k: String = existing.get("kind");
             if kind != old_k {
                 sqlx::query("UPDATE `desk_tasks` SET `kind` = ? WHERE `id` = ?")
@@ -1975,12 +2104,21 @@ pub async fn update_task(
             .bind(&task_id)
             .execute(&state.db)
             .await?;
-    } else if let Some(module_id) = body.module_id {
-        sqlx::query("UPDATE `desk_tasks` SET `module_id` = ? WHERE `id` = ?")
-            .bind(module_id)
-            .bind(&task_id)
-            .execute(&state.db)
-            .await?;
+    } else if body.module_id.is_some() || body.module_name.is_some() {
+        if let Some(resolved_mid) = resolve_or_create_module(
+            &state,
+            &project_id,
+            body.module_id,
+            body.module_name.as_deref(),
+        )
+        .await?
+        {
+            sqlx::query("UPDATE `desk_tasks` SET `module_id` = ? WHERE `id` = ?")
+                .bind(resolved_mid)
+                .bind(&task_id)
+                .execute(&state.db)
+                .await?;
+        }
     }
     if body.clear_cycle_id.unwrap_or(false) {
         sqlx::query("UPDATE `desk_tasks` SET `cycle_id` = NULL WHERE `id` = ?")
@@ -1994,12 +2132,30 @@ pub async fn update_task(
             .execute(&state.db)
             .await?;
     }
-    if let Some(labels) = body.label_ids {
+    if body.label_ids.is_some() || body.label_names.is_some() {
+        let base_label_ids = if body.label_ids.is_some() {
+            body.label_ids
+        } else {
+            let existing_labels: Vec<String> = sqlx::query_scalar::<_, String>(
+                "SELECT `label_id` FROM `desk_task_labels` WHERE `task_id` = ?",
+            )
+            .bind(&task_id)
+            .fetch_all(&state.db)
+            .await?;
+            Some(existing_labels)
+        };
+        let resolved_labels = resolve_or_create_labels(
+            &state,
+            &project_id,
+            base_label_ids,
+            body.label_names,
+        )
+        .await?;
         sqlx::query("DELETE FROM `desk_task_labels` WHERE `task_id` = ?")
             .bind(&task_id)
             .execute(&state.db)
             .await?;
-        for lid in labels {
+        for lid in resolved_labels {
             sqlx::query("INSERT IGNORE INTO `desk_task_labels` (`task_id`, `label_id`) VALUES (?, ?)")
                 .bind(&task_id)
                 .bind(lid)
@@ -2008,21 +2164,6 @@ pub async fn update_task(
         }
     }
     if let Some(assignees) = body.assignee_ids {
-        let existing_assignees: std::collections::HashSet<String> = sqlx::query_scalar::<_, String>(
-            "SELECT `user_id` FROM `desk_task_assignees` WHERE `task_id` = ?",
-        )
-        .bind(&task_id)
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .collect();
-        let added_assignees: Vec<String> = assignees
-            .iter()
-            .filter(|uid| !existing_assignees.contains(*uid))
-            .cloned()
-            .collect();
-        validate_project_assignees(&state, &project_id, &added_assignees).await?;
-
         sqlx::query("DELETE FROM `desk_task_assignees` WHERE `task_id` = ?")
             .bind(&task_id)
             .execute(&state.db)
@@ -2034,6 +2175,34 @@ pub async fn update_task(
                 .execute(&state.db)
                 .await?;
         }
+    }
+    let mut auto_edges: Vec<(String, String, &'static str)> = Vec::new();
+    if let Some(ref ids) = body.blocked_by_task_ids {
+        for blocker_id in ids {
+            let b = blocker_id.trim();
+            if !b.is_empty() {
+                auto_edges.push((b.to_string(), task_id.clone(), "blocks"));
+            }
+        }
+    }
+    if let Some(ref ids) = body.blocks_task_ids {
+        for target_id in ids {
+            let t = target_id.trim();
+            if !t.is_empty() {
+                auto_edges.push((task_id.clone(), t.to_string(), "blocks"));
+            }
+        }
+    }
+    if let Some(ref ids) = body.relates_to_task_ids {
+        for rel_id in ids {
+            let r = rel_id.trim();
+            if !r.is_empty() {
+                auto_edges.push((task_id.clone(), r.to_string(), "relates_to"));
+            }
+        }
+    }
+    for (src, tgt, rel_type) in auto_edges {
+        insert_task_relation_checked(&state, &user, &src, &tgt, rel_type, true).await?;
     }
     publish_desk_event(&project_id, "task.updated", &user.id);
 
@@ -2755,7 +2924,7 @@ pub async fn create_label(
     require_write_role(&role)?;
     require_project_not_archived(&state, &project_id).await?;
     let id = uuid::Uuid::new_v4().to_string();
-    let color = body.color.unwrap_or_else(|| "blue".to_string());
+    let color = body.color.unwrap_or_else(|| "#0071e3".to_string());
     let mut tx = state.db.begin().await?;
     let sort_order = match body.sort_order {
         Some(v) => v,
@@ -4438,10 +4607,10 @@ async fn resolve_or_create_task_kind(
 ) -> Result<String, AppError> {
     let target_name = kind_name
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty() && s.len() <= 80);
+        .filter(|s| !s.is_empty() && s.chars().count() <= 80);
     let target_code = kind
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty() && s.len() <= 64);
+        .filter(|s| !s.is_empty() && s.chars().count() <= 64);
 
     if target_name.is_none() && target_code.is_none() {
         return Ok("task".to_string());
@@ -4506,7 +4675,10 @@ async fn resolve_or_create_module(
             return Ok(Some(mid));
         }
     }
-    let Some(name) = module_name.map(|s| s.trim()).filter(|s| !s.is_empty() && s.len() <= 150) else {
+    let Some(name) = module_name
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.chars().count() <= 150)
+    else {
         return Ok(None);
     };
     let lower = name.to_lowercase();
@@ -4548,7 +4720,7 @@ async fn resolve_or_create_labels(
     };
     for raw in names {
         let name = raw.trim();
-        if name.is_empty() || name.len() > 80 {
+        if name.is_empty() || name.chars().count() > 80 {
             continue;
         }
         let lower = name.to_lowercase();
@@ -4566,7 +4738,7 @@ async fn resolve_or_create_labels(
             let sort_order = next_project_sort_order(&mut tx, DeskMetaTable::Labels, project_id).await?;
             let id = uuid::Uuid::new_v4().to_string();
             sqlx::query(
-                "INSERT INTO `desk_labels` (`id`, `project_id`, `name`, `color`, `sort_order`) VALUES (?, ?, ?, 'blue', ?)",
+                "INSERT INTO `desk_labels` (`id`, `project_id`, `name`, `color`, `sort_order`) VALUES (?, ?, ?, '#0071e3', ?)",
             )
             .bind(&id)
             .bind(project_id)
@@ -5452,6 +5624,63 @@ pub async fn get_project_relations(
         blocked_tasks,
         top_blockers,
     }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectWorkflowEdgeDto {
+    pub id: String,
+    pub source_task_id: String,
+    pub target_task_id: String,
+    pub relation_type: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectWorkflowDto {
+    pub project_id: String,
+    pub edges: Vec<DeskProjectWorkflowEdgeDto>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/workflow",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 워크플로우 전체 관계 엣지 조회 (완료 포함, 보관 제외)", body = DeskProjectWorkflowDto))
+)]
+pub async fn get_project_workflow(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeskProjectWorkflowDto>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+
+    let rows = sqlx::query(
+        "SELECT r.id, r.source_task_id, r.target_task_id, r.relation_type
+         FROM `task_relations` r
+         INNER JOIN `desk_tasks` s ON s.id = r.source_task_id
+         INNER JOIN `desk_tasks` t ON t.id = r.target_task_id
+         WHERE s.project_id = ? AND t.project_id = ?
+           AND s.archived_at IS NULL AND t.archived_at IS NULL
+         ORDER BY r.created_at ASC",
+    )
+    .bind(&project_id)
+    .bind(&project_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let edges = rows
+        .into_iter()
+        .map(|r| DeskProjectWorkflowEdgeDto {
+            id: r.get("id"),
+            source_task_id: r.get("source_task_id"),
+            target_task_id: r.get("target_task_id"),
+            relation_type: r.get("relation_type"),
+        })
+        .collect();
+
+    Ok(Json(DeskProjectWorkflowDto { project_id, edges }))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -6436,6 +6665,44 @@ mod tests {
             .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/labels"), &tok, None)
             .await;
         assert_eq!(lbls.as_array().unwrap().len(), 2);
+        assert_eq!(lbls[0]["color"], "#0071e3");
+
+        // DBRD-20: update_task with labelNames only (preserves existing + creates Korean >27 chars label), kindName, moduleName
+        let t2_id = t2["id"].as_str().unwrap();
+        let long_ko_label = "한국어긴라벨테스트이름삼십자이상정상등록검증라벨입니다";
+        assert!(long_ko_label.chars().count() <= 80 && long_ko_label.len() > 80);
+        let (ust, t2_upd) = env
+            .send_json(
+                axum::http::Method::PATCH,
+                &format!("/desk/tasks/{t2_id}"),
+                &tok,
+                Some(serde_json::json!({
+                    "kindName": "보안",
+                    "moduleName": "UpdatedMod",
+                    "labelNames": [long_ko_label, "NewLbl"]
+                })),
+            )
+            .await;
+        assert_eq!(ust, StatusCode::OK, "update_task failed: {t2_upd}");
+        assert!(t2_upd["kind"].as_str().unwrap().starts_with("custom_"));
+        assert_ne!(t2_upd["moduleId"], t2["moduleId"]);
+        assert_eq!(t2_upd["labelIds"].as_array().unwrap().len(), 3);
+
+        // Verify labelIds + labelNames together replaces with resolved union
+        let existing_lbl_id = t2_upd["labelIds"][0].as_str().unwrap().to_string();
+        let (ust2, t2_rep) = env
+            .send_json(
+                axum::http::Method::PATCH,
+                &format!("/desk/tasks/{t2_id}"),
+                &tok,
+                Some(serde_json::json!({
+                    "labelIds": [existing_lbl_id],
+                    "labelNames": ["ReplacedLbl"]
+                })),
+            )
+            .await;
+        assert_eq!(ust2, StatusCode::OK, "update_task replace failed: {t2_rep}");
+        assert_eq!(t2_rep["labelIds"].as_array().unwrap().len(), 2);
 
         env.cleanup().await;
     }
@@ -6476,12 +6743,89 @@ mod tests {
         assert_eq!(summary["totalActiveBlockEdges"], 2);
         assert_eq!(summary["topBlockers"][0]["blockedCount"], 2);
 
-        // Complete blocker -> active blocked tasks become 0
+        // DBRD-19: list_tasks / compact include hasOpenBlockers & openBlockerCount
+        let (lst, paged) = env
+            .send_json(
+                axum::http::Method::GET,
+                &format!("/desk/projects/{pid}/tasks/paged?compact=true"),
+                &tok,
+                None,
+            )
+            .await;
+        assert_eq!(lst, StatusCode::OK);
+        let blocked_a_id = proj["tasks"][1]["id"].as_str().unwrap();
+        let blocked_b_id = proj["tasks"][2]["id"].as_str().unwrap();
+        let item_a = paged["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == blocked_a_id)
+            .unwrap();
+        assert_eq!(item_a["hasOpenBlockers"], true);
+        assert_eq!(item_a["openBlockerCount"], 1);
+
+        let doing_lane = proj["lanes"].as_array().unwrap().iter().find(|l| l["status"] == "doing").unwrap()["id"].as_str().unwrap();
+        // DBRD-19: enforceBlockers rejects moving blocked task to doing unless ignoreBlockers=true
+        let (err_st, err_body) = env
+            .send_json(
+                axum::http::Method::PATCH,
+                &format!("/desk/tasks/{blocked_a_id}"),
+                &tok,
+                Some(serde_json::json!({ "laneId": doing_lane, "enforceBlockers": true })),
+            )
+            .await;
+        assert_eq!(err_st, StatusCode::BAD_REQUEST, "expected blocker error: {err_body}");
+        assert!(err_body.to_string().contains("Blocker 1"));
+
+        let (ok_force_st, _) = env
+            .send_json(
+                axum::http::Method::PATCH,
+                &format!("/desk/tasks/{blocked_a_id}"),
+                &tok,
+                Some(serde_json::json!({ "laneId": doing_lane, "enforceBlockers": true, "ignoreBlockers": true })),
+            )
+            .await;
+        assert_eq!(ok_force_st, StatusCode::OK);
+
+        // DBRD-19: update_task supports relatesToTaskIds / blocksTaskIds & rejects DAG cycles
+        let (rel_st, _) = env
+            .send_json(
+                axum::http::Method::PATCH,
+                &format!("/desk/tasks/{blocked_a_id}"),
+                &tok,
+                Some(serde_json::json!({ "relatesToTaskIds": [blocked_b_id] })),
+            )
+            .await;
+        assert_eq!(rel_st, StatusCode::OK);
+        let (cyc_st, _) = env
+            .send_json(
+                axum::http::Method::PATCH,
+                &format!("/desk/tasks/{blocker_id}"),
+                &tok,
+                Some(serde_json::json!({ "blockedByTaskIds": [blocked_a_id] })),
+            )
+            .await;
+        assert_eq!(cyc_st, StatusCode::BAD_REQUEST);
+
+        // Complete blocker -> active blocked tasks become 0, while /workflow still retains completed edges
         env.send_json(axum::http::Method::PATCH, &format!("/desk/tasks/{blocker_id}"), &tok, Some(serde_json::json!({ "laneId": done_lane }))).await;
         let (_, summary2) = env
             .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/relations"), &tok, None)
             .await;
         assert_eq!(summary2["blockedTaskCount"], 0);
+
+        let (wst, wf) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/workflow"), &tok, None)
+            .await;
+        assert_eq!(wst, StatusCode::OK);
+        assert_eq!(wf["edges"].as_array().unwrap().len(), 3);
+
+        // Archive one blocked task -> /workflow excludes archived edge (2 edges connected to blocked_a removed)
+        env.send_json(axum::http::Method::POST, &format!("/desk/tasks/{blocked_a_id}/archive"), &tok, None).await;
+        let (_, wf2) = env
+            .send_json(axum::http::Method::GET, &format!("/desk/projects/{pid}/workflow"), &tok, None)
+            .await;
+        assert_eq!(wf2["edges"].as_array().unwrap().len(), 1);
 
         env.cleanup().await;
     }

@@ -7143,6 +7143,41 @@
         ]
       }
     },
+    "/api/desk/projects/{id}/relations": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "get_project_relations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "프로젝트 내 활성 선행/후행 블로커 요약 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskProjectRelationsSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/projects/{id}/tasks": {
       "get": {
         "tags": [
@@ -7247,6 +7282,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeskTaskListPagedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/desk/projects/{id}/workflow": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "get_project_workflow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "프로젝트 워크플로우 전체 관계 엣지 조회 (완료 포함, 보관 제외)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskProjectWorkflowDto"
                 }
               }
             }
@@ -14533,6 +14603,24 @@
           "title"
         ],
         "properties": {
+          "assigneeIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "blockedByTitles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "cycleName": {
             "type": [
               "string",
@@ -14583,6 +14671,15 @@
               "string",
               "null"
             ]
+          },
+          "relatesToTitles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "sortOrder": {
             "type": [
@@ -15713,6 +15810,24 @@
               "type": "string"
             }
           },
+          "blockedByTaskIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocksTaskIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "cycleId": {
             "type": [
               "string",
@@ -15731,7 +15846,22 @@
               "null"
             ]
           },
+          "kindName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "labelIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "labelNames": {
             "type": [
               "array",
               "null"
@@ -15752,6 +15882,12 @@
               "null"
             ]
           },
+          "moduleName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "notes": {
             "type": [
               "string",
@@ -15763,6 +15899,15 @@
               "string",
               "null"
             ]
+          },
+          "relatesToTaskIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "sourceMailId": {
             "type": [
@@ -16951,6 +17096,69 @@
           }
         }
       },
+      "DeskProjectBlockedTaskDto": {
+        "type": "object",
+        "required": [
+          "taskId",
+          "projectKey",
+          "taskNumber",
+          "title",
+          "status",
+          "blockers"
+        ],
+        "properties": {
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskProjectBlockerRefDto"
+            }
+          },
+          "projectKey": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DeskProjectBlockerRefDto": {
+        "type": "object",
+        "required": [
+          "taskId",
+          "projectKey",
+          "taskNumber",
+          "title",
+          "status"
+        ],
+        "properties": {
+          "projectKey": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "DeskProjectDto": {
         "type": "object",
         "required": [
@@ -17156,6 +17364,115 @@
           }
         }
       },
+      "DeskProjectRelationsSummaryDto": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "blockedTaskCount",
+          "totalActiveBlockEdges",
+          "blockedTasks",
+          "topBlockers"
+        ],
+        "properties": {
+          "blockedTaskCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "blockedTasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskProjectBlockedTaskDto"
+            }
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "topBlockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskProjectTopBlockerDto"
+            }
+          },
+          "totalActiveBlockEdges": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DeskProjectTopBlockerDto": {
+        "type": "object",
+        "required": [
+          "taskId",
+          "projectKey",
+          "taskNumber",
+          "title",
+          "status",
+          "blockedCount"
+        ],
+        "properties": {
+          "blockedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "projectKey": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DeskProjectWorkflowDto": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "edges"
+        ],
+        "properties": {
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeskProjectWorkflowEdgeDto"
+            }
+          },
+          "projectId": {
+            "type": "string"
+          }
+        }
+      },
+      "DeskProjectWorkflowEdgeDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "sourceTaskId",
+          "targetTaskId",
+          "relationType"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "relationType": {
+            "type": "string"
+          },
+          "sourceTaskId": {
+            "type": "string"
+          },
+          "targetTaskId": {
+            "type": "string"
+          }
+        }
+      },
       "DeskSearchResponse": {
         "type": "object",
         "required": [
@@ -17358,7 +17675,9 @@
           "labelIds",
           "assigneeIds",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "hasOpenBlockers",
+          "openBlockerCount"
         ],
         "properties": {
           "archivedAt": {
@@ -17397,6 +17716,9 @@
               "null"
             ]
           },
+          "hasOpenBlockers": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -17420,6 +17742,10 @@
           },
           "notes": {
             "type": "string"
+          },
+          "openBlockerCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "priority": {
             "type": "string"
@@ -21540,6 +21866,24 @@
               "type": "string"
             }
           },
+          "blockedByTaskIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "blocksTaskIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "clearCycleId": {
             "type": [
               "boolean",
@@ -21570,13 +21914,40 @@
               "null"
             ]
           },
+          "enforceBlockers": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "ignoreBlockers": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "kind": {
             "type": [
               "string",
               "null"
             ]
           },
+          "kindName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "labelIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "labelNames": {
             "type": [
               "array",
               "null"
@@ -21597,6 +21968,12 @@
               "null"
             ]
           },
+          "moduleName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "notes": {
             "type": [
               "string",
@@ -21608,6 +21985,15 @@
               "string",
               "null"
             ]
+          },
+          "relatesToTaskIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "sortOrder": {
             "type": [

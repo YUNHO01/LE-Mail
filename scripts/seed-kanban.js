@@ -425,11 +425,13 @@ async function seedProject(conn, { tenantId, owner, departmentId, aliasMap, proj
     : null;
 
   if (dryRun) {
+    const relationsSpec = Array.isArray(projSpec.relations) ? projSpec.relations : [];
     return {
       status: 'would-create',
       projectKey: projSpec.projectKey,
       name: projSpec.name,
       taskCount: tasksSpec.length,
+      relationCount: relationsSpec.length,
     };
   }
 
@@ -675,7 +677,25 @@ async function seedProject(conn, { tenantId, owner, departmentId, aliasMap, proj
     }
   }
 
-  // 9. desk_pins (소유자 기준 고정 항목)
+  // 9. task_relations (선행/후행 및 연관 관계)
+  const relationsSpec = Array.isArray(projSpec.relations) ? projSpec.relations : [];
+  let relationCount = 0;
+  for (const rel of relationsSpec) {
+    const srcId = taskMap.get(rel.from);
+    const tgtId = taskMap.get(rel.to);
+    const relType = rel.type === 'relates_to' ? 'relates_to' : 'blocks';
+    if (!srcId || !tgtId || srcId === tgtId) continue;
+
+    const [insRes] = await conn.execute(
+      'INSERT IGNORE INTO `task_relations` (`id`, `tenant_id`, `source_task_id`, `target_task_id`, `relation_type`) VALUES (?, ?, ?, ?, ?)',
+      [uuid(), tenantId, srcId, tgtId, relType],
+    );
+    if (insRes && insRes.affectedRows > 0) {
+      relationCount++;
+    }
+  }
+
+  // 10. desk_pins (소유자 기준 고정 항목)
   const pinsSpec = Array.isArray(projSpec.pins) ? projSpec.pins : [];
   let pinCount = 0;
   for (let idx = 0; idx < pinsSpec.length; idx++) {
@@ -699,6 +719,7 @@ async function seedProject(conn, { tenantId, owner, departmentId, aliasMap, proj
     name: projSpec.name,
     visibility,
     taskCount: tasksSpec.length,
+    relationCount,
     commentCount,
     changeCount,
     pinCount,
@@ -809,12 +830,12 @@ async function main() {
         } else if (result.status === 'would-create') {
           createdCount++;
           console.log(
-            `  [~] 등록 예정: [${result.projectKey}] ${result.name} (태스크 ${result.taskCount}건)`,
+            `  [~] 등록 예정: [${result.projectKey}] ${result.name} (태스크 ${result.taskCount}건, 관계 ${result.relationCount}건)`,
           );
         } else {
           createdCount++;
           console.log(
-            `  [+] 등록 완료: [${result.projectKey}] ${result.name} (${result.visibility}) — 태스크 ${result.taskCount}건, 댓글 ${result.commentCount}건, 이력 ${result.changeCount}건, 핀 ${result.pinCount}건`,
+            `  [+] 등록 완료: [${result.projectKey}] ${result.name} (${result.visibility}) — 태스크 ${result.taskCount}건, 관계 ${result.relationCount}건, 댓글 ${result.commentCount}건, 이력 ${result.changeCount}건, 핀 ${result.pinCount}건`,
           );
         }
       } catch (err) {

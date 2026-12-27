@@ -909,7 +909,8 @@ async function main() {
     },
     async ({ projectId, taskId }) => {
       if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
-      const tid = encodeURIComponent(taskId);
+      let tid = encodeURIComponent(taskId);
+      let relationsError: string | null = null;
       const [tasks, comments, history, attachments, relations] = await Promise.all([
         api.request('GET', `/desk/projects/${encodeURIComponent(projectId)}/tasks?archived=false`) as Promise<
           Array<Record<string, unknown>>
@@ -917,16 +918,28 @@ async function main() {
         api.request('GET', `/desk/tasks/${tid}/comments`),
         api.request('GET', `/desk/tasks/${tid}/history`),
         api.request('GET', `/desk/tasks/${tid}/attachments`),
-        api.request('GET', `/desk/tasks/${tid}/relations`).catch(() => ({
-          blocking: [],
-          blockedBy: [],
-          relatesTo: [],
-          hasOpenBlockers: false,
-          openBlockerCount: 0,
-        })),
+        api.request('GET', `/desk/tasks/${tid}/relations`).catch((err: unknown) => {
+          relationsError = err instanceof Error ? err.message : String(err);
+          return {
+            blocking: [],
+            blockedBy: [],
+            relatesTo: [],
+            hasOpenBlockers: null,
+            openBlockerCount: null,
+            unavailable: true,
+            error: relationsError,
+          };
+        }),
       ]);
       const task = tasks.find((t) => t.id === taskId) || null;
-      return jsonResult({ task, comments, history, attachments, relations });
+      return jsonResult({
+        task,
+        comments,
+        history,
+        attachments,
+        relations,
+        ...(relationsError ? { relationsUnavailable: true, relationsError } : {}),
+      });
     },
   );
 
@@ -988,7 +1001,8 @@ async function main() {
   server.registerTool(
     'desk_update_task',
     {
-      description: 'Desk 업무를 수정합니다 (레인 이동, 본문, 우선순위, 유형, 사이클/모듈/라벨, 정렬순서 등).',
+      description:
+        'Desk 업무를 수정합니다 (레인 이동, 본문, 우선순위, 유형, 사이클/모듈/라벨, 정렬순서 등). kindName/moduleName/labelNames는 미존재 시 자동 생성되며, labelNames 단독 전달 시 기존 라벨을 유지한 채 추가되고 labelIds와 함께 전달 시 교체됩니다.',
       inputSchema: {
         taskId: z.string().min(1),
         title: z.string().optional(),
@@ -996,21 +1010,33 @@ async function main() {
         laneId: z.string().optional(),
         priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
         kind: z.string().optional(),
+        kindName: z.string().optional().describe('업무유형 이름 (미존재 시 자동 생성)'),
         dueDate: z.string().optional(),
         moduleId: z.string().optional(),
+        moduleName: z.string().optional().describe('모듈 이름 (미존재 시 자동 생성)'),
         cycleId: z.string().optional(),
         sortOrder: z.number().int().optional(),
         labelIds: z.array(z.string()).optional(),
+        labelNames: z
+          .array(z.string())
+          .optional()
+          .describe('라벨 이름 목록 (미존재 시 자동 생성, 단독 전달 시 기존 라벨 유지+추가, labelIds와 함께 전달 시 교체)'),
         assigneeIds: z.array(z.string()).optional(),
-        blockedByTaskIds: z.array(z.string()).optional().describe('선행(차단) 업무 ID 목록 — task_relations 자동 등록'),
-        blocksTaskIds: z.array(z.string()).optional().describe('후행(차단할) 업무 ID 목록 — task_relations 자동 등록'),
+        blockedByTaskIds: z.array(z.string()).optional().describe('선행(차단) 업무 ID 목록 — task_relations 자동 등록 (DAG 검증)'),
+        blocksTaskIds: z.array(z.string()).optional().describe('후행(차단할) 업무 ID 목록 — task_relations 자동 등록 (DAG 검증)'),
         relatesToTaskIds: z.array(z.string()).optional().describe('연관 업무 ID 목록 — task_relations 자동 등록'),
+        ignoreBlockers: z
+          .boolean()
+          .optional()
+          .describe('true 지정 시 미완료 선행 블로커 체크를 우회해 레인 강제 이동'),
       },
     },
     async ({ taskId, ...dto }) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
+      const payload =
+        dto.laneId && !dto.ignoreBlockers ? { ...dto, enforceBlockers: true } : dto;
       return jsonResult(
-        await api.request('PATCH', `/desk/tasks/${encodeURIComponent(taskId)}`, dto),
+        await api.request('PATCH', `/desk/tasks/${encodeURIComponent(taskId)}`, payload),
       );
     },
   );
@@ -1018,16 +1044,25 @@ async function main() {
   server.registerTool(
     'desk_move_task_lane',
     {
-      description: 'Desk 업무를 지정한 레인으로 이동합니다.',
+      description:
+        'Desk 업무를 지정한 레인으로 이동합니다. 미완료 선행 블로커가 있으면 doing/review/done 이동을 차단하며, ignoreBlockers=true로 우회할 수 있습니다.',
       inputSchema: {
         taskId: z.string().min(1),
         laneId: z.string().min(1),
+        ignoreBlockers: z
+          .boolean()
+          .optional()
+          .describe('true 지정 시 미완료 선행 블로커 체크를 우회해 강제 이동'),
       },
     },
-    async ({ taskId, laneId }) => {
+    async ({ taskId, laneId, ignoreBlockers }) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
       return jsonResult(
-        await api.request('PATCH', `/desk/tasks/${encodeURIComponent(taskId)}`, { laneId }),
+        await api.request('PATCH', `/desk/tasks/${encodeURIComponent(taskId)}`, {
+          laneId,
+          ignoreBlockers: Boolean(ignoreBlockers),
+          enforceBlockers: !ignoreBlockers,
+        }),
       );
     },
   );

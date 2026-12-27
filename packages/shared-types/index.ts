@@ -1442,6 +1442,8 @@ export interface DeskTaskDto {
   updatedAt: string;
   completedAt: string | null;
   archivedAt: string | null;
+  hasOpenBlockers?: boolean;
+  openBlockerCount?: number;
 }
 
 export interface DeskTaskCommentDto {
@@ -1534,6 +1536,18 @@ export interface DeskProjectRelationsSummaryDto {
   totalActiveBlockEdges: number;
   blockedTasks: DeskProjectBlockedTaskDto[];
   topBlockers: DeskProjectTopBlockerDto[];
+}
+
+export interface DeskProjectWorkflowEdgeDto {
+  id: string;
+  sourceTaskId: string;
+  targetTaskId: string;
+  relationType: 'blocks' | 'relates_to';
+}
+
+export interface DeskProjectWorkflowDto {
+  projectId: string;
+  edges: DeskProjectWorkflowEdgeDto[];
 }
 
 export interface DeskTaskChangeDto {

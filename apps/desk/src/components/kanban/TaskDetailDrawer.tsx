@@ -49,6 +49,8 @@ import { SelectDropdown } from '../common/SelectDropdown';
 import { DatePicker } from '../common/DatePicker';
 
 const WEB_MAIL_URL = (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:9000').replace(/\/$/, '');
+const SECTION_PREF_STATUS_KEY = 'lemail_desk_detail_status_expanded';
+const SECTION_PREF_SCHEDULE_KEY = 'lemail_desk_detail_schedule_expanded';
 
 function extractInlineAttachmentIds(html: string): Set<string> {
   const ids = new Set<string>();
@@ -65,7 +67,7 @@ const QuillEditor = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[240px] rounded-xl border border-black/[0.1] bg-[#f5f5f7]/50 flex items-center justify-center text-xs text-[#86868b]">
+      <div className="h-[600px] rounded-xl border border-black/[0.1] bg-[#f5f5f7]/50 flex items-center justify-center text-xs text-[#86868b]">
         에디터를 불러오는 중...
       </div>
     ),
@@ -126,8 +128,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragOverFile, setDragOverFile] = useState(false);
-  const [editorHeight, setEditorHeight] = useState<number>(240);
+  const [editorHeight, setEditorHeight] = useState<number>(600);
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
+  const [statusGroupExpanded, setStatusGroupExpanded] = useState(true);
+  const [scheduleGroupExpanded, setScheduleGroupExpanded] = useState(true);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [assigneeFocused, setAssigneeFocused] = useState(false);
   const [assigneeSearching, setAssigneeSearching] = useState(false);
@@ -157,6 +161,17 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const knownInlineIdsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState<number>(mode === 'inline' ? 700 : 480);
+
+  useEffect(() => {
+    try {
+      const savedStatus = window.localStorage.getItem(SECTION_PREF_STATUS_KEY);
+      if (savedStatus === '0') setStatusGroupExpanded(false);
+      const savedSchedule = window.localStorage.getItem(SECTION_PREF_SCHEDULE_KEY);
+      if (savedSchedule === '0') setScheduleGroupExpanded(false);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -283,6 +298,58 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const isArchived = Boolean(task.archivedAt);
   const canEdit = canWrite && !isArchived;
+
+  const nowDate = new Date();
+  const todayYmd = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(
+    2,
+    '0',
+  )}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const isOverdue = Boolean(dueDate && task.status !== 'done' && dueDate < todayYmd);
+  const currentLaneName = lanes.find((l) => l.id === task.laneId)?.name || '-';
+  const currentKindObj = kinds.find((k) => k.code === task.kind);
+  const currentKindLabel =
+    currentKindObj?.name || KIND_LABELS[task.kind as DeskTaskKind] || task.kind;
+  const currentModuleName = task.moduleId
+    ? modules.find((m) => m.id === task.moduleId)?.name
+    : undefined;
+  const currentPriorityLabel = PRIORITY_LABELS[task.priority] || task.priority;
+  const currentCycleName = task.cycleId
+    ? cycles.find((c) => c.id === task.cycleId)?.name
+    : undefined;
+  const statusSummaryTitle = [currentLaneName, currentKindLabel, currentModuleName]
+    .filter(Boolean)
+    .join(' · ');
+  const scheduleSummaryTitle = [
+    currentPriorityLabel,
+    dueDate ? (isOverdue ? `${dueDate} (지연)` : dueDate) : undefined,
+    currentCycleName,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const toggleStatusGroup = () => {
+    setStatusGroupExpanded((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SECTION_PREF_STATUS_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const toggleScheduleGroup = () => {
+    setScheduleGroupExpanded((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SECTION_PREF_SCHEDULE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const handlePatch = async (patch: Parameters<typeof deskApi.updateTask>[1]) => {
     if (!canEdit) return;
@@ -684,159 +751,245 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             </div>
 
             {/* Card 2: 상태 및 분류 (패널 너비 기준 1열/2열 자동 전환) */}
-            <div className={isTwoCol ? 'grid grid-cols-2 gap-4' : 'space-y-4'}>
+            <div className={isTwoCol ? 'grid grid-cols-2 items-start gap-4' : 'space-y-4'}>
               {/* Group A: 상태(레인), 유형, 모듈(에픽) */}
               <div className="rounded-2xl bg-white border border-black/[0.08]">
-                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] rounded-t-2xl text-[11px] font-semibold text-[#6e6e73]">
-                  상태 및 분류
-                </div>
-                <div className="divide-y divide-black/[0.05] text-[13px]">
-                  <div className="px-4 py-2.5 flex items-center gap-3" title="상태(레인)">
-                    <label className={fieldLabelClass}>상태(레인)</label>
-                    <div className="flex-1 min-w-0">
-                      <SelectDropdown
-                        size="sm"
-                        fullWidth
-                        disabled={!canEdit}
-                        value={task.laneId}
-                        onChange={(v) => handlePatch({ laneId: v })}
-                        options={lanes.map((l) => ({ value: l.id, label: l.name }))}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="px-4 py-2.5 flex items-center gap-3" title="유형">
-                    <label className={fieldLabelClass}>유형</label>
-                    <div className="flex-1 min-w-0">
-                      <SelectDropdown
-                        size="sm"
-                        fullWidth
-                        disabled={!canEdit}
-                        value={task.kind}
-                        onChange={(v) => handlePatch({ kind: v })}
-                        options={
-                          kinds.length > 0
-                            ? kinds.map((k) => ({
-                                value: k.code,
-                                label: k.name,
-                                icon: (
-                                  <span
-                                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                                    style={{ backgroundColor: k.color }}
-                                  />
-                                ),
-                              }))
-                            : (Object.keys(KIND_LABELS) as DeskTaskKind[]).map((k) => ({
-                                value: k,
-                                label: KIND_LABELS[k] || k,
-                              }))
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  {modules.length > 0 && (
-                    <div className="px-4 py-2.5 flex items-center gap-3" title="모듈(에픽)">
-                      <label className={fieldLabelClass}>모듈(에픽)</label>
+                <button
+                  type="button"
+                  onClick={toggleStatusGroup}
+                  aria-expanded={statusGroupExpanded}
+                  className={`w-full px-4 py-2.5 bg-black/[0.02] hover:bg-black/[0.04] transition-colors flex items-center justify-between gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/30 ${
+                    statusGroupExpanded
+                      ? 'border-b border-black/[0.06] rounded-t-2xl'
+                      : 'rounded-2xl'
+                  }`}
+                >
+                  <span className="text-[11px] font-semibold text-[#6e6e73] shrink-0">
+                    상태 및 분류
+                  </span>
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {!statusGroupExpanded && (
+                      <span
+                        title={statusSummaryTitle}
+                        className="inline-flex items-center gap-1.5 min-w-0 overflow-hidden text-[11px] text-[#424245]"
+                      >
+                        <span className="truncate font-medium">{currentLaneName}</span>
+                        <span className="text-black/[0.2] shrink-0">·</span>
+                        <span className="inline-flex items-center gap-1 min-w-0 shrink-0">
+                          {currentKindObj?.color && (
+                            <span
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{ backgroundColor: currentKindObj.color }}
+                            />
+                          )}
+                          <span className="truncate max-w-[84px]">{currentKindLabel}</span>
+                        </span>
+                        {currentModuleName && (
+                          <>
+                            <span className="text-black/[0.2] shrink-0">·</span>
+                            <span className="truncate max-w-[100px] text-[#6e6e73]">
+                              {currentModuleName}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    {statusGroupExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5 text-[#86868b] shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-[#86868b] shrink-0" />
+                    )}
+                  </span>
+                </button>
+                {statusGroupExpanded && (
+                  <div className="divide-y divide-black/[0.05] text-[13px]">
+                    <div className="px-4 py-2.5 flex items-center gap-3" title="상태(레인)">
+                      <label className={fieldLabelClass}>상태(레인)</label>
                       <div className="flex-1 min-w-0">
                         <SelectDropdown
                           size="sm"
                           fullWidth
                           disabled={!canEdit}
-                          value={task.moduleId || ''}
-                          onChange={(v) =>
-                            v ? handlePatch({ moduleId: v }) : handlePatch({ clearModuleId: true })
-                          }
-                          options={[
-                            { value: '', label: isNarrowPanel ? '모듈: 지정 안 함' : '지정 안 함' },
-                            ...modules.map((m) => ({ value: m.id, label: m.name })),
-                          ]}
+                          value={task.laneId}
+                          onChange={(v) => handlePatch({ laneId: v })}
+                          options={lanes.map((l) => ({ value: l.id, label: l.name }))}
                         />
                       </div>
                     </div>
-                  )}
-                </div>
+
+                    <div className="px-4 py-2.5 flex items-center gap-3" title="유형">
+                      <label className={fieldLabelClass}>유형</label>
+                      <div className="flex-1 min-w-0">
+                        <SelectDropdown
+                          size="sm"
+                          fullWidth
+                          disabled={!canEdit}
+                          value={task.kind}
+                          onChange={(v) => handlePatch({ kind: v })}
+                          options={
+                            kinds.length > 0
+                              ? kinds.map((k) => ({
+                                  value: k.code,
+                                  label: k.name,
+                                  icon: (
+                                    <span
+                                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                                      style={{ backgroundColor: k.color }}
+                                    />
+                                  ),
+                                }))
+                              : (Object.keys(KIND_LABELS) as DeskTaskKind[]).map((k) => ({
+                                  value: k,
+                                  label: KIND_LABELS[k] || k,
+                                }))
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    {modules.length > 0 && (
+                      <div className="px-4 py-2.5 flex items-center gap-3" title="모듈(에픽)">
+                        <label className={fieldLabelClass}>모듈(에픽)</label>
+                        <div className="flex-1 min-w-0">
+                          <SelectDropdown
+                            size="sm"
+                            fullWidth
+                            disabled={!canEdit}
+                            value={task.moduleId || ''}
+                            onChange={(v) =>
+                              v ? handlePatch({ moduleId: v }) : handlePatch({ clearModuleId: true })
+                            }
+                            options={[
+                              { value: '', label: isNarrowPanel ? '모듈: 지정 안 함' : '지정 안 함' },
+                              ...modules.map((m) => ({ value: m.id, label: m.name })),
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Group B: 우선순위, 마감일, 사이클 */}
               <div className="rounded-2xl bg-white border border-black/[0.08]">
-                <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] rounded-t-2xl text-[11px] font-semibold text-[#6e6e73]">
-                  일정 및 우선순위
-                </div>
-                <div className="divide-y divide-black/[0.05] text-[13px]">
-                  <div className="px-4 py-2.5 flex items-center gap-3" title="우선순위">
-                    <label className={fieldLabelClass}>우선순위</label>
-                    <div className="flex-1 min-w-0">
-                      <SelectDropdown
-                        size="sm"
-                        fullWidth
-                        disabled={!canEdit}
-                        value={task.priority}
-                        onChange={(v) => handlePatch({ priority: v })}
-                        options={(Object.keys(PRIORITY_LABELS) as DeskPriority[]).map((p) => ({
-                          value: p,
-                          label: PRIORITY_LABELS[p],
-                        }))}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="px-4 py-2.5 flex items-start gap-3" title="마감일">
-                    <label className={fieldLabelTopClass}>마감일</label>
-                    <div className="flex-1 min-w-0">
-                      <DatePicker
-                        size="sm"
-                        disabled={!canEdit}
-                        allowClear
-                        value={dueDate}
-                        placeholder="마감일 선택"
-                        onChange={(val) => {
-                          setDueDate(val);
-                          if (val) {
-                            handlePatch({ dueDate: val });
-                          } else {
-                            handlePatch({ clearDueDate: true });
-                          }
-                        }}
-                      />
-                      {dueDate &&
-                        task.status !== 'done' &&
-                        (() => {
-                          const now = new Date();
-                          const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-                            2,
-                            '0',
-                          )}-${String(now.getDate()).padStart(2, '0')}`;
-                          return dueDate < todayYmd ? (
-                            <p className="mt-1 text-[11px] font-medium text-amber-600">
-                              과거 날짜가 선택되어 지연된 업무로 표시됩니다.
-                            </p>
-                          ) : null;
-                        })()}
-                    </div>
-                  </div>
-
-                  {cycles.length > 0 && (
-                    <div className="px-4 py-2.5 flex items-center gap-3" title="사이클">
-                      <label className={fieldLabelClass}>사이클</label>
+                <button
+                  type="button"
+                  onClick={toggleScheduleGroup}
+                  aria-expanded={scheduleGroupExpanded}
+                  className={`w-full px-4 py-2.5 bg-black/[0.02] hover:bg-black/[0.04] transition-colors flex items-center justify-between gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0071e3]/30 ${
+                    scheduleGroupExpanded
+                      ? 'border-b border-black/[0.06] rounded-t-2xl'
+                      : 'rounded-2xl'
+                  }`}
+                >
+                  <span className="text-[11px] font-semibold text-[#6e6e73] shrink-0">
+                    일정 및 우선순위
+                  </span>
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {!scheduleGroupExpanded && (
+                      <span
+                        title={scheduleSummaryTitle}
+                        className="inline-flex items-center gap-1.5 min-w-0 overflow-hidden text-[11px] text-[#424245]"
+                      >
+                        <span className="truncate font-medium shrink-0">{currentPriorityLabel}</span>
+                        {dueDate && (
+                          <>
+                            <span className="text-black/[0.2] shrink-0">·</span>
+                            <span
+                              className={`truncate shrink-0 ${
+                                isOverdue ? 'font-semibold text-amber-600' : 'text-[#424245]'
+                              }`}
+                            >
+                              {dueDate}
+                              {isOverdue ? ' (지연)' : ''}
+                            </span>
+                          </>
+                        )}
+                        {currentCycleName && (
+                          <>
+                            <span className="text-black/[0.2] shrink-0">·</span>
+                            <span className="truncate max-w-[110px] text-[#6e6e73]">
+                              {currentCycleName}
+                            </span>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    {scheduleGroupExpanded ? (
+                      <ChevronUp className="h-3.5 w-3.5 text-[#86868b] shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-[#86868b] shrink-0" />
+                    )}
+                  </span>
+                </button>
+                {scheduleGroupExpanded && (
+                  <div className="divide-y divide-black/[0.05] text-[13px]">
+                    <div className="px-4 py-2.5 flex items-center gap-3" title="우선순위">
+                      <label className={fieldLabelClass}>우선순위</label>
                       <div className="flex-1 min-w-0">
                         <SelectDropdown
                           size="sm"
                           fullWidth
                           disabled={!canEdit}
-                          value={task.cycleId || ''}
-                          onChange={(v) =>
-                            v ? handlePatch({ cycleId: v }) : handlePatch({ clearCycleId: true })
-                          }
-                          options={[
-                            { value: '', label: isNarrowPanel ? '사이클: 지정 안 함' : '지정 안 함' },
-                            ...cycles.map((c) => ({ value: c.id, label: c.name })),
-                          ]}
+                          value={task.priority}
+                          onChange={(v) => handlePatch({ priority: v })}
+                          options={(Object.keys(PRIORITY_LABELS) as DeskPriority[]).map((p) => ({
+                            value: p,
+                            label: PRIORITY_LABELS[p],
+                          }))}
                         />
                       </div>
                     </div>
-                  )}
-                </div>
+
+                    <div className="px-4 py-2.5 flex items-start gap-3" title="마감일">
+                      <label className={fieldLabelTopClass}>마감일</label>
+                      <div className="flex-1 min-w-0">
+                        <DatePicker
+                          size="sm"
+                          disabled={!canEdit}
+                          allowClear
+                          value={dueDate}
+                          placeholder="마감일 선택"
+                          onChange={(val) => {
+                            setDueDate(val);
+                            if (val) {
+                              handlePatch({ dueDate: val });
+                            } else {
+                              handlePatch({ clearDueDate: true });
+                            }
+                          }}
+                        />
+                        {isOverdue && (
+                          <p className="mt-1 text-[11px] font-medium text-amber-600">
+                            과거 날짜가 선택되어 지연된 업무로 표시됩니다.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {cycles.length > 0 && (
+                      <div className="px-4 py-2.5 flex items-center gap-3" title="사이클">
+                        <label className={fieldLabelClass}>사이클</label>
+                        <div className="flex-1 min-w-0">
+                          <SelectDropdown
+                            size="sm"
+                            fullWidth
+                            disabled={!canEdit}
+                            value={task.cycleId || ''}
+                            onChange={(v) =>
+                              v ? handlePatch({ cycleId: v }) : handlePatch({ clearCycleId: true })
+                            }
+                            options={[
+                              { value: '', label: isNarrowPanel ? '사이클: 지정 안 함' : '지정 안 함' },
+                              ...cycles.map((c) => ({ value: c.id, label: c.name })),
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -911,68 +1064,154 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       )}
                     </div>
                     {relations && (relations.blockedBy.length > 0 || relations.blocking.length > 0 || relations.relatesTo.length > 0) ? (
-                      <div className="space-y-1.5 text-[11px]">
-                        {relations.blockedBy.map((rel) => (
-                          <div key={rel.id} className="flex items-center justify-between gap-2 rounded-lg border border-rose-200/80 bg-rose-50/40 px-2.5 py-1.5">
-                            <span className="truncate text-[#1d1d1f]">
-                              <span className="font-semibold text-rose-700 mr-1">선행(차단됨):</span>
-                              {rel.relatedProjectKey ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}` : `#${rel.relatedTaskNumber}`} {rel.relatedTitle}
-                              {rel.relatedArchived ? ' (보관)' : rel.relatedStatus === 'done' ? ' (완료)' : ''}
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {relations.blockedBy.map((rel) => {
+                          const keyStr = rel.relatedProjectKey
+                            ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}`
+                            : `#${rel.relatedTaskNumber}`;
+                          const statusSuffix = rel.relatedArchived
+                            ? ' (보관)'
+                            : rel.relatedStatus === 'done'
+                              ? ' (완료)'
+                              : '';
+                          const isInactive = rel.relatedArchived || rel.relatedStatus === 'done';
+                          return (
+                            <span
+                              key={rel.id}
+                              title={`[선행(차단됨)] ${keyStr} ${rel.relatedTitle}${statusSuffix}`}
+                              className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                                isInactive
+                                  ? 'border-rose-200/60 bg-rose-50/30 text-rose-500'
+                                  : 'border-rose-200 bg-rose-50/70 text-rose-700'
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  isInactive ? 'bg-rose-300' : 'bg-rose-500'
+                                }`}
+                              />
+                              <span className="font-semibold shrink-0">선행</span>
+                              <span className="text-rose-300 shrink-0">·</span>
+                              <span className="font-mono font-medium shrink-0">{keyStr}</span>
+                              {statusSuffix && (
+                                <span className="text-[10px] opacity-80 shrink-0">
+                                  {statusSuffix.trim()}
+                                </span>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  aria-label={`선행 관계 ${keyStr} 삭제`}
+                                  onClick={async () => {
+                                    await deskApi.removeRelation(task.id, rel.id).catch(() => {});
+                                    deskApi.listRelations(task.id).then(setRelations).catch(() => {});
+                                  }}
+                                  className="rounded-full p-0.5 text-rose-500/70 hover:bg-rose-200/60 hover:text-rose-700 shrink-0 transition"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
                             </span>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await deskApi.removeRelation(task.id, rel.id).catch(() => {});
-                                  deskApi.listRelations(task.id).then(setRelations).catch(() => {});
-                                }}
-                                className="text-[#86868b] hover:text-rose-600 shrink-0"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                        {relations.blocking.map((rel) => (
-                          <div key={rel.id} className="flex items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/40 px-2.5 py-1.5">
-                            <span className="truncate text-[#1d1d1f]">
-                              <span className="font-semibold text-amber-700 mr-1">후행(차단함):</span>
-                              {rel.relatedProjectKey ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}` : `#${rel.relatedTaskNumber}`} {rel.relatedTitle}
+                          );
+                        })}
+                        {relations.blocking.map((rel) => {
+                          const keyStr = rel.relatedProjectKey
+                            ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}`
+                            : `#${rel.relatedTaskNumber}`;
+                          const statusSuffix = rel.relatedArchived
+                            ? ' (보관)'
+                            : rel.relatedStatus === 'done'
+                              ? ' (완료)'
+                              : '';
+                          const isInactive = rel.relatedArchived || rel.relatedStatus === 'done';
+                          return (
+                            <span
+                              key={rel.id}
+                              title={`[후행(차단함)] ${keyStr} ${rel.relatedTitle}${statusSuffix}`}
+                              className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                                isInactive
+                                  ? 'border-amber-200/60 bg-amber-50/30 text-amber-600'
+                                  : 'border-amber-200 bg-amber-50/70 text-amber-800'
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  isInactive ? 'bg-amber-300' : 'bg-amber-500'
+                                }`}
+                              />
+                              <span className="font-semibold shrink-0">후행</span>
+                              <span className="text-amber-300 shrink-0">·</span>
+                              <span className="font-mono font-medium shrink-0">{keyStr}</span>
+                              {statusSuffix && (
+                                <span className="text-[10px] opacity-80 shrink-0">
+                                  {statusSuffix.trim()}
+                                </span>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  aria-label={`후행 관계 ${keyStr} 삭제`}
+                                  onClick={async () => {
+                                    await deskApi.removeRelation(task.id, rel.id).catch(() => {});
+                                    deskApi.listRelations(task.id).then(setRelations).catch(() => {});
+                                  }}
+                                  className="rounded-full p-0.5 text-amber-600/70 hover:bg-amber-200/60 hover:text-amber-800 shrink-0 transition"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
                             </span>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await deskApi.removeRelation(task.id, rel.id).catch(() => {});
-                                  deskApi.listRelations(task.id).then(setRelations).catch(() => {});
-                                }}
-                                className="text-[#86868b] hover:text-rose-600 shrink-0"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                        {relations.relatesTo.map((rel) => (
-                          <div key={rel.id} className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.08] bg-[#f5f5f7]/60 px-2.5 py-1.5">
-                            <span className="truncate text-[#1d1d1f]">
-                              <span className="font-semibold text-[#6e6e73] mr-1">연관:</span>
-                              {rel.relatedProjectKey ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}` : `#${rel.relatedTaskNumber}`} {rel.relatedTitle}
+                          );
+                        })}
+                        {relations.relatesTo.map((rel) => {
+                          const keyStr = rel.relatedProjectKey
+                            ? `${rel.relatedProjectKey}-${rel.relatedTaskNumber}`
+                            : `#${rel.relatedTaskNumber}`;
+                          const statusSuffix = rel.relatedArchived
+                            ? ' (보관)'
+                            : rel.relatedStatus === 'done'
+                              ? ' (완료)'
+                              : '';
+                          const isInactive = rel.relatedArchived || rel.relatedStatus === 'done';
+                          return (
+                            <span
+                              key={rel.id}
+                              title={`[연관] ${keyStr} ${rel.relatedTitle}${statusSuffix}`}
+                              className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                                isInactive
+                                  ? 'border-black/[0.08] bg-[#f5f5f7]/50 text-[#86868b]'
+                                  : 'border-black/[0.12] bg-[#f5f5f7] text-[#424245]'
+                              }`}
+                            >
+                              <span
+                                className={`h-2 w-2 shrink-0 rounded-full ${
+                                  isInactive ? 'bg-[#c7c7cc]' : 'bg-[#86868b]'
+                                }`}
+                              />
+                              <span className="font-semibold shrink-0">연관</span>
+                              <span className="text-black/[0.2] shrink-0">·</span>
+                              <span className="font-mono font-medium shrink-0">{keyStr}</span>
+                              {statusSuffix && (
+                                <span className="text-[10px] opacity-80 shrink-0">
+                                  {statusSuffix.trim()}
+                                </span>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  aria-label={`연관 관계 ${keyStr} 삭제`}
+                                  onClick={async () => {
+                                    await deskApi.removeRelation(task.id, rel.id).catch(() => {});
+                                    deskApi.listRelations(task.id).then(setRelations).catch(() => {});
+                                  }}
+                                  className="rounded-full p-0.5 text-[#86868b] hover:bg-black/[0.08] hover:text-rose-600 shrink-0 transition"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
                             </span>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await deskApi.removeRelation(task.id, rel.id).catch(() => {});
-                                  deskApi.listRelations(task.id).then(setRelations).catch(() => {});
-                                }}
-                                className="text-[#86868b] hover:text-rose-600 shrink-0"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-[11px] text-[#86868b]">연결된 선행/후행 업무가 없습니다.</p>

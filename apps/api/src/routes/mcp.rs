@@ -871,8 +871,11 @@ async fn execute_mcp_tool(
         }
         "desk_update_task" => {
             let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let dto: crate::routes::desk::UpdateDeskTaskDto = serde_json::from_value(args)
+            let mut dto: crate::routes::desk::UpdateDeskTaskDto = serde_json::from_value(args)
                 .map_err(|e| AppError::BadRequest(format!("desk_update_task 인자 오류: {e}")))?;
+            if dto.lane_id.is_some() && !dto.ignore_blockers.unwrap_or(false) {
+                dto.enforce_blockers = Some(true);
+            }
             let Json(res) = crate::routes::desk::update_task(
                 user.clone(),
                 axum::extract::Path(task_id),
@@ -885,6 +888,7 @@ async fn execute_mcp_tool(
         "desk_move_task_lane" => {
             let task_id = args.get("taskId").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let lane_id = args.get("laneId").and_then(|v| v.as_str()).map(|s| s.to_string());
+            let ignore_blockers = args.get("ignoreBlockers").and_then(|v| v.as_bool()).unwrap_or(false);
             let Json(res) = crate::routes::desk::update_task(
                 user.clone(),
                 axum::extract::Path(task_id),
@@ -904,6 +908,14 @@ async fn execute_mcp_tool(
                     sort_order: None,
                     label_ids: None,
                     assignee_ids: None,
+                    kind_name: None,
+                    module_name: None,
+                    label_names: None,
+                    blocked_by_task_ids: None,
+                    blocks_task_ids: None,
+                    relates_to_task_ids: None,
+                    ignore_blockers: Some(ignore_blockers),
+                    enforce_blockers: Some(!ignore_blockers),
                 }),
             )
             .await?;
@@ -1614,8 +1626,8 @@ pub fn mcp_tools_list() -> Vec<serde_json::Value> {
         serde_json::json!({ "name": "desk_list_tasks", "description": "칸반 프로젝트 내 업무 목록 조회 (검색어/담당자/페이지네이션/compact 모드 지원)", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "laneId": { "type": "string" }, "cycleId": { "type": "string" }, "moduleId": { "type": "string" }, "status": { "type": "string" }, "archived": { "type": "boolean" }, "query": { "type": "string", "description": "제목/본문 검색어" }, "assigneeId": { "type": "string", "description": "담당자 사용자 ID" }, "limit": { "type": "number", "description": "페이지 크기 (기본 50, 최대 200)" }, "offset": { "type": "number", "description": "시작 오프셋 (기본 0)" }, "compact": { "type": "boolean", "description": "true 시 본문/메타 제외한 경량 필드만 반환" } }, "required": ["projectId"] } }),
         serde_json::json!({ "name": "desk_get_task_detail", "description": "칸반 업무 상세(본문·댓글·이력·첨부) 조회", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "taskId": { "type": "string" } }, "required": ["projectId", "taskId"] } }),
         serde_json::json!({ "name": "desk_create_task", "description": "칸반 프로젝트에 새 업무 생성 (미존재 유형·모듈·라벨 자동 생성, 호출자 기본 담당자 배정, 선행/후행 관계 자동 등록 지원)", "inputSchema": { "type": "object", "properties": { "projectId": { "type": "string" }, "title": { "type": "string" }, "laneId": { "type": "string" }, "notes": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "kindName": { "type": "string", "description": "업무유형 이름 (미존재 시 자동 생성)" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "moduleName": { "type": "string", "description": "모듈 이름 (미존재 시 자동 생성)" }, "cycleId": { "type": "string" }, "labelIds": string_array, "labelNames": string_array, "assigneeIds": string_array, "blockedByTaskIds": string_array, "blocksTaskIds": string_array, "relatesToTaskIds": string_array }, "required": ["projectId", "title"] } }),
-        serde_json::json!({ "name": "desk_update_task", "description": "칸반 업무 수정 (레인 이동, 본문, 우선순위, 사이클/모듈/라벨 등)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" }, "laneId": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "cycleId": { "type": "string" }, "sortOrder": { "type": "number" }, "labelIds": string_array, "assigneeIds": string_array }, "required": ["taskId"] } }),
-        serde_json::json!({ "name": "desk_move_task_lane", "description": "칸반 업무 레인 이동", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "laneId": { "type": "string" } }, "required": ["taskId", "laneId"] } }),
+        serde_json::json!({ "name": "desk_update_task", "description": "칸반 업무 수정 (레인 이동, 본문, 우선순위, 유형/모듈/라벨, 선행/후행 관계 등 — kindName/moduleName/labelNames 미존재 시 자동 생성, labelNames 단독 전달 시 기존 라벨 유지+추가, labelIds 동시 전달 시 교체, 미완료 선행 블로커가 있으면 doing/review/done 이동 차단)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "title": { "type": "string" }, "notes": { "type": "string" }, "laneId": { "type": "string" }, "priority": { "type": "string" }, "kind": { "type": "string" }, "kindName": { "type": "string", "description": "업무유형 이름 (미존재 시 자동 생성)" }, "dueDate": { "type": "string" }, "moduleId": { "type": "string" }, "moduleName": { "type": "string", "description": "모듈 이름 (미존재 시 자동 생성)" }, "cycleId": { "type": "string" }, "sortOrder": { "type": "number" }, "labelIds": string_array, "labelNames": { "type": "array", "items": { "type": "string" }, "description": "라벨 이름 목록 (미존재 시 자동 생성, 단독 전달 시 기존 라벨 유지+추가, labelIds와 함께 전달 시 교체)" }, "assigneeIds": string_array, "blockedByTaskIds": string_array, "blocksTaskIds": string_array, "relatesToTaskIds": string_array, "ignoreBlockers": { "type": "boolean", "description": "true 지정 시 미완료 선행 블로커 체크를 우회해 레인 강제 이동" } }, "required": ["taskId"] } }),
+        serde_json::json!({ "name": "desk_move_task_lane", "description": "칸반 업무 레인 이동 (미완료 선행 블로커가 있으면 doing/review/done 이동 차단, ignoreBlockers=true로 우회 가능)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" }, "laneId": { "type": "string" }, "ignoreBlockers": { "type": "boolean", "description": "true 지정 시 미완료 선행 블로커 체크를 우회해 강제 이동" } }, "required": ["taskId", "laneId"] } }),
         serde_json::json!({ "name": "desk_archive_task", "description": "칸반 업무 보관", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string" } }, "required": ["taskId"] } }),
         serde_json::json!({ "name": "desk_upload_task_attachment", "description": "칸반 업무에 첨부파일 업로드 (텍스트 원문 contentText 또는 Base64 contentBase64 지원)", "inputSchema": { "type": "object", "properties": { "taskId": { "type": "string", "description": "Desk 업무 ID" }, "fileName": { "type": "string", "description": "첨부파일명 (예: SEM27-1_기획안.md)" }, "contentText": { "type": "string", "description": "텍스트/마크다운 파일 본문(UTF-8). 웹 채팅/원격 MCP 환경에서 권장" }, "contentBase64": { "type": "string", "description": "Base64 인코딩된 바이너리 파일 본문 (contentText 미지정 시 사용)" }, "contentType": { "type": "string", "description": "MIME 타입 (생략 시 파일 확장자 기준 자동 추론)" } }, "required": ["taskId", "fileName"] } }),
         serde_json::json!({ "name": "desk_download_task_attachment", "description": "칸반 업무 첨부파일 다운로드 (텍스트/JSON/마크다운은 contentText, 바이너리는 contentBase64 반환)", "inputSchema": { "type": "object", "properties": { "attachmentId": { "type": "string", "description": "Desk 첨부파일 ID (desk_get_task_detail의 attachments[].id)" } }, "required": ["attachmentId"] } }),

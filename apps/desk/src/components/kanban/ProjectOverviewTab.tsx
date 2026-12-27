@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   CalendarClock,
@@ -46,6 +47,18 @@ import {
   computeProjectOverview,
   type ProjectHealthLevel,
 } from '../../lib/overviewMetrics';
+
+const ProjectWorkflowCanvas = dynamic(
+  () => import('./ProjectWorkflowCanvas').then((m) => m.ProjectWorkflowCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-xl border border-black/[0.08] bg-white shadow-xs h-[460px] flex items-center justify-center text-xs text-[#86868b]">
+        워크플로우 캔버스를 불러오는 중...
+      </div>
+    ),
+  },
+);
 
 interface ProjectOverviewTabProps {
   project: DeskProjectDto;
@@ -1323,6 +1336,17 @@ export function ProjectOverviewTab({
           )}
         </div>
       </div>
+
+      {/* 6. n8n 스타일 업무 워크플로우 (선행/후행 관계 시각화) */}
+      <ProjectWorkflowCanvas
+        projectId={project.id}
+        projectKey={project.projectKey}
+        tasks={tasks}
+        modules={modules}
+        cycles={cycles}
+        userNameMap={userNameMap}
+        onSelectTask={onSelectTask}
+      />
     </div>
   );
 }
