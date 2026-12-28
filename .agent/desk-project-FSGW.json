@@ -1,0 +1,25 @@
+{
+  "projectId": "49401e33-bb06-46fe-b143-df8ce706576f",
+  "projectKey": "FSGW",
+  "projectName": "금융보안원 그룹웨어 구축 제안",
+  "phase": "pre-award",
+  "lanes": {
+    "backlog": "3e04dd95-4e98-444c-a76b-d6d4ea1e7bbe",
+    "ready": "ca93530e-a765-4e5c-9519-24e6c3144a6d",
+    "inProgress": "341bffea-f25a-4e72-bc3f-33cf602d69a4",
+    "review": "258dc969-ba3a-4fae-9c52-33eebcd3ba1e",
+    "done": "7b7a2925-8425-44c7-9a62-3e812acffe30",
+    "blocked": "3d5c95a6-4d6c-4b21-bc10-afcdffaecd4b"
+  },
+  "rfpMeta": {
+    "client": "금융보안원 IT정보부",
+    "submissionDeadline": "2026-07-21",
+    "completionDeadline": "2026-12-11",
+    "evaluationSplit": "기술 90 / 가격 10"
+  },
+  "execution": {
+    "outputDir": "outputs",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}
