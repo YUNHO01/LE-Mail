@@ -3502,6 +3502,92 @@ pub struct RegisterDeskAttachmentDto {
     pub storage_path: String,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskProjectAttachmentDto {
+    pub id: String,
+    pub tenant_id: String,
+    pub task_id: String,
+    pub uploaded_by: String,
+    pub uploaded_by_name: Option<String>,
+    pub file_name: String,
+    pub content_type: String,
+    pub file_size: u64,
+    pub created_at: String,
+    pub task_number: i32,
+    pub task_title: String,
+    pub task_status: String,
+    pub task_archived_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectAttachmentQuery {
+    pub include_archived: Option<bool>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/desk/projects/{id}/attachments",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "프로젝트 첨부파일 전체 목록", body = Vec<DeskProjectAttachmentDto>))
+)]
+pub async fn list_project_attachments(
+    user: AuthUser,
+    Path(project_id): Path<String>,
+    Query(query): Query<ProjectAttachmentQuery>,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<DeskProjectAttachmentDto>>, AppError> {
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let include_archived = query.include_archived.unwrap_or(false);
+
+    let sql = if include_archived {
+        "SELECT a.id, a.tenant_id, a.task_id, a.uploaded_by, u.name AS uploaded_by_name,
+                a.file_name, a.content_type, a.file_size, a.created_at,
+                t.task_number, t.title AS task_title, t.status AS task_status, t.archived_at AS task_archived_at
+         FROM `desk_task_attachments` a
+         INNER JOIN `desk_tasks` t ON t.id = a.task_id
+         LEFT JOIN `user` u ON u.id = a.uploaded_by
+         WHERE t.project_id = ?
+         ORDER BY a.created_at DESC"
+    } else {
+        "SELECT a.id, a.tenant_id, a.task_id, a.uploaded_by, u.name AS uploaded_by_name,
+                a.file_name, a.content_type, a.file_size, a.created_at,
+                t.task_number, t.title AS task_title, t.status AS task_status, t.archived_at AS task_archived_at
+         FROM `desk_task_attachments` a
+         INNER JOIN `desk_tasks` t ON t.id = a.task_id
+         LEFT JOIN `user` u ON u.id = a.uploaded_by
+         WHERE t.project_id = ? AND t.archived_at IS NULL
+         ORDER BY a.created_at DESC"
+    };
+
+    let rows = sqlx::query(sql)
+        .bind(&project_id)
+        .fetch_all(&state.db)
+        .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| DeskProjectAttachmentDto {
+                id: r.get("id"),
+                tenant_id: r.get("tenant_id"),
+                task_id: r.get("task_id"),
+                uploaded_by: r.get("uploaded_by"),
+                uploaded_by_name: r.try_get::<Option<String>, _>("uploaded_by_name").ok().flatten(),
+                file_name: r.get("file_name"),
+                content_type: r.get("content_type"),
+                file_size: r.get("file_size"),
+                created_at: row_dt_iso(&r, "created_at"),
+                task_number: r.get("task_number"),
+                task_title: r.get("task_title"),
+                task_status: r.get("task_status"),
+                task_archived_at: row_opt_dt_iso(&r, "task_archived_at"),
+            })
+            .collect(),
+    ))
+}
+
 #[utoipa::path(
     get,
     path = "/api/desk/tasks/{task_id}/attachments",

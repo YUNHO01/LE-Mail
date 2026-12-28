@@ -873,6 +873,17 @@ export function ProjectOverviewTab({
         </div>
       </div>
 
+      {/* n8n 스타일 업무 워크플로우 (선행/후행 관계 시각화) */}
+      <ProjectWorkflowCanvas
+        projectId={project.id}
+        projectKey={project.projectKey}
+        tasks={tasks}
+        modules={modules}
+        cycles={cycles}
+        userNameMap={userNameMap}
+        onSelectTask={onSelectTask}
+      />
+
       {/* 3. 프로젝트 위험 요소 센터 (6대 위험 카테고리 아코디언) */}
       <div className="rounded-xl border border-black/[0.08] bg-white shadow-xs overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-3.5">
@@ -1336,17 +1347,6 @@ export function ProjectOverviewTab({
           )}
         </div>
       </div>
-
-      {/* 6. n8n 스타일 업무 워크플로우 (선행/후행 관계 시각화) */}
-      <ProjectWorkflowCanvas
-        projectId={project.id}
-        projectKey={project.projectKey}
-        tasks={tasks}
-        modules={modules}
-        cycles={cycles}
-        userNameMap={userNameMap}
-        onSelectTask={onSelectTask}
-      />
     </div>
   );
 }

@@ -6520,6 +6520,44 @@
         ]
       }
     },
+    "/api/desk/projects/{id}/attachments": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "list_project_attachments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "프로젝트 첨부파일 전체 목록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeskProjectAttachmentDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/projects/{id}/cycles": {
       "get": {
         "tags": [
@@ -17096,6 +17134,72 @@
           }
         }
       },
+      "DeskProjectAttachmentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "taskId",
+          "uploadedBy",
+          "fileName",
+          "contentType",
+          "fileSize",
+          "createdAt",
+          "taskNumber",
+          "taskTitle",
+          "taskStatus"
+        ],
+        "properties": {
+          "contentType": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "taskArchivedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "taskNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taskStatus": {
+            "type": "string"
+          },
+          "taskTitle": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "uploadedBy": {
+            "type": "string"
+          },
+          "uploadedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DeskProjectBlockedTaskDto": {
         "type": "object",
         "required": [
@@ -17698,7 +17802,8 @@
           "createdAt",
           "updatedAt",
           "hasOpenBlockers",
-          "openBlockerCount"
+          "openBlockerCount",
+          "attachmentCount"
         ],
         "properties": {
           "archivedAt": {
@@ -17712,6 +17817,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "attachmentCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "completedAt": {
             "type": [

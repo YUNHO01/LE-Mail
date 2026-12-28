@@ -39,10 +39,10 @@ import type {
 } from '@lemail/shared-types';
 import { deskApi } from '../../lib/deskApi';
 import {
-  MarkdownPreviewModal,
-  isMarkdownAttachment,
-  type MarkdownPreviewTarget,
-} from '../common/MarkdownPreviewModal';
+  AttachmentPreviewModal,
+  isPreviewableAttachment,
+  type AttachmentPreviewTarget,
+} from '../common/AttachmentPreviewModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { KIND_LABELS, PRIORITY_LABELS } from '../../lib/labels';
 import { SelectDropdown } from '../common/SelectDropdown';
@@ -138,7 +138,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [assigneeRemoteCandidates, setAssigneeRemoteCandidates] = useState<
     Array<{ id: string; name: string; email: string }>
   >([]);
-  const [mdPreview, setMdPreview] = useState<MarkdownPreviewTarget | null>(null);
+  const [attPreview, setAttPreview] = useState<AttachmentPreviewTarget | null>(null);
   const [relations, setRelations] = useState<DeskTaskRelationsSummaryDto | null>(null);
   const [relationTargetId, setRelationTargetId] = useState('');
   const [relationQuery, setRelationQuery] = useState('');
@@ -1583,19 +1583,25 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               {attachments.length > 0 && (
                 <div className="mt-2 space-y-1.5">
                   {attachments.map((att) => {
-                    const isMd = isMarkdownAttachment(att.fileName, att.contentType);
+                    const canPreview = isPreviewableAttachment(att.fileName, att.contentType);
                     const downloadUrl = `/api/desk/attachments/${att.id}/download`;
                     return (
                       <div
                         key={att.id}
                         className="flex items-center justify-between rounded-lg border border-black/[0.08] bg-[#f5f5f7]/50 px-3 py-2 text-xs"
                       >
-                        {isMd ? (
+                        {canPreview ? (
                           <button
                             type="button"
-                            onClick={() => setMdPreview({ fileName: att.fileName, url: downloadUrl })}
+                            onClick={() =>
+                              setAttPreview({
+                                fileName: att.fileName,
+                                contentType: att.contentType,
+                                url: downloadUrl,
+                              })
+                            }
                             className="truncate text-left font-medium text-[#0071e3] hover:underline"
-                            title="문서 미리보기"
+                            title="파일 미리보기"
                           >
                             {att.fileName}
                           </button>
@@ -1603,12 +1609,18 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                           <span className="truncate font-medium text-[#1d1d1f]">{att.fileName}</span>
                         )}
                         <div className="flex items-center gap-1 shrink-0 ml-2">
-                          {isMd && (
+                          {canPreview && (
                             <button
                               type="button"
-                              onClick={() => setMdPreview({ fileName: att.fileName, url: downloadUrl })}
+                              onClick={() =>
+                                setAttPreview({
+                                  fileName: att.fileName,
+                                  contentType: att.contentType,
+                                  url: downloadUrl,
+                                })
+                              }
                               className="rounded p-1 text-[#0071e3] hover:bg-black/[0.05]"
-                              title="문서 미리보기"
+                              title="파일 미리보기"
                             >
                               <Eye className="h-3.5 w-3.5" />
                             </button>
@@ -1820,7 +1832,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           {contentPanel}
         </div>
       )}
-      <MarkdownPreviewModal target={mdPreview} onClose={() => setMdPreview(null)} />
+      <AttachmentPreviewModal target={attPreview} onClose={() => setAttPreview(null)} />
     </>
   );
 };

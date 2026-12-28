@@ -489,6 +489,7 @@ impl Modify for SecurityAddon {
         desk::delete_pin,
         desk::export_project_json,
         desk::create_task_from_mail,
+        desk::list_project_attachments,
         desk::list_attachments,
         desk::register_attachment,
         desk::delete_attachment,
@@ -624,6 +625,7 @@ impl Modify for SecurityAddon {
         desk::FromMailTaskDto,
         desk::FromMailInlineImageDto,
         desk::DeskTaskAttachmentDto,
+        desk::DeskProjectAttachmentDto,
         desk::RegisterDeskAttachmentDto,
         desk::DeskUserDto,
         desk::UploadDeskAttachmentDto,
@@ -1284,6 +1286,10 @@ pub fn api_router() -> Router<AppState> {
         .route("/desk/pins/{pin_id}", axum::routing::delete(desk::delete_pin))
         .route("/desk/projects/{id}/export", get(desk::export_project_json))
         .route("/desk/tasks/from-mail", post(desk::create_task_from_mail))
+        .route(
+            "/desk/projects/{id}/attachments",
+            get(desk::list_project_attachments),
+        )
         .route(
             "/desk/tasks/{task_id}/attachments",
             get(desk::list_attachments).post(desk::register_attachment),

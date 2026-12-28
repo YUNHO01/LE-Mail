@@ -1472,6 +1472,14 @@ export interface DeskTaskAttachmentDto {
   createdAt: string;
 }
 
+export interface DeskProjectAttachmentDto extends DeskTaskAttachmentDto {
+  taskNumber: number;
+  taskTitle: string;
+  taskStatus: DeskTaskStatus;
+  taskArchivedAt: string | null;
+  uploadedByName?: string | null;
+}
+
 export interface DeskTaskRelationItemDto {
   id: string;
   sourceTaskId: string;

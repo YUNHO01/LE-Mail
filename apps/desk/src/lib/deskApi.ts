@@ -6,6 +6,7 @@ import type {
   DeskLaneDto,
   DeskModuleDto,
   DeskPinDto,
+  DeskProjectAttachmentDto,
   DeskProjectDto,
   DeskProjectMemberDto,
   DeskProjectMetricsDto,
@@ -270,6 +271,11 @@ export const deskApi = {
 
   exportProject: (projectId: string) =>
     request<Record<string, unknown>>(`/desk/projects/${projectId}/export`),
+
+  listProjectAttachments: (projectId: string, includeArchived = false) =>
+    request<DeskProjectAttachmentDto[]>(
+      `/desk/projects/${projectId}/attachments${includeArchived ? '?includeArchived=true' : ''}`,
+    ),
 
   listAttachments: (taskId: string) =>
     request<DeskTaskAttachmentDto[]>(`/desk/tasks/${taskId}/attachments`),

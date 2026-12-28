@@ -16,6 +16,10 @@ import {
   Archive,
   ArchiveRestore,
   Paperclip,
+  Eye,
+  FileText,
+  FileImage,
+  FileCode2,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -23,6 +27,7 @@ import type {
   DeskLaneDto,
   DeskModuleDto,
   DeskPinDto,
+  DeskProjectAttachmentDto,
   DeskProjectDto,
   DeskProjectMemberDto,
   DeskProjectVisibility,
@@ -45,11 +50,18 @@ import { ProjectOverviewTab } from '../../../../components/kanban/ProjectOvervie
 import { SelectDropdown } from '../../../../components/common/SelectDropdown';
 import { DatePicker } from '../../../../components/common/DatePicker';
 import { ColorPickerPopover } from '../../../../components/common/ColorPickerPopover';
+import {
+  AttachmentPreviewModal,
+  AttachmentPreviewPane,
+  getAttachmentPreviewKind,
+  type AttachmentPreviewTarget,
+} from '../../../../components/common/AttachmentPreviewModal';
 
 const TABS = [
   { id: 'board', label: '보드' },
   { id: 'list', label: '목록' },
   { id: 'overview', label: '개요' },
+  { id: 'attachments', label: '첨부' },
   { id: 'archive', label: '보관함' },
   { id: 'settings', label: '설정' },
 ] as const;
@@ -73,6 +85,14 @@ export default function ProjectSpacePage() {
   const [users, setUsers] = useState<{ id: string; name: string; email: string }[]>([]);
   const [pins, setPins] = useState<DeskPinDto[]>([]);
   const [archivedTasks, setArchivedTasks] = useState<DeskTaskDto[]>([]);
+  const [projectAttachments, setProjectAttachments] = useState<DeskProjectAttachmentDto[]>([]);
+  const [loadingAttachments, setLoadingAttachments] = useState(false);
+  const [attachmentFilter, setAttachmentFilter] = useState<
+    'all' | 'previewable' | 'image' | 'pdf' | 'markdown' | 'text' | 'other'
+  >('all');
+  const [selectedProjectAttachment, setSelectedProjectAttachment] =
+    useState<DeskProjectAttachmentDto | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<AttachmentPreviewTarget | null>(null);
 
   const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('board');
   const [selectedTask, setSelectedTask] = useState<DeskTaskDto | null>(null);
@@ -301,6 +321,27 @@ export default function ProjectSpacePage() {
         .catch(() => {});
     }
   }, [activeTab, project]);
+
+  const loadProjectAttachments = useCallback(() => {
+    if (!project) return;
+    setLoadingAttachments(true);
+    deskApi
+      .listProjectAttachments(project.id, false)
+      .then((list) => {
+        setProjectAttachments(list);
+        setSelectedProjectAttachment((prev) =>
+          prev ? list.find((a) => a.id === prev.id) || list[0] || null : list[0] || null,
+        );
+      })
+      .catch(() => setProjectAttachments([]))
+      .finally(() => setLoadingAttachments(false));
+  }, [project]);
+
+  useEffect(() => {
+    if (activeTab === 'attachments' && project) {
+      loadProjectAttachments();
+    }
+  }, [activeTab, project, loadProjectAttachments]);
 
   const isArchived = Boolean(project?.archived);
   const canWrite = !isArchived && (project?.myRole === 'owner' || project?.myRole === 'member');
@@ -1405,8 +1446,212 @@ export default function ProjectSpacePage() {
         </div>
       )}
 
+      {/* 첨부파일 뷰 (목록·보관함 탭과 동일한 2단 분할 · 좌측 목록 + 우측 인라인 뷰어) */}
+      {activeTab === 'attachments' && (() => {
+        const filteredAttachments = projectAttachments.filter((att) => {
+          const kind = getAttachmentPreviewKind(att.fileName, att.contentType);
+          if (attachmentFilter === 'previewable' && !kind) return false;
+          if (attachmentFilter === 'other' && kind !== null) return false;
+          if (
+            attachmentFilter !== 'all' &&
+            attachmentFilter !== 'previewable' &&
+            attachmentFilter !== 'other' &&
+            kind !== attachmentFilter
+          ) {
+            return false;
+          }
+          return true;
+        });
+
+        const formatBytes = (bytes: number) => {
+          if (bytes < 1024) return `${bytes} B`;
+          if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+          return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        };
+
+        const activeAtt =
+          selectedProjectAttachment &&
+          filteredAttachments.some((a) => a.id === selectedProjectAttachment.id)
+            ? selectedProjectAttachment
+            : filteredAttachments[0] || null;
+
+        const activeTargetTask = activeAtt ? tasks.find((t) => t.id === activeAtt.taskId) : null;
+
+        return (
+          <div className="flex flex-1 min-h-0 overflow-hidden bg-white">
+            {/* 좌측 패널: 유형 필터 + 첨부파일 목록 */}
+            <div className="flex h-full w-full md:w-[340px] lg:w-[360px] xl:w-[395px] shrink-0 flex-col border-r border-black/[0.08]">
+              <div className="flex flex-wrap items-center gap-1 border-b border-black/[0.06] bg-[#f9fafb]/80 px-3 py-2.5">
+                {(
+                  [
+                    { id: 'all', label: '전체' },
+                    { id: 'previewable', label: '뷰어 지원' },
+                    { id: 'image', label: '이미지' },
+                    { id: 'pdf', label: 'PDF' },
+                    { id: 'markdown', label: 'MD' },
+                    { id: 'text', label: '텍스트' },
+                    { id: 'other', label: '기타' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAttachmentFilter(opt.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      attachmentFilter === opt.id
+                        ? 'bg-[#0071e3] text-white'
+                        : 'bg-black/[0.04] text-[#6e6e73] hover:bg-black/[0.08] hover:text-[#1d1d1f]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex-1 overflow-y-auto divide-y divide-black/[0.05]">
+                {loadingAttachments ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#86868b]">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#0071e3]" />
+                    불러오는 중...
+                  </div>
+                ) : filteredAttachments.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-[#86868b]">
+                    {projectAttachments.length === 0
+                      ? '등록된 첨부파일이 없습니다.'
+                      : '선택한 유형의 첨부파일이 없습니다.'}
+                  </div>
+                ) : (
+                  filteredAttachments.map((att) => {
+                    const kind = getAttachmentPreviewKind(att.fileName, att.contentType);
+                    const isSelected = activeAtt?.id === att.id;
+                    const IconComp =
+                      kind === 'image'
+                        ? FileImage
+                        : kind === 'text'
+                          ? FileCode2
+                          : kind === 'pdf' || kind === 'markdown'
+                            ? FileText
+                            : Paperclip;
+
+                    return (
+                      <button
+                        key={att.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedProjectAttachment(att);
+                          if (typeof window !== 'undefined' && window.innerWidth < 768 && kind) {
+                            setPreviewAttachment({
+                              fileName: att.fileName,
+                              contentType: att.contentType,
+                              url: `/api/desk/attachments/${att.id}/download`,
+                            });
+                          }
+                        }}
+                        className={`flex w-full items-start gap-2.5 px-4 py-3 text-left transition ${
+                          isSelected ? 'bg-[#007aff]/10' : 'hover:bg-[#f5f5f7]/60'
+                        }`}
+                      >
+                        <div
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                            kind
+                              ? 'bg-[#0071e3]/10 text-[#0071e3]'
+                              : 'bg-black/[0.05] text-[#6e6e73]'
+                          }`}
+                        >
+                          <IconComp className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="truncate text-xs font-semibold text-[#1d1d1f]">
+                              {att.fileName}
+                            </span>
+                            {kind && (
+                              <span className="shrink-0 rounded bg-[#0071e3]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#0071e3]">
+                                {kind === 'markdown'
+                                  ? 'MD'
+                                  : kind === 'image'
+                                    ? '이미지'
+                                    : kind === 'pdf'
+                                      ? 'PDF'
+                                      : '텍스트'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 truncate text-[11px] text-[#6e6e73]">
+                            <span className="font-mono font-semibold text-[#0071e3] shrink-0">
+                              {project.projectKey}-{att.taskNumber}
+                            </span>
+                            <span className="truncate">{att.taskTitle}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[10px] text-[#86868b]">
+                            <span>{formatBytes(att.fileSize)}</span>
+                            {att.uploadedByName && (
+                              <>
+                                <span>·</span>
+                                <span className="truncate">{att.uploadedByName}</span>
+                              </>
+                            )}
+                            <span>·</span>
+                            <span>{new Date(att.createdAt).toLocaleDateString('ko-KR')}</span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* 우측 상세 패널: 인라인 첨부파일 뷰어 */}
+            <div className="hidden md:flex flex-1 min-w-0 flex-col overflow-hidden bg-white">
+              {activeAtt ? (
+                <AttachmentPreviewPane
+                  target={{
+                    fileName: activeAtt.fileName,
+                    contentType: activeAtt.contentType,
+                    url: `/api/desk/attachments/${activeAtt.id}/download`,
+                  }}
+                  subtitle={
+                    <span className="flex items-center gap-1.5">
+                      <span>{formatBytes(activeAtt.fileSize)}</span>
+                      <span>·</span>
+                      <span className="font-mono text-[#0071e3]">
+                        {project.projectKey}-{activeAtt.taskNumber}
+                      </span>
+                      <span className="truncate max-w-[260px]">{activeAtt.taskTitle}</span>
+                    </span>
+                  }
+                  extraHeaderActions={
+                    activeTargetTask ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTask(activeTargetTask);
+                          setActiveTab('list');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-black/[0.08] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1d1d1f] transition-colors hover:bg-black/[0.03]"
+                      >
+                        업무 보기
+                      </button>
+                    ) : null
+                  }
+                  className="h-full w-full"
+                />
+              ) : (
+                <div className="flex flex-1 items-center justify-center text-xs text-[#86868b]">
+                  좌측 목록에서 첨부파일을 선택하세요.
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 기타 탭 (개요/설정) */}
-      {activeTab !== 'board' && activeTab !== 'list' && activeTab !== 'archive' && (
+      {activeTab !== 'board' &&
+        activeTab !== 'list' &&
+        activeTab !== 'archive' &&
+        activeTab !== 'attachments' && (
         <div className="flex-1 overflow-y-auto bg-[#f5f5f7]/30 p-6 space-y-4">
           {activeTab === 'overview' && (
             <ProjectOverviewTab
@@ -2262,6 +2507,11 @@ export default function ProjectSpacePage() {
           </div>
         </div>
       )}
+
+      <AttachmentPreviewModal
+        target={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </div>
   );
 }
