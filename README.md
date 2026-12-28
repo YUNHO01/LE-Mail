@@ -375,10 +375,13 @@ LEMail은 엔터프라이즈 고객사 설치 및 운영 환경 배포를 위한
 ### 1. 배포 패키징 명령어
 
 ```bash
-# 배포 패키지 생성 (Rust API + Rust IMAP 바이너리 및 프론트엔드 프로덕션 빌드 포함)
+# 배포 패키지 생성 (기본: Linux용 Rust API + Rust IMAP 바이너리 및 프론트엔드 프로덕션 빌드 포함)
 yarn package
+
+# Windows용 Rust API + Rust IMAP 바이너리(.exe)도 함께 빌드·포함할 경우
+yarn package --windows
 # 또는:
-yarn dist:package
+yarn package:win
 ```
 
 ### 2. 배포 패키지 생성 순서 및 처리 과정

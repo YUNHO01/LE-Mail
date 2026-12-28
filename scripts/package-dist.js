@@ -25,8 +25,22 @@ const stagingDir = path.join(binDir, baseName);
 const zipFilePath = path.join(binDir, archiveName);
 const deployScriptPath = path.join(binDir, deployScriptName);
 
+const cliArgs = new Set(process.argv.slice(2));
+const includeWindows =
+  cliArgs.has('--windows') || cliArgs.has('--win') || cliArgs.has('--with-windows');
+
+if (cliArgs.has('--help') || cliArgs.has('-h')) {
+  console.log('사용법: node scripts/package-dist.js [옵션]');
+  console.log('  --windows, --win, --with-windows  apps/api, services/imap의 Windows 릴리즈 바이너리도 함께 빌드·포함');
+  process.exit(0);
+}
+
 console.log('======================================================================');
-console.log(`📦 [LEMail 패키징 배포] 버전: v${version} | 빌드일자: ${dateStr}`);
+console.log(
+  `📦 [LEMail 패키징 배포] 버전: v${version} | 빌드일자: ${dateStr} | Rust 타겟: ${
+    includeWindows ? 'Linux + Windows' : 'Linux (Windows 제외)'
+  }`
+);
 console.log('======================================================================');
 
 // 디렉터리 재귀 복사 헬퍼 함수
@@ -98,14 +112,18 @@ const obfuscatorOptions = {
   target: 'node',
 };
 
-function buildRustBinaries(serviceRelPath) {
+function buildRustBinaries(serviceRelPath, { includeWindows: withWindows = false } = {}) {
   const serviceDir = path.join(rootDir, serviceRelPath);
   const runCargoPath = `${serviceRelPath}/scripts/run-cargo.js`;
   const hasLinuxDockerfile = fs.existsSync(path.join(serviceDir, 'Dockerfile.linux-build'));
 
   if (process.platform === 'win32') {
-    console.log(`  -> ${serviceRelPath} Windows 릴리즈 바이너리 빌드 (cargo build --release)...`);
-    execSync(`node ${runCargoPath} build`, { stdio: 'inherit', cwd: rootDir });
+    if (withWindows) {
+      console.log(`  -> ${serviceRelPath} Windows 릴리즈 바이너리 빌드 (cargo build --release)...`);
+      execSync(`node ${runCargoPath} build`, { stdio: 'inherit', cwd: rootDir });
+    } else {
+      console.log(`  -> ${serviceRelPath} Windows 릴리즈 바이너리 빌드 생략 (--windows 옵션 미지정)`);
+    }
 
     if (hasLinuxDockerfile) {
       console.log(`  -> ${serviceRelPath} Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...`);
@@ -118,26 +136,41 @@ function buildRustBinaries(serviceRelPath) {
     console.log(`  -> ${serviceRelPath} Linux 릴리즈 바이너리 빌드 (cargo build --release)...`);
     execSync(`node ${runCargoPath} build`, { stdio: 'inherit', cwd: rootDir });
 
-    console.log(`  -> ${serviceRelPath} Windows(x86_64-pc-windows-gnu) 크로스 빌드 시도...`);
-    try {
-      execSync(`node ${runCargoPath} build --target x86_64-pc-windows-gnu`, {
-        stdio: 'inherit',
-        cwd: rootDir,
-      });
-    } catch {
-      console.warn(`⚠️ ${serviceRelPath} Windows 크로스 빌드 타겟(x86_64-pc-windows-gnu)이 없어 Linux 바이너리만 포함됩니다.`);
+    if (withWindows) {
+      console.log(`  -> ${serviceRelPath} Windows(x86_64-pc-windows-gnu) 크로스 빌드 시도...`);
+      try {
+        execSync(`node ${runCargoPath} build --target x86_64-pc-windows-gnu`, {
+          stdio: 'inherit',
+          cwd: rootDir,
+        });
+      } catch {
+        console.warn(`⚠️ ${serviceRelPath} Windows 크로스 빌드 타겟(x86_64-pc-windows-gnu)이 없어 Linux 바이너리만 포함됩니다.`);
+      }
     }
-  } else if (hasLinuxDockerfile) {
-    console.log(`  -> ${serviceRelPath} Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...`);
-    execSync(
-      `docker build -f ${serviceRelPath}/Dockerfile.linux-build --output type=local,dest=${serviceRelPath}/dist-linux ${serviceRelPath}`,
-      { stdio: 'inherit', cwd: serviceDir }
-    );
+  } else {
+    if (hasLinuxDockerfile) {
+      console.log(`  -> ${serviceRelPath} Linux(x86_64) 릴리즈 바이너리 빌드 (Docker Dockerfile.linux-build)...`);
+      execSync(
+        `docker build -f ${serviceRelPath}/Dockerfile.linux-build --output type=local,dest=${serviceRelPath}/dist-linux ${serviceRelPath}`,
+        { stdio: 'inherit', cwd: serviceDir }
+      );
+    }
+    if (withWindows) {
+      console.warn(`⚠️ 현재 OS(${process.platform})에서는 ${serviceRelPath} Windows 바이너리 빌드를 지원하지 않아 생략됩니다.`);
+    }
   }
 }
 
-function copyRustBinaries({ serviceRelPath, destDir, pkgName, binBaseName }) {
-  console.log(`  -> ${serviceRelPath} Rust 릴리즈 바이너리 복사 (Windows + Linux)`);
+function copyRustBinaries({
+  serviceRelPath,
+  destDir,
+  pkgName,
+  binBaseName,
+  includeWindows: withWindows = false,
+}) {
+  console.log(
+    `  -> ${serviceRelPath} Rust 릴리즈 바이너리 복사 (${withWindows ? 'Windows + Linux' : 'Linux'})`
+  );
   const binDestDir = path.join(destDir, 'bin');
   fs.mkdirSync(binDestDir, { recursive: true });
 
@@ -151,19 +184,23 @@ function copyRustBinaries({ serviceRelPath, destDir, pkgName, binBaseName }) {
     path.join(rootDir, serviceRelPath, 'target', 'release', binBaseName),
   ];
 
-  const srcWinBin = winCandidates.find((p) => fs.existsSync(p));
+  const srcWinBin = withWindows ? winCandidates.find((p) => fs.existsSync(p)) : null;
   const srcLinuxBin = linuxCandidates.find((p) => fs.existsSync(p));
 
   if (!srcWinBin && !srcLinuxBin) {
-    console.error(`❌ ${serviceRelPath} 릴리즈 바이너리(Windows/Linux)를 찾을 수 없습니다.`);
+    console.error(
+      `❌ ${serviceRelPath} 릴리즈 바이너리(${withWindows ? 'Windows/Linux' : 'Linux'})를 찾을 수 없습니다.`
+    );
     process.exit(1);
   }
 
-  if (srcWinBin) {
-    fs.copyFileSync(srcWinBin, path.join(binDestDir, winExe));
-    console.log(`    -> Windows 바이너리 포함: ${path.relative(rootDir, srcWinBin)}`);
-  } else {
-    console.warn(`⚠️ Windows 바이너리(${winExe})를 찾지 못해 생략되었습니다.`);
+  if (withWindows) {
+    if (srcWinBin) {
+      fs.copyFileSync(srcWinBin, path.join(binDestDir, winExe));
+      console.log(`    -> Windows 바이너리 포함: ${path.relative(rootDir, srcWinBin)}`);
+    } else {
+      console.warn(`⚠️ Windows 바이너리(${winExe})를 찾지 못해 생략되었습니다.`);
+    }
   }
 
   if (srcLinuxBin) {
@@ -217,11 +254,11 @@ async function runPackaging() {
   console.log('  -> Antigravity Desk 스킬 동기화 (node scripts/sync-desk-skill.js)...');
   execSync('node scripts/sync-desk-skill.js', { stdio: 'inherit', cwd: rootDir });
 
-  console.log('  -> apps/api Rust 릴리즈 빌드 (Windows + Linux)...');
-  buildRustBinaries('apps/api');
+  console.log(`  -> apps/api Rust 릴리즈 빌드 (${includeWindows ? 'Windows + Linux' : 'Linux'})...`);
+  buildRustBinaries('apps/api', { includeWindows });
 
-  console.log('  -> services/imap Rust 릴리즈 빌드 (Windows + Linux)...');
-  buildRustBinaries('services/imap');
+  console.log(`  -> services/imap Rust 릴리즈 빌드 (${includeWindows ? 'Windows + Linux' : 'Linux'})...`);
+  buildRustBinaries('services/imap', { includeWindows });
 
   console.log('  -> apps/web 프로덕션 빌드 (yarn --cwd apps/web build)...');
   execSync('yarn --cwd apps/web build', { stdio: 'inherit', cwd: rootDir });
@@ -333,6 +370,7 @@ async function runPackaging() {
     destDir: apiDest,
     pkgName: '@lemail/api',
     binBaseName: 'lemail-api',
+    includeWindows,
   });
 
   if (fs.existsSync(path.join(rootDir, 'apps', 'api', 'swagger.json'))) {
@@ -506,6 +544,7 @@ async function runPackaging() {
     destDir: imapDest,
     pkgName: '@lemail/imap',
     binBaseName: 'lemail-imap',
+    includeWindows,
   });
   if (fs.existsSync(path.join(rootDir, 'services', 'imap', 'keys'))) {
     copyDirSync(path.join(rootDir, 'services', 'imap', 'keys'), path.join(imapDest, 'keys'));
