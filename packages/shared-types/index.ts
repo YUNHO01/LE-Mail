@@ -1358,6 +1358,9 @@ export interface DeskProjectDto {
   myRole?: DeskProjectRole;
   isFavorite?: boolean;
   isHidden?: boolean;
+  totalTasks?: number;
+  doneTasks?: number;
+  progressPct?: number;
 }
 
 export interface UpdateDeskProjectPreferenceDto {

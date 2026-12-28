@@ -17199,6 +17199,13 @@
               "null"
             ]
           },
+          "doneTasks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
           "icon": {
             "type": "string"
           },
@@ -17230,6 +17237,13 @@
           "ownerId": {
             "type": "string"
           },
+          "progressPct": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
           "projectKey": {
             "type": "string"
           },
@@ -17256,6 +17270,13 @@
           },
           "themeMode": {
             "type": "string"
+          },
+          "totalTasks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           },
           "updatedAt": {
             "type": "string"

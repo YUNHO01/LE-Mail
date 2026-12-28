@@ -11,6 +11,7 @@ export interface DatePickerProps {
     placeholder?: string;
     dateFormat?: string;
     viewMode?: 'date' | 'month' | 'year';
+    allowSelectYear?: boolean;
     minDate?: string | Date;
     maxDate?: string | Date;
     disabled?: boolean;
@@ -61,6 +62,7 @@ export function DatePicker({
     onChange,
     dateFormat,
     viewMode = 'date',
+    allowSelectYear = false,
     placeholder,
     minDate,
     maxDate,
@@ -236,12 +238,12 @@ export function DatePicker({
 
     const displayValue = useMemo(() => {
         if (!activeValue) return '';
-        if (isYearMode) {
+        if (isYearMode || (allowSelectYear && /^\d{4}$/.test(activeValue))) {
             const cleanYear = activeValue.replace(/[년年]/g, '').trim();
             return `${cleanYear}년`;
         }
         return activeValue;
-    }, [activeValue, isYearMode]);
+    }, [activeValue, isYearMode, allowSelectYear]);
 
     const sizeClasses = {
         xs: 'text-[11px] py-1 px-2.5 pr-7',
@@ -551,6 +553,24 @@ export function DatePicker({
                                         <ChevronRight className="w-4 h-4" />
                                     </button>
                                 </div>
+
+                                {isMonthMode && allowSelectYear && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleSelectDate(String(viewYear));
+                                            setIsOpen(false);
+                                        }}
+                                        className={`w-full mb-2 py-1.5 text-xs rounded-xl transition-colors font-medium border ${
+                                            activeValue === String(viewYear)
+                                                ? 'bg-violet-600 text-white border-violet-600 font-bold shadow-xs'
+                                                : 'border-slate-200 text-slate-700 hover:bg-slate-100'
+                                        }`}
+                                    >
+                                        {viewYear}년 전체
+                                    </button>
+                                )}
 
                                 <div className="grid grid-cols-3 gap-2">
                                     {MONTH_NAMES.map((mName, mIdx) => {

@@ -19,9 +19,18 @@ import type { DeskProjectDto } from '@lemail/shared-types';
 import { deskApi } from '../../../lib/deskApi';
 import { VISIBILITY_LABELS } from '../../../lib/labels';
 import { stripHtmlTags } from '../../../lib/text';
+import { DatePicker } from '../../../components/common/DatePicker';
 import { CreateProjectModal } from '../../../components/kanban/CreateProjectModal';
 
 type ProjectFilterTab = 'active' | 'hidden' | 'archived';
+
+function getLocalYearMonth(iso: string): { year: string; yearMonth: string } | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const year = String(d.getFullYear());
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  return { year, yearMonth: `${year}-${month}` };
+}
 
 export default function KanbanProjectsPage() {
   const router = useRouter();
@@ -30,6 +39,7 @@ export default function KanbanProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [activeTab, setActiveTab] = useState<ProjectFilterTab>('active');
+  const [dateFilter, setDateFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
 
@@ -46,21 +56,33 @@ export default function KanbanProjectsPage() {
     loadProjects();
   }, []);
 
+  const dateFilteredProjects = useMemo(() => {
+    const df = dateFilter.trim();
+    if (!df) return projects;
+    return projects.filter((p) => {
+      const ym = getLocalYearMonth(p.createdAt);
+      if (!ym) return false;
+      if (/^\d{4}$/.test(df)) return ym.year === df;
+      if (/^\d{4}-\d{2}$/.test(df)) return ym.yearMonth === df;
+      return true;
+    });
+  }, [projects, dateFilter]);
+
   const counts = useMemo(() => {
     let active = 0;
     let hidden = 0;
     let archived = 0;
-    for (const p of projects) {
+    for (const p of dateFilteredProjects) {
       if (p.archived) archived += 1;
       else if (p.isHidden) hidden += 1;
       else active += 1;
     }
     return { active, hidden, archived };
-  }, [projects]);
+  }, [dateFilteredProjects]);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return projects
+    return dateFilteredProjects
       .filter((p) => {
         if (activeTab === 'archived') return p.archived;
         if (activeTab === 'hidden') return !p.archived && Boolean(p.isHidden);
@@ -75,7 +97,7 @@ export default function KanbanProjectsPage() {
           plainNotes.includes(q)
         );
       });
-  }, [projects, activeTab, searchQuery]);
+  }, [dateFilteredProjects, activeTab, searchQuery]);
 
   const handleTogglePreference = async (
     project: DeskProjectDto,
@@ -170,32 +192,46 @@ export default function KanbanProjectsPage() {
         </div>
       </div>
 
-      {/* 상태 필터 탭 & 실시간 검색 바 */}
+      {/* 기간(연/월) & 상태 필터 탭 & 실시간 검색 바 */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.08] bg-[#f5f5f7]/60 px-5 py-2.5 shrink-0">
-        <div className="inline-flex rounded-lg bg-black/[0.05] p-0.5">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all ${
-                activeTab === tab.id
-                  ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold'
-                  : 'text-[#6e6e73] hover:text-[#1d1d1f]'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-40">
+            <DatePicker
+              value={dateFilter}
+              onChange={setDateFilter}
+              viewMode="month"
+              allowSelectYear
+              allowClear
+              size="xs"
+              placeholder="전체 기간 (연/월)"
+              inputClassName="border-black/[0.12] bg-white text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:ring-[#0071e3]/20"
+            />
+          </div>
+          <div className="inline-flex rounded-lg bg-black/[0.05] p-0.5">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all ${
                   activeTab === tab.id
-                    ? 'bg-[#0071e3]/12 text-[#0071e3]'
-                    : 'bg-black/[0.06] text-[#86868b]'
+                    ? 'bg-white text-[#1d1d1f] shadow-xs font-semibold'
+                    : 'text-[#6e6e73] hover:text-[#1d1d1f]'
                 }`}
               >
-                {tab.count}
-              </span>
-            </button>
-          ))}
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                    activeTab === tab.id
+                      ? 'bg-[#0071e3]/12 text-[#0071e3]'
+                      : 'bg-black/[0.06] text-[#86868b]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="relative w-full sm:w-64">
@@ -229,8 +265,8 @@ export default function KanbanProjectsPage() {
               <FolderKanban className="h-6 w-6" />
             </div>
             <h2 className="text-sm font-semibold text-[#1d1d1f]">
-              {searchQuery
-                ? '검색 조건에 맞는 프로젝트가 없습니다'
+              {searchQuery || dateFilter
+                ? '검색·기간 조건에 맞는 프로젝트가 없습니다'
                 : activeTab === 'hidden'
                   ? '사이드바에서 숨긴 프로젝트가 없습니다'
                   : activeTab === 'archived'
@@ -238,8 +274,8 @@ export default function KanbanProjectsPage() {
                     : '진행 중인 프로젝트가 없습니다'}
             </h2>
             <p className="mt-1 text-xs text-[#86868b]">
-              {searchQuery
-                ? '다른 검색어나 상태 탭을 선택해 보세요.'
+              {searchQuery || dateFilter
+                ? '다른 검색어, 기간 또는 상태 탭을 선택해 보세요.'
                 : activeTab === 'active'
                   ? '상단의 ‘새 프로젝트’ 버튼을 눌러 첫 칸반 보드를 만들어 보세요.'
                   : '해당 상태의 프로젝트가 생기면 이곳에서 확인하고 관리할 수 있습니다.'}
@@ -279,6 +315,33 @@ export default function KanbanProjectsPage() {
                     <p className="mt-1 line-clamp-2 text-xs text-[#86868b] min-h-[32px]">
                       {plainNotes || '설명이 없습니다.'}
                     </p>
+                    {typeof p.totalTasks === 'number' && (
+                      <div className="mt-3 pt-2.5 border-t border-black/[0.05] space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium text-[#6e6e73]">전체 진행률</span>
+                          {p.totalTasks > 0 ? (
+                            <span className="font-semibold text-[#0071e3] tabular-nums">
+                              {p.progressPct ?? 0}%{' '}
+                              <span className="font-normal text-[#86868b]">
+                                ({p.doneTasks ?? 0}/{p.totalTasks})
+                              </span>
+                            </span>
+                          ) : (
+                            <span className="text-[#86868b]">등록된 업무 없음</span>
+                          )}
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f5f5f7]">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              (p.progressPct ?? 0) === 100 && p.totalTasks > 0
+                                ? 'bg-emerald-500'
+                                : 'bg-[#0071e3]'
+                            }`}
+                            style={{ width: `${p.totalTasks > 0 ? (p.progressPct ?? 0) : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </Link>
 
                   <div className="mt-4 pt-3 border-t border-black/[0.06] flex items-center justify-between gap-2">

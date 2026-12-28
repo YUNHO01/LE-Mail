@@ -121,6 +121,12 @@ pub struct DeskProjectDto {
     pub my_role: Option<String>,
     pub is_favorite: bool,
     pub is_hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_tasks: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done_tasks: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress_pct: Option<i32>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -676,6 +682,19 @@ fn row_to_project(row: &sqlx::mysql::MySqlRow, my_role: Option<String>) -> DeskP
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
 
+    let total_tasks = row.try_get::<i64, _>("total_tasks").ok();
+    let done_tasks = row.try_get::<i64, _>("done_tasks").ok();
+    let progress_pct = match (total_tasks, done_tasks) {
+        (Some(total), Some(done)) => {
+            if total > 0 {
+                Some(((done as f64 / total as f64) * 100.0).round() as i32)
+            } else {
+                Some(0)
+            }
+        }
+        _ => None,
+    };
+
     DeskProjectDto {
         id: row.get("id"),
         tenant_id: row.get("tenant_id"),
@@ -699,6 +718,9 @@ fn row_to_project(row: &sqlx::mysql::MySqlRow, my_role: Option<String>) -> DeskP
         my_role,
         is_favorite: row.try_get::<bool, _>("is_favorite").unwrap_or(false),
         is_hidden: row.try_get::<bool, _>("is_hidden").unwrap_or(false),
+        total_tasks,
+        done_tasks,
+        progress_pct,
     }
 }
 
@@ -872,10 +894,20 @@ pub async fn list_projects(
         "SELECT p.*,
                 COALESCE(pm.role, IF(p.owner_id = ?, 'owner', 'viewer')) AS my_role,
                 COALESCE(up.is_favorite, FALSE) AS is_favorite,
-                COALESCE(up.is_hidden, FALSE) AS is_hidden
+                COALESCE(up.is_hidden, FALSE) AS is_hidden,
+                COALESCE(ts.total_tasks, 0) AS total_tasks,
+                COALESCE(ts.done_tasks, 0) AS done_tasks
          FROM `desk_projects` p
          LEFT JOIN `desk_project_members` pm ON pm.project_id = p.id AND pm.user_id = ?
          LEFT JOIN `desk_project_user_prefs` up ON up.project_id = p.id AND up.user_id = ?
+         LEFT JOIN (
+             SELECT `project_id`,
+                    COUNT(*) AS total_tasks,
+                    COUNT(CASE WHEN `status` = 'done' THEN 1 END) AS done_tasks
+             FROM `desk_tasks`
+             WHERE `tenant_id` = ? AND `archived_at` IS NULL
+             GROUP BY `project_id`
+         ) ts ON ts.project_id = p.id
          WHERE p.tenant_id = ?
            AND (p.owner_id = ? OR pm.user_id IS NOT NULL OR p.visibility = 'tenant'
                 OR (p.visibility = 'department' AND p.department_id IS NOT NULL AND p.department_id = ?))
@@ -884,6 +916,7 @@ pub async fn list_projects(
     .bind(&user.id)
     .bind(&user.id)
     .bind(&user.id)
+    .bind(&user.tenant_id)
     .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(&user_dept)
