@@ -238,6 +238,7 @@ pub struct DeskTaskDto {
     pub archived_at: Option<String>,
     pub has_open_blockers: bool,
     pub open_blocker_count: i64,
+    pub attachment_count: i64,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -369,6 +370,7 @@ pub struct DeskCompactTaskDto {
     pub due_date: Option<String>,
     pub has_open_blockers: bool,
     pub open_blocker_count: i64,
+    pub attachment_count: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -593,6 +595,34 @@ async fn fetch_open_blocker_counts(
     map
 }
 
+async fn fetch_attachment_counts(
+    state: &AppState,
+    task_ids: &[String],
+) -> std::collections::HashMap<String, i64> {
+    let mut map = std::collections::HashMap::new();
+    if task_ids.is_empty() {
+        return map;
+    }
+    let mut qb = sqlx::QueryBuilder::new(
+        "SELECT `task_id`, COUNT(*) AS cnt
+         FROM `desk_task_attachments`
+         WHERE `task_id` IN (",
+    );
+    let mut sep = qb.separated(", ");
+    for id in task_ids {
+        sep.push_bind(id);
+    }
+    sep.push_unseparated(") GROUP BY `task_id`");
+    if let Ok(rows) = qb.build().fetch_all(&state.db).await {
+        for r in rows {
+            let tid: String = r.get("task_id");
+            let cnt: i64 = r.try_get("cnt").unwrap_or(0);
+            map.insert(tid, cnt);
+        }
+    }
+    map
+}
+
 async fn list_open_blocker_labels(state: &AppState, task_id: &str) -> Result<Vec<String>, AppError> {
     let rows = sqlx::query(
         "SELECT p.project_key, s.task_number, s.title, s.status
@@ -623,10 +653,12 @@ async fn list_open_blocker_labels(state: &AppState, task_id: &str) -> Result<Vec
 async fn hydrate_tasks(state: &AppState, rows: Vec<sqlx::mysql::MySqlRow>) -> Result<Vec<DeskTaskDto>, AppError> {
     let task_ids: Vec<String> = rows.iter().map(|r| r.get::<String, _>("id")).collect();
     let blocker_counts = fetch_open_blocker_counts(state, &task_ids).await;
+    let attachment_counts = fetch_attachment_counts(state, &task_ids).await;
     let mut tasks = Vec::with_capacity(rows.len());
     for row in rows {
         let task_id: String = row.get("id");
         let open_blocker_count = *blocker_counts.get(&task_id).unwrap_or(&0);
+        let attachment_count = *attachment_counts.get(&task_id).unwrap_or(&0);
         let label_ids: Vec<String> = sqlx::query_scalar(
             "SELECT `label_id` FROM `desk_task_labels` WHERE `task_id` = ?",
         )
@@ -669,6 +701,7 @@ async fn hydrate_tasks(state: &AppState, rows: Vec<sqlx::mysql::MySqlRow>) -> Re
             archived_at: row_opt_dt_iso(&row, "archived_at"),
             has_open_blockers: open_blocker_count > 0,
             open_blocker_count,
+            attachment_count,
         });
     }
     Ok(tasks)
@@ -1687,6 +1720,7 @@ pub async fn query_project_tasks_paged(
                     due_date: t.due_date,
                     has_open_blockers: t.has_open_blockers,
                     open_blocker_count: t.open_blocker_count,
+                    attachment_count: t.attachment_count,
                 })
                 .unwrap_or_default()
             })

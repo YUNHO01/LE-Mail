@@ -1447,6 +1447,7 @@ export interface DeskTaskDto {
   archivedAt: string | null;
   hasOpenBlockers?: boolean;
   openBlockerCount?: number;
+  attachmentCount?: number;
 }
 
 export interface DeskTaskCommentDto {

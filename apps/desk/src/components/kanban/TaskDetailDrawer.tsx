@@ -130,8 +130,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [dragOverFile, setDragOverFile] = useState(false);
   const [editorHeight, setEditorHeight] = useState<number>(600);
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
-  const [statusGroupExpanded, setStatusGroupExpanded] = useState(true);
-  const [scheduleGroupExpanded, setScheduleGroupExpanded] = useState(true);
+  const [statusGroupExpanded, setStatusGroupExpanded] = useState(false);
+  const [scheduleGroupExpanded, setScheduleGroupExpanded] = useState(false);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [assigneeFocused, setAssigneeFocused] = useState(false);
   const [assigneeSearching, setAssigneeSearching] = useState(false);
@@ -165,9 +165,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   useEffect(() => {
     try {
       const savedStatus = window.localStorage.getItem(SECTION_PREF_STATUS_KEY);
-      if (savedStatus === '0') setStatusGroupExpanded(false);
+      if (savedStatus === '1') setStatusGroupExpanded(true);
+      else if (savedStatus === '0') setStatusGroupExpanded(false);
       const savedSchedule = window.localStorage.getItem(SECTION_PREF_SCHEDULE_KEY);
-      if (savedSchedule === '0') setScheduleGroupExpanded(false);
+      if (savedSchedule === '1') setScheduleGroupExpanded(true);
+      else if (savedSchedule === '0') setScheduleGroupExpanded(false);
     } catch {
       // ignore storage errors
     }
@@ -401,7 +403,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             contentType: file.type || 'application/octet-stream',
             contentBase64: base64,
           });
-          setAttachments((prev) => [uploaded, ...prev]);
+          setAttachments((prev) => {
+            const next = [uploaded, ...prev];
+            onUpdated({ ...task, attachmentCount: next.length });
+            return next;
+          });
         } finally {
           setUploading(false);
         }
@@ -433,7 +439,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       contentBase64: base64,
     });
     knownInlineIdsRef.current.add(uploaded.id);
-    setAttachments((prev) => [uploaded, ...prev]);
+    setAttachments((prev) => {
+      const next = [uploaded, ...prev];
+      onUpdated({ ...task, attachmentCount: next.length });
+      return next;
+    });
     return `/api/desk/attachments/${uploaded.id}/download`;
   };
 
@@ -1617,7 +1627,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                             type="button"
                             onClick={async () => {
                               await deskApi.deleteAttachment(att.id);
-                              setAttachments((prev) => prev.filter((a) => a.id !== att.id));
+                              setAttachments((prev) => {
+                                const next = prev.filter((a) => a.id !== att.id);
+                                onUpdated({ ...task, attachmentCount: next.length });
+                                return next;
+                              });
                               knownInlineIdsRef.current.delete(att.id);
                               if (notes.includes(`/api/desk/attachments/${att.id}/download`)) {
                                 const cleaned = notes.replace(

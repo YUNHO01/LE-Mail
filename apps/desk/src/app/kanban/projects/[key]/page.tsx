@@ -15,6 +15,7 @@ import {
   Loader2,
   Archive,
   ArchiveRestore,
+  Paperclip,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -918,8 +919,10 @@ export default function ProjectSpacePage() {
                                 </div>
                               )}
 
-                              {(showMeta.module || showMeta.due || showMeta.assignee) &&
-                                (taskMod || t.dueDate || taskAssignees.length > 0) && (
+                              {((showMeta.module && Boolean(taskMod)) ||
+                                (showMeta.due && Boolean(t.dueDate)) ||
+                                (showMeta.assignee && taskAssignees.length > 0) ||
+                                Boolean(t.attachmentCount && t.attachmentCount > 0)) && (
                                   <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-[#86868b]">
                                     <div className="flex items-center gap-1.5 truncate">
                                       {showMeta.module && taskMod && (
@@ -942,6 +945,15 @@ export default function ProjectSpacePage() {
                                             <span>마감: {t.dueDate}</span>
                                           );
                                         })()}
+                                      {Boolean(t.attachmentCount && t.attachmentCount > 0) && (
+                                        <span
+                                          title={`첨부파일 ${t.attachmentCount}개`}
+                                          className="inline-flex items-center gap-0.5 rounded bg-black/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]"
+                                        >
+                                          <Paperclip className="h-2.5 w-2.5" />
+                                          {t.attachmentCount}
+                                        </span>
+                                      )}
                                     </div>
                                     {showMeta.assignee && taskAssignees.length > 0 && (
                                       <div className="flex -space-x-1 shrink-0">
@@ -1179,7 +1191,7 @@ export default function ProjectSpacePage() {
                         </div>
                       )}
 
-                      {(taskMod || t.dueDate || taskAssignees.length > 0) && (
+                      {(taskMod || t.dueDate || taskAssignees.length > 0 || Boolean(t.attachmentCount && t.attachmentCount > 0)) && (
                         <div className="flex items-center justify-between gap-2 text-[10px] text-[#86868b]">
                           <div className="flex items-center gap-1.5 truncate">
                             {taskMod && (
@@ -1201,6 +1213,15 @@ export default function ProjectSpacePage() {
                                   <span>마감: {t.dueDate}</span>
                                 );
                               })()}
+                            {Boolean(t.attachmentCount && t.attachmentCount > 0) && (
+                              <span
+                                title={`첨부파일 ${t.attachmentCount}개`}
+                                className="inline-flex items-center gap-0.5 rounded bg-black/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-[#6e6e73]"
+                              >
+                                <Paperclip className="h-2.5 w-2.5" />
+                                {t.attachmentCount}
+                              </span>
+                            )}
                           </div>
                           {taskAssignees.length > 0 && (
                             <div className="flex -space-x-1 shrink-0">
