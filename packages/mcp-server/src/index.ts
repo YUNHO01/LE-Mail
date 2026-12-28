@@ -258,6 +258,21 @@ async function main() {
   );
 
   server.registerResource(
+    'desk_rfp_workflow_skill',
+    'lemail://desk/rfp-workflow-skill',
+    {
+      title: 'LEMail Desk RFP 제안 준비 및 수주 후 프로젝트 전환 워크플로우 스킬',
+      description: '제안요청서(RFP) 분석, Fit-Gap·조견표·제안서 초안 작성 및 수주 후 PM/개발 전환 표준 절차(SKILL.md)',
+      mimeType: 'text/markdown',
+    },
+    async (uri) => {
+      return {
+        contents: [{ uri: uri.href, mimeType: 'text/markdown', text: loadBundledDeskSkill('desk-rfp-proposal') }],
+      };
+    },
+  );
+
+  server.registerResource(
     'calendar_today',
     'lemail://calendar/today',
     {
@@ -2027,6 +2042,26 @@ async function main() {
             content: {
               type: 'text',
               text: loadBundledDeskSkill('desk-ops-meeting'),
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerPrompt(
+    'desk_rfp_proposal_workflow',
+    {
+      description: 'LEMail Desk RFP 분석, 제안 준비 보드 등록·초안 작성 및 수주 후 PM/개발 전환 표준 워크플로우 지침을 불러옵니다.',
+    },
+    async () => {
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: loadBundledDeskSkill('desk-rfp-proposal'),
             },
           },
         ],

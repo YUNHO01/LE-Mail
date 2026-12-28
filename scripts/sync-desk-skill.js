@@ -25,6 +25,13 @@ const skills = [
       path.join(rootDir, 'packages', 'mcp-server', 'skills', 'desk-ops-meeting', 'SKILL.md'),
     ],
   },
+  {
+    name: 'desk-rfp-proposal',
+    targets: [
+      path.join(rootDir, 'apps', 'api', 'src', 'assets', 'desk-rfp-proposal-skill.md'),
+      path.join(rootDir, 'packages', 'mcp-server', 'skills', 'desk-rfp-proposal', 'SKILL.md'),
+    ],
+  },
 ];
 
 for (const skill of skills) {
