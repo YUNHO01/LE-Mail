@@ -4223,6 +4223,85 @@ pub async fn upload_attachment(
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachFromDriveDeskDto {
+    pub drive_item_ids: Vec<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/desk/tasks/{task_id}/attachments/from-drive",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    params(("task_id" = String, Path, description = "업무 ID")),
+    request_body = AttachFromDriveDeskDto,
+    responses((status = 201, description = "드라이브 파일 업무 첨부 완료", body = Vec<DeskTaskAttachmentDto>))
+)]
+pub async fn upload_attachments_from_drive(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<AttachFromDriveDeskDto>,
+) -> Result<(StatusCode, Json<Vec<DeskTaskAttachmentDto>>), AppError> {
+    if body.drive_item_ids.is_empty() {
+        return Err(AppError::BadRequest("첨부할 드라이브 파일을 선택하세요.".to_string()));
+    }
+    if body.drive_item_ids.len() > 20 {
+        return Err(AppError::BadRequest("한 번에 최대 20개의 드라이브 파일만 첨부할 수 있습니다.".to_string()));
+    }
+
+    let project_id: String = sqlx::query_scalar("SELECT `project_id` FROM `desk_tasks` WHERE `id` = ?")
+        .bind(&task_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let role = resolve_project_role(&state, &project_id, &user).await?;
+    require_write_role(&role)?;
+    require_project_not_archived(&state, &project_id).await?;
+
+    let mut loaded_files = Vec::with_capacity(body.drive_item_ids.len());
+    let mut total_bytes: i64 = 0;
+    for item_id in &body.drive_item_ids {
+        let trimmed = item_id.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let file = crate::routes::drive::load_drive_file_for_user(&state, &user, trimmed).await?;
+        if file.bytes.len() > 25 * 1024 * 1024 {
+            return Err(AppError::BadRequest(format!(
+                "{}: 파일 크기가 최대 허용 용량(25 MB)을 초과했습니다.",
+                file.name
+            )));
+        }
+        total_bytes = total_bytes.saturating_add(i64::try_from(file.bytes.len()).unwrap_or(i64::MAX));
+        loaded_files.push(file);
+    }
+
+    if loaded_files.is_empty() {
+        return Err(AppError::BadRequest("유효한 드라이브 파일이 없습니다.".to_string()));
+    }
+
+    crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, total_bytes).await?;
+
+    let mut created = Vec::with_capacity(loaded_files.len());
+    for file in loaded_files {
+        let dto = save_task_attachment_bytes(
+            &state,
+            &user.tenant_id,
+            &user.id,
+            &task_id,
+            &file.name,
+            &file.mime_type,
+            &file.bytes,
+        )
+        .await?;
+        created.push(dto);
+    }
+
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
 pub struct DeskAttachmentPayload {
     pub task_id: String,
     pub file_name: String,

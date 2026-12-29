@@ -197,6 +197,7 @@ pub async fn create_calendar_event_linked(
 /// 외부 참석자(사내 임직원이 아닌 주소록/직접 입력 참석자)에 대해 방문 초대를 자동 생성합니다.
 pub async fn create_visitor_invites_for_external_attendees(
     pool: &MySqlPool,
+    crypto: &crate::crypto::CryptoService,
     tenant_id: &str,
     host_user_id: &str,
     facility_id: &str,
@@ -262,23 +263,39 @@ pub async fn create_visitor_invites_for_external_attendees(
             continue;
         }
 
-        // 주소록에서 연락처/회사 보완 조회
-        let contact_row = sqlx::query(
-            "SELECT `name`, `phone`, `company` FROM `contact` WHERE `user_id` = ? AND LOWER(`email`) = LOWER(?) LIMIT 1",
+        // 주소록에서 연락처/회사 보완 조회 (암호화된 email/name/phone 복호화 매칭)
+        let contact_rows = sqlx::query(
+            "SELECT `name`, `email`, `phone`, `company` FROM `contact` WHERE `user_id` = ? AND `email` IS NOT NULL AND `email` != ''",
         )
         .bind(host_user_id)
-        .bind(email)
-        .fetch_optional(pool)
+        .fetch_all(pool)
         .await
-        .ok()
-        .flatten();
+        .unwrap_or_default();
+
+        let contact_match = contact_rows.into_iter().find_map(|r| {
+            let raw_em: Option<String> = r.try_get("email").ok().flatten();
+            let dec_em = raw_em
+                .as_deref()
+                .map(|v| crypto.decrypt(v).unwrap_or_else(|_| v.to_string()))
+                .unwrap_or_default();
+            if dec_em.trim().eq_ignore_ascii_case(email) {
+                let raw_name: String = r.try_get("name").unwrap_or_default();
+                let dec_name = crypto.decrypt(&raw_name).unwrap_or(raw_name);
+                let raw_phone: Option<String> = r.try_get("phone").ok().flatten();
+                let dec_phone = raw_phone.map(|v| crypto.decrypt(&v).unwrap_or(v));
+                let company: Option<String> = r.try_get("company").ok().flatten();
+                Some((dec_name, dec_phone, company))
+            } else {
+                None
+            }
+        });
 
         let resolved_name = if !att.name.trim().is_empty() {
             att.name.trim().to_string()
         } else {
-            contact_row
+            contact_match
                 .as_ref()
-                .and_then(|r| r.try_get::<String, _>("name").ok())
+                .map(|(n, _, _)| n.clone())
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| email.split('@').next().unwrap_or("방문자").to_string())
         };
@@ -289,9 +306,9 @@ pub async fn create_visitor_invites_for_external_attendees(
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .or_else(|| {
-                contact_row
+                contact_match
                     .as_ref()
-                    .and_then(|r| r.try_get::<Option<String>, _>("phone").ok().flatten())
+                    .and_then(|(_, p, _)| p.clone())
                     .filter(|s| !s.trim().is_empty())
             })
             .unwrap_or_else(|| "미입력".to_string());
@@ -301,12 +318,7 @@ pub async fn create_visitor_invites_for_external_attendees(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
-            .or_else(|| {
-                contact_row
-                    .as_ref()
-                    .and_then(|r| r.try_get::<Option<String>, _>("company").ok().flatten())
-                    .filter(|s| !s.trim().is_empty())
-            });
+            .or_else(|| contact_match.as_ref().and_then(|(_, _, c)| c.clone()));
 
         let req_id = uuid::Uuid::new_v4().to_string();
         let qr_token_id = uuid::Uuid::new_v4().simple().to_string();

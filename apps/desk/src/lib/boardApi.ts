@@ -137,6 +137,18 @@ export const boardApi = {
       body: JSON.stringify(payload),
     }),
 
+  attachFromDrive: (
+    boardId: string,
+    payload: {
+      driveItemIds: string[];
+      postId?: string | null;
+    },
+  ) =>
+    request<BoardAttachmentDto[]>(`/boards/${boardId}/attachments/from-drive`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getAttachmentUrl: (boardId: string, attachmentId: string) =>
     `/api/boards/${boardId}/attachments/${attachmentId}`,
 

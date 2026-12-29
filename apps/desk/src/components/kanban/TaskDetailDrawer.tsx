@@ -22,6 +22,7 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  HardDrive,
 } from 'lucide-react';
 import type {
   DeskCycleDto,
@@ -33,6 +34,7 @@ import type {
   DeskTaskChangeDto,
   DeskTaskCommentDto,
   DeskTaskDto,
+  DriveItem,
   DeskTaskKind,
   DeskTaskKindDto,
   DeskTaskRelationsSummaryDto,
@@ -43,6 +45,7 @@ import {
   isPreviewableAttachment,
   type AttachmentPreviewTarget,
 } from '../common/AttachmentPreviewModal';
+import { DriveFilePickerModal } from '../common/DriveFilePickerModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { KIND_LABELS, PRIORITY_LABELS } from '../../lib/labels';
 import { SelectDropdown } from '../common/SelectDropdown';
@@ -127,6 +130,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   const [savingComment, setSavingComment] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
   const [dragOverFile, setDragOverFile] = useState(false);
   const [editorHeight, setEditorHeight] = useState<number>(600);
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
@@ -414,6 +418,24 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       };
       reader.readAsDataURL(file);
     } catch {
+      setUploading(false);
+    }
+  };
+
+  const handleAttachFromDrive = async (items: DriveItem[]) => {
+    if (!task || items.length === 0) return;
+    setUploading(true);
+    try {
+      const uploadedList = await deskApi.attachFromDrive(
+        task.id,
+        items.map((i) => i.id),
+      );
+      setAttachments((prev) => {
+        const next = [...uploadedList, ...prev];
+        onUpdated({ ...task, attachmentCount: next.length });
+        return next;
+      });
+    } finally {
       setUploading(false);
     }
   };
@@ -1574,6 +1596,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                       <Paperclip className="h-3.5 w-3.5 text-[#6e6e73]" />
                       <span>{uploading ? '업로드 중...' : '파일 첨부'}</span>
                     </button>
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => setDrivePickerOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-2xs hover:bg-sky-100 disabled:opacity-50 transition"
+                    >
+                      <HardDrive className="h-3.5 w-3.5 text-sky-600" />
+                      <span>드라이브 파일 첨부</span>
+                    </button>
                     <span className="text-xs text-[#86868b]">
                       또는 여기에 파일을 끌어다 놓으세요 (최대 25 MB)
                     </span>
@@ -1833,6 +1864,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         </div>
       )}
       <AttachmentPreviewModal target={attPreview} onClose={() => setAttPreview(null)} />
+      <DriveFilePickerModal
+        isOpen={drivePickerOpen}
+        onClose={() => setDrivePickerOpen(false)}
+        onConfirm={handleAttachFromDrive}
+        description="선택한 드라이브 파일이 업무 첨부파일로 복사되어 등록됩니다. (파일당 최대 25 MB)"
+      />
     </>
   );
 };

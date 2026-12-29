@@ -849,38 +849,35 @@ pub async fn upload_single_file(
     ))
 }
 
-#[utoipa::path(
-    get,
-    path = "/api/drive/files/{id}/download",
-    tag = "Drive",
-    security(("bearerAuth" = [])),
-    params(("id" = String, Path, description = "드라이브 파일 ID")),
-    responses(
-        (status = 200, description = "드라이브 파일 다운로드")
-    )
-)]
-pub async fn download_drive_file(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Path(id): Path<String>,
-) -> Result<impl IntoResponse, AppError> {
+pub struct LoadedDriveFile {
+    pub name: String,
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// 드라이브 파일 읽기 권한을 검증하고 파일 메타데이터 및 바이트를 로드합니다.
+pub async fn load_drive_file_for_user(
+    state: &AppState,
+    user: &AuthUser,
+    item_id: &str,
+) -> Result<LoadedDriveFile, AppError> {
     let row = sqlx::query(
         "SELECT `owner_id`, `scope`, `item_type`, `name`, `storage_key`, `mime_type`
          FROM `drive_items`
          WHERE `id` = ? AND `tenant_id` = ? AND `trashed_at` IS NULL LIMIT 1",
     )
-    .bind(&id)
+    .bind(item_id)
     .bind(&user.tenant_id)
     .fetch_optional(&state.db)
     .await?;
 
     let Some(r) = row else {
-        return Err(AppError::NotFound("파일을 찾을 수 없습니다.".to_string()));
+        return Err(AppError::NotFound("드라이브 파일을 찾을 수 없습니다.".to_string()));
     };
 
     let item_type: String = r.try_get("item_type").unwrap_or_default();
     if item_type != "FILE" {
-        return Err(AppError::BadRequest("폴더는 직접 다운로드할 수 없습니다.".to_string()));
+        return Err(AppError::BadRequest("폴더는 직접 첨부하거나 다운로드할 수 없습니다.".to_string()));
     }
 
     let owner_id: String = r.try_get("owner_id").unwrap_or_default();
@@ -889,13 +886,13 @@ pub async fn download_drive_file(
         let shared = sqlx::query(
             "SELECT 1 FROM `drive_shares` WHERE `item_id` = ? AND `tenant_id` = ? AND `target_id` = ? LIMIT 1",
         )
-        .bind(&id)
+        .bind(item_id)
         .bind(&user.tenant_id)
         .bind(&user.id)
         .fetch_optional(&state.db)
         .await?;
         if shared.is_none() {
-            return Err(AppError::Forbidden("파일 다운로드 권한이 없습니다.".to_string()));
+            return Err(AppError::Forbidden("드라이브 파일 접근 권한이 없습니다.".to_string()));
         }
     }
 
@@ -913,6 +910,34 @@ pub async fn download_drive_file(
 
     let storage = state.storage_service().await;
     let bytes = storage.get_object(&storage_key).await?;
+
+    Ok(LoadedDriveFile {
+        name,
+        mime_type,
+        bytes,
+    })
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/drive/files/{id}/download",
+    tag = "Drive",
+    security(("bearerAuth" = [])),
+    params(("id" = String, Path, description = "드라이브 파일 ID")),
+    responses(
+        (status = 200, description = "드라이브 파일 다운로드")
+    )
+)]
+pub async fn download_drive_file(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, AppError> {
+    let LoadedDriveFile {
+        name,
+        mime_type,
+        bytes,
+    } = load_drive_file_for_user(&state, &user, &id).await?;
 
     let mut headers = HeaderMap::new();
     if let Ok(ct) = HeaderValue::from_str(&mime_type) {

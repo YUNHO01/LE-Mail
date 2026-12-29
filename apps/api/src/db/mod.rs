@@ -369,18 +369,18 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `id` VARCHAR(36) PRIMARY KEY,
     `user_id` VARCHAR(36) NOT NULL,
     `group_id` VARCHAR(36) NULL,
-    `name` VARCHAR(100) NOT NULL,
-    `email` VARCHAR(255) NULL,
-    `phone` VARCHAR(50) NULL,
+    `name` TEXT NOT NULL,
+    `email` TEXT NULL,
+    `phone` VARCHAR(512) NULL,
     `company` VARCHAR(100) NULL,
     `department` VARCHAR(100) NULL,
     `position` VARCHAR(100) NULL,
-    `company_phone` VARCHAR(50) NULL,
+    `company_phone` VARCHAR(512) NULL,
     `company_fax` VARCHAR(50) NULL,
     `mobile_country_code` VARCHAR(10) NULL DEFAULT '+82',
-    `birthday` VARCHAR(20) NULL,
+    `birthday` VARCHAR(512) NULL,
     `postal_code` VARCHAR(20) NULL,
-    `address` VARCHAR(255) NULL,
+    `address` TEXT NULL,
     `address_detail` VARCHAR(255) NULL,
     `website_url` VARCHAR(255) NULL,
     `memo` TEXT NULL,
@@ -388,8 +388,6 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX `idx_c_user` (`user_id`),
-    INDEX `idx_c_user_email` (`user_id`, `email`),
-    INDEX `idx_c_user_name` (`user_id`, `name`),
     INDEX `idx_c_group` (`group_id`),
     CONSTRAINT `fk_c_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_c_group` FOREIGN KEY (`group_id`) REFERENCES `contact_group`(`id`) ON DELETE SET NULL
@@ -1475,6 +1473,14 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `contact_group` ADD INDEX `idx_cg_tenant` (`tenant_id`);",
     "ALTER TABLE `contact` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
     "ALTER TABLE `contact` ADD INDEX `idx_c_tenant` (`tenant_id`);",
+    "ALTER TABLE `contact` DROP INDEX `idx_c_user_email`;",
+    "ALTER TABLE `contact` DROP INDEX `idx_c_user_name`;",
+    "ALTER TABLE `contact` MODIFY COLUMN `name` TEXT NOT NULL;",
+    "ALTER TABLE `contact` MODIFY COLUMN `email` TEXT NULL;",
+    "ALTER TABLE `contact` MODIFY COLUMN `phone` VARCHAR(512) NULL;",
+    "ALTER TABLE `contact` MODIFY COLUMN `company_phone` VARCHAR(512) NULL;",
+    "ALTER TABLE `contact` MODIFY COLUMN `birthday` VARCHAR(512) NULL;",
+    "ALTER TABLE `contact` MODIFY COLUMN `address` TEXT NULL;",
     "ALTER TABLE `calendar` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
     "ALTER TABLE `calendar` ADD INDEX `idx_cal_tenant` (`tenant_id`);",
     "ALTER TABLE `calendar_event` ADD COLUMN `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001' AFTER `id`;",
@@ -1911,6 +1917,90 @@ pub async fn migrate_holiday_api_key_secret(
             .execute(pool)
             .await;
         }
+    }
+}
+
+/// 기존 평문 저장된 주소록 개인정보(name, email, phone, company_phone, birthday, address)를 AES-256-GCM으로 일괄 암호화합니다.
+pub async fn migrate_contact_pii_encryption(
+    pool: &MySqlPool,
+    crypto: &crate::crypto::CryptoService,
+) {
+    let rows = match sqlx::query(
+        "SELECT `id`, `name`, `email`, `phone`, `company_phone`, `birthday`, `address`
+         FROM `contact`",
+    )
+    .fetch_all(pool)
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!("Contact PII encryption migration query failed: {e}");
+            return;
+        }
+    };
+
+    let encrypt_opt = |opt: Option<String>| -> (Option<String>, bool) {
+        match opt {
+            Some(v) => {
+                let trimmed = v.trim();
+                if trimmed.is_empty() || crypto.is_encrypted(trimmed) {
+                    (Some(v), false)
+                } else {
+                    match crypto.encrypt(trimmed) {
+                        Ok(enc) => (Some(enc), true),
+                        Err(e) => {
+                            tracing::warn!("Contact PII encrypt failed: {e}");
+                            (Some(v), false)
+                        }
+                    }
+                }
+            }
+            None => (None, false),
+        }
+    };
+
+    let mut migrated = 0usize;
+    for row in rows {
+        let id: String = row.try_get("id").unwrap_or_default();
+        let name: String = row.try_get("name").unwrap_or_default();
+        let email: Option<String> = row.try_get("email").ok().flatten();
+        let phone: Option<String> = row.try_get("phone").ok().flatten();
+        let company_phone: Option<String> = row.try_get("company_phone").ok().flatten();
+        let birthday: Option<String> = row.try_get("birthday").ok().flatten();
+        let address: Option<String> = row.try_get("address").ok().flatten();
+
+        let (new_name_opt, c_name) = encrypt_opt(Some(name));
+        let (new_email, c_email) = encrypt_opt(email);
+        let (new_phone, c_phone) = encrypt_opt(phone);
+        let (new_cphone, c_cphone) = encrypt_opt(company_phone);
+        let (new_bday, c_bday) = encrypt_opt(birthday);
+        let (new_addr, c_addr) = encrypt_opt(address);
+
+        if c_name || c_email || c_phone || c_cphone || c_bday || c_addr {
+            let new_name = new_name_opt.unwrap_or_default();
+            if sqlx::query(
+                "UPDATE `contact`
+                 SET `name` = ?, `email` = ?, `phone` = ?, `company_phone` = ?, `birthday` = ?, `address` = ?
+                 WHERE `id` = ?",
+            )
+            .bind(&new_name)
+            .bind(&new_email)
+            .bind(&new_phone)
+            .bind(&new_cphone)
+            .bind(&new_bday)
+            .bind(&new_addr)
+            .bind(&id)
+            .execute(pool)
+            .await
+            .is_ok()
+            {
+                migrated += 1;
+            }
+        }
+    }
+
+    if migrated > 0 {
+        tracing::info!("Encrypted PII columns for {migrated} existing contact(s)");
     }
 }
 

@@ -289,6 +289,12 @@ export const deskApi = {
       body: JSON.stringify(body),
     }),
 
+  attachFromDrive: (taskId: string, driveItemIds: string[]) =>
+    request<DeskTaskAttachmentDto[]>(`/desk/tasks/${taskId}/attachments/from-drive`, {
+      method: 'POST',
+      body: JSON.stringify({ driveItemIds }),
+    }),
+
   deleteAttachment: (attachmentId: string) =>
     request<void>(`/desk/attachments/${attachmentId}`, { method: 'DELETE' }),
 

@@ -42,6 +42,7 @@ async fn main() -> anyhow::Result<()> {
     let db_pool = db::create_pool(&cfg.database.connection_url(), cfg.database.pool_size).await?;
     db::sync_schema(&db_pool).await?;
     db::migrate_holiday_api_key_secret(&db_pool, &crypto).await;
+    db::migrate_contact_pii_encryption(&db_pool, &crypto).await;
     services::seed::run_startup_seed(&db_pool, &cfg).await;
 
     match services::license::get_license_status(&db_pool).await {

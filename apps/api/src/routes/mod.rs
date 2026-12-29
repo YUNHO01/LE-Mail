@@ -360,6 +360,7 @@ impl Modify for SecurityAddon {
         board::delete_board_post,
         board::toggle_pin_post,
         board::upload_board_attachment,
+        board::upload_board_attachments_from_drive,
         board::download_board_attachment,
         board::delete_board_attachment,
         board::list_board_comments,
@@ -500,6 +501,7 @@ impl Modify for SecurityAddon {
         desk::delete_cycle,
         desk::delete_label,
         desk::upload_attachment,
+        desk::upload_attachments_from_drive,
         desk::download_attachment,
         desk::import_project_json,
         desk::list_task_kinds,
@@ -630,6 +632,8 @@ impl Modify for SecurityAddon {
         desk::RegisterDeskAttachmentDto,
         desk::DeskUserDto,
         desk::UploadDeskAttachmentDto,
+        desk::AttachFromDriveDeskDto,
+        board::AttachFromDriveBoardDto,
         desk::DeskTaskKindDto,
         desk::BootstrapDeskProjectDto,
         desk::BootstrapDeskTaskKindDto,
@@ -1235,6 +1239,10 @@ pub fn api_router() -> Router<AppState> {
             post(board::upload_board_attachment),
         )
         .route(
+            "/boards/{board_id}/attachments/from-drive",
+            post(board::upload_board_attachments_from_drive),
+        )
+        .route(
             "/boards/{board_id}/attachments/{attachment_id}",
             get(board::download_board_attachment).delete(board::delete_board_attachment),
         )
@@ -1321,6 +1329,10 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/desk/tasks/{task_id}/attachments/upload",
             post(desk::upload_attachment),
+        )
+        .route(
+            "/desk/tasks/{task_id}/attachments/from-drive",
+            post(desk::upload_attachments_from_drive),
         )
         .route(
             "/desk/attachments/{attachment_id}/download",

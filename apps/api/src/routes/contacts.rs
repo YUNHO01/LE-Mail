@@ -1,3 +1,4 @@
+use crate::crypto::CryptoService;
 use crate::error::AppError;
 use crate::middleware::auth::AuthUser;
 use crate::state::AppState;
@@ -86,13 +87,49 @@ pub struct CreateContactGroupDto {
     pub sort_order: Option<i32>,
 }
 
-fn row_to_contact(r: &sqlx::mysql::MySqlRow) -> ContactDto {
+fn encrypt_str(crypto: &CryptoService, val: &str) -> Result<String, AppError> {
+    let trimmed = val.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    crypto.encrypt(trimmed).map_err(AppError::Internal)
+}
+
+fn encrypt_opt(crypto: &CryptoService, val: &Option<String>) -> Result<Option<String>, AppError> {
+    match val {
+        Some(v) => {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                Ok(Some(String::new()))
+            } else {
+                crypto.encrypt(trimmed).map(Some).map_err(AppError::Internal)
+            }
+        }
+        None => Ok(None),
+    }
+}
+
+fn decrypt_str(crypto: &CryptoService, val: &str) -> String {
+    if val.is_empty() {
+        return String::new();
+    }
+    crypto.decrypt(val).unwrap_or_else(|_| val.to_string())
+}
+
+fn decrypt_opt(crypto: &CryptoService, val: Option<String>) -> Option<String> {
+    val.map(|v| decrypt_str(crypto, &v))
+}
+
+fn row_to_contact(r: &sqlx::mysql::MySqlRow, crypto: &CryptoService) -> ContactDto {
+    let raw_name: String = r.try_get("name").unwrap_or_default();
+    let raw_email: Option<String> = r.try_get("email").ok().flatten();
+    let raw_phone: Option<String> = r.try_get("phone").ok().flatten();
     ContactDto {
         id: r.try_get("id").unwrap_or_default(),
         group_id: r.try_get("group_id").ok().flatten(),
-        name: r.try_get("name").unwrap_or_default(),
-        email: r.try_get("email").ok().flatten(),
-        phone: r.try_get("phone").ok().flatten(),
+        name: decrypt_str(crypto, &raw_name),
+        email: decrypt_opt(crypto, raw_email),
+        phone: decrypt_opt(crypto, raw_phone),
         company: r.try_get("company").ok().flatten(),
         department: r.try_get("department").ok().flatten(),
         position: r.try_get("position").ok().flatten(),
@@ -116,12 +153,12 @@ pub async fn list_contacts(
     let page = q.page.unwrap_or(1).max(1);
     let limit = q.limit.unwrap_or(50).clamp(1, 10000);
     let offset = (page - 1) * limit;
-    let search = q
+    let search_kw = q
         .search
         .as_deref()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{s}%"));
+        .or(q.q.as_deref())
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty());
 
     let gid_raw = q.group_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let (group_filter, starred_override, ungrouped_only) = match gid_raw {
@@ -130,35 +167,6 @@ pub async fn list_contacts(
         Some("ungrouped") => (None, q.starred, true),
         Some(other) => (Some(other), q.starred, false),
     };
-
-    let mut count_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
-        "SELECT COUNT(*) FROM `contact` WHERE `user_id` = ",
-    );
-    count_qb.push_bind(&user.id);
-    if ungrouped_only {
-        count_qb.push(" AND `group_id` IS NULL");
-    } else if let Some(gf) = group_filter {
-        count_qb.push(" AND `group_id` = ");
-        count_qb.push_bind(gf);
-    }
-    if let Some(st) = starred_override {
-        count_qb.push(" AND `is_starred` = ");
-        count_qb.push_bind(st);
-    }
-    if let Some(ref pat) = search {
-        count_qb.push(" AND (`name` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(" OR `email` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(" OR `phone` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(" OR `company` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(" OR `department` LIKE ");
-        count_qb.push_bind(pat);
-        count_qb.push(")");
-    }
-    let total: i64 = count_qb.build_query_scalar().fetch_one(&state.db).await?;
 
     let mut list_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
         "SELECT * FROM `contact` WHERE `user_id` = ",
@@ -174,26 +182,46 @@ pub async fn list_contacts(
         list_qb.push(" AND `is_starred` = ");
         list_qb.push_bind(st);
     }
-    if let Some(ref pat) = search {
-        list_qb.push(" AND (`name` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(" OR `email` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(" OR `phone` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(" OR `company` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(" OR `department` LIKE ");
-        list_qb.push_bind(pat);
-        list_qb.push(")");
-    }
-    list_qb.push(" ORDER BY `is_starred` DESC, `name` ASC LIMIT ");
-    list_qb.push_bind(limit);
-    list_qb.push(" OFFSET ");
-    list_qb.push_bind(offset);
     let rows = list_qb.build().fetch_all(&state.db).await?;
 
-    let items: Vec<ContactDto> = rows.iter().map(row_to_contact).collect();
+    let mut all_items: Vec<ContactDto> = rows
+        .iter()
+        .map(|r| row_to_contact(r, &state.crypto))
+        .filter(|c| {
+            let Some(ref kw) = search_kw else {
+                return true;
+            };
+            c.name.to_lowercase().contains(kw)
+                || c.email
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(kw))
+                    .unwrap_or(false)
+                || c.phone
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(kw))
+                    .unwrap_or(false)
+                || c.company
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(kw))
+                    .unwrap_or(false)
+                || c.department
+                    .as_deref()
+                    .map(|s| s.to_lowercase().contains(kw))
+                    .unwrap_or(false)
+        })
+        .collect();
+
+    all_items.sort_by(|a, b| {
+        b.is_starred
+            .cmp(&a.is_starred)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let total = all_items.len() as i64;
+    let start = (offset as usize).min(all_items.len());
+    let end = (start + limit as usize).min(all_items.len());
+    let items: Vec<ContactDto> = all_items.into_iter().skip(start).take(end - start).collect();
     let total_pages = ((total as f64) / (limit as f64)).ceil() as i64;
     Ok(Json(serde_json::json!({
         "items": items,
@@ -451,20 +479,9 @@ pub async fn search_contacts(
     let contact_fut = sqlx::query(
         "SELECT `id`, `name`, `email`, `phone`, `company`, `department`, `position`
          FROM `contact`
-         WHERE `user_id` = ? AND `email` IS NOT NULL AND `email` != ''
-           AND (`name` LIKE ? OR `email` LIKE ? OR `company` LIKE ? OR `department` LIKE ? OR `phone` LIKE ?)
-         ORDER BY CASE WHEN `name` LIKE ? OR `email` LIKE ? THEN 0 ELSE 1 END, `name` ASC
-         LIMIT ?",
+         WHERE `user_id` = ? AND `email` IS NOT NULL AND `email` != ''",
     )
     .bind(&user.id)
-    .bind(&pattern)
-    .bind(&pattern)
-    .bind(&pattern)
-    .bind(&pattern)
-    .bind(&pattern)
-    .bind(&prefix_pattern)
-    .bind(&prefix_pattern)
-    .bind(fetch_limit)
     .fetch_all(&state.db);
 
     let user_sql = format!(
@@ -531,11 +548,33 @@ pub async fn search_contacts(
     }
 
     for r in contact_rows {
-        let email: String = r.try_get::<Option<String>, _>("email").ok().flatten().unwrap_or_default();
-        if email.is_empty() || !seen_emails.insert(email.to_lowercase()) {
+        let raw_email = r.try_get::<Option<String>, _>("email").ok().flatten().unwrap_or_default();
+        let email = decrypt_str(&state.crypto, &raw_email);
+        if email.is_empty() {
             continue;
         }
-        let name: String = r.try_get("name").unwrap_or_default();
+        let raw_name: String = r.try_get("name").unwrap_or_default();
+        let name = decrypt_str(&state.crypto, &raw_name);
+        let phone = decrypt_opt(&state.crypto, r.try_get("phone").ok().flatten());
+        let company: Option<String> = r.try_get("company").ok().flatten();
+        let department: Option<String> = r.try_get("department").ok().flatten();
+        let matched = name.to_lowercase().contains(&kw_lower)
+            || email.to_lowercase().contains(&kw_lower)
+            || phone
+                .as_deref()
+                .map(|s| s.to_lowercase().contains(&kw_lower))
+                .unwrap_or(false)
+            || company
+                .as_deref()
+                .map(|s| s.to_lowercase().contains(&kw_lower))
+                .unwrap_or(false)
+            || department
+                .as_deref()
+                .map(|s| s.to_lowercase().contains(&kw_lower))
+                .unwrap_or(false);
+        if !matched || !seen_emails.insert(email.to_lowercase()) {
+            continue;
+        }
         let rank = search_relevance_rank(&kw_lower, &name, &email, false);
         ranked.push((
             (rank.0, rank.1, i32::MAX, rank.2),
@@ -543,9 +582,9 @@ pub async fn search_contacts(
                 id: r.try_get("id").unwrap_or_default(),
                 name,
                 email,
-                phone: r.try_get("phone").ok().flatten(),
-                company: r.try_get("company").ok().flatten(),
-                department: r.try_get("department").ok().flatten(),
+                phone,
+                company,
+                department,
                 position: r.try_get("position").ok().flatten(),
                 job_title: None,
                 source: "CONTACT".to_string(),
@@ -616,18 +655,12 @@ pub async fn check_emails(
         let visible_tenants =
             crate::services::org_sharing::get_visible_tenant_ids(&state.db, &user.tenant_id).await?;
 
+        let unique_set: std::collections::HashSet<String> = unique_lower.iter().cloned().collect();
         let mut contact_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
-            "SELECT `id`, LOWER(`email`) AS email_lower FROM `contact` WHERE `user_id` = ",
+            "SELECT `id`, `email` FROM `contact` WHERE `user_id` = ",
         );
         contact_qb.push_bind(&user.id);
-        contact_qb.push(" AND LOWER(`email`) IN (");
-        {
-            let mut sep = contact_qb.separated(", ");
-            for em in &unique_lower {
-                sep.push_bind(em);
-            }
-            sep.push_unseparated(")");
-        }
+        contact_qb.push(" AND `email` IS NOT NULL AND `email` != ''");
 
         let mut company_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
             "SELECT LOWER(`email`) AS email_lower FROM `user` WHERE `tenant_id` IN (",
@@ -654,8 +687,11 @@ pub async fn check_emails(
         )?;
 
         for r in contact_rows {
-            if let (Ok(id), Ok(em)) = (r.try_get::<String, _>("id"), r.try_get::<String, _>("email_lower")) {
-                contact_map.entry(em).or_insert(id);
+            if let (Ok(id), Ok(Some(raw_em))) = (r.try_get::<String, _>("id"), r.try_get::<Option<String>, _>("email")) {
+                let em = decrypt_str(&state.crypto, &raw_em).trim().to_lowercase();
+                if !em.is_empty() && unique_set.contains(&em) {
+                    contact_map.entry(em).or_insert(id);
+                }
             }
         }
         for r in company_rows {
@@ -700,6 +736,12 @@ pub async fn create_contact(
     Json(dto): Json<CreateContactDto>,
 ) -> Result<(StatusCode, Json<ContactDto>), AppError> {
     let id = uuid::Uuid::new_v4().to_string();
+    let enc_name = encrypt_str(&state.crypto, &dto.name)?;
+    let enc_email = encrypt_opt(&state.crypto, &dto.email)?;
+    let enc_phone = encrypt_opt(&state.crypto, &dto.phone)?;
+    let enc_company_phone = encrypt_opt(&state.crypto, &dto.company_phone)?;
+    let enc_birthday = encrypt_opt(&state.crypto, &dto.birthday)?;
+    let enc_address = encrypt_opt(&state.crypto, &dto.address)?;
     sqlx::query(
         "INSERT INTO `contact` (`id`, `tenant_id`, `user_id`, `group_id`, `name`, `email`, `phone`, `company`, `department`, `position`, `company_phone`, `company_fax`, `mobile_country_code`, `birthday`, `postal_code`, `address`, `address_detail`, `website_url`, `memo`, `is_starred`)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -708,18 +750,18 @@ pub async fn create_contact(
     .bind(&user.tenant_id)
     .bind(&user.id)
     .bind(&dto.group_id)
-    .bind(dto.name.trim())
-    .bind(&dto.email)
-    .bind(&dto.phone)
+    .bind(&enc_name)
+    .bind(&enc_email)
+    .bind(&enc_phone)
     .bind(&dto.company)
     .bind(&dto.department)
     .bind(&dto.position)
-    .bind(&dto.company_phone)
+    .bind(&enc_company_phone)
     .bind(&dto.company_fax)
     .bind(dto.mobile_country_code.as_deref().unwrap_or("+82"))
-    .bind(&dto.birthday)
+    .bind(&enc_birthday)
     .bind(&dto.postal_code)
-    .bind(&dto.address)
+    .bind(&enc_address)
     .bind(&dto.address_detail)
     .bind(&dto.website_url)
     .bind(&dto.memo)
@@ -731,7 +773,7 @@ pub async fn create_contact(
         .bind(&id)
         .fetch_one(&state.db)
         .await?;
-    Ok((StatusCode::CREATED, Json(row_to_contact(&row))))
+    Ok((StatusCode::CREATED, Json(row_to_contact(&row, &state.crypto))))
 }
 
 #[utoipa::path(
@@ -752,7 +794,7 @@ pub async fn get_contact(
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("연락처를 찾을 수 없습니다.".to_string()))?;
-    Ok(Json(row_to_contact(&row)))
+    Ok(Json(row_to_contact(&row, &state.crypto)))
 }
 
 #[utoipa::path(
@@ -769,6 +811,12 @@ pub async fn update_contact(
     Path(id): Path<String>,
     Json(dto): Json<UpdateContactDto>,
 ) -> Result<Json<ContactDto>, AppError> {
+    let enc_name = encrypt_opt(&state.crypto, &dto.name)?;
+    let enc_email = encrypt_opt(&state.crypto, &dto.email)?;
+    let enc_phone = encrypt_opt(&state.crypto, &dto.phone)?;
+    let enc_company_phone = encrypt_opt(&state.crypto, &dto.company_phone)?;
+    let enc_birthday = encrypt_opt(&state.crypto, &dto.birthday)?;
+    let enc_address = encrypt_opt(&state.crypto, &dto.address)?;
     sqlx::query(
         "UPDATE `contact` SET
             `name` = COALESCE(?, `name`),
@@ -790,19 +838,19 @@ pub async fn update_contact(
             `is_starred` = COALESCE(?, `is_starred`)
          WHERE `id` = ? AND `user_id` = ?",
     )
-    .bind(&dto.name)
-    .bind(&dto.email)
-    .bind(&dto.phone)
+    .bind(&enc_name)
+    .bind(&enc_email)
+    .bind(&enc_phone)
     .bind(&dto.group_id)
     .bind(&dto.company)
     .bind(&dto.department)
     .bind(&dto.position)
-    .bind(&dto.company_phone)
+    .bind(&enc_company_phone)
     .bind(&dto.company_fax)
     .bind(&dto.mobile_country_code)
-    .bind(&dto.birthday)
+    .bind(&enc_birthday)
     .bind(&dto.postal_code)
-    .bind(&dto.address)
+    .bind(&enc_address)
     .bind(&dto.address_detail)
     .bind(&dto.website_url)
     .bind(&dto.memo)
@@ -818,7 +866,7 @@ pub async fn update_contact(
         .fetch_optional(&state.db)
         .await?
         .ok_or_else(|| AppError::NotFound("연락처를 찾을 수 없습니다.".to_string()))?;
-    Ok(Json(row_to_contact(&row)))
+    Ok(Json(row_to_contact(&row, &state.crypto)))
 }
 
 #[utoipa::path(
@@ -1710,40 +1758,64 @@ pub async fn import_contacts(
     let mut skipped = 0usize;
     let mut errors: Vec<String> = Vec::new();
 
+    let existing_rows = sqlx::query(
+        "SELECT `id`, `name`, `email`, `phone` FROM `contact` WHERE `user_id` = ?",
+    )
+    .bind(&user.id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    struct ExistingContactKey {
+        id: String,
+        name: String,
+        email_lower: Option<String>,
+        phone: Option<String>,
+    }
+    let mut existing_keys: Vec<ExistingContactKey> = existing_rows
+        .iter()
+        .map(|r| {
+            let id: String = r.try_get("id").unwrap_or_default();
+            let raw_name: String = r.try_get("name").unwrap_or_default();
+            let raw_email: Option<String> = r.try_get("email").ok().flatten();
+            let raw_phone: Option<String> = r.try_get("phone").ok().flatten();
+            ExistingContactKey {
+                id,
+                name: decrypt_str(&state.crypto, &raw_name),
+                email_lower: decrypt_opt(&state.crypto, raw_email)
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| !s.is_empty()),
+                phone: decrypt_opt(&state.crypto, raw_phone).filter(|s| !s.is_empty()),
+            }
+        })
+        .collect();
+
     for pc in parsed_list {
         // 중복 판별: email 우선 -> (name, phone) -> (name)
         let existing_id: Option<String> = if let Some(ref em) = pc.email {
-            sqlx::query_scalar::<_, String>(
-                "SELECT `id` FROM `contact` WHERE `user_id` = ? AND LOWER(`email`) = ? LIMIT 1",
-            )
-            .bind(&user.id)
-            .bind(em.to_lowercase())
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
+            let em_l = em.trim().to_lowercase();
+            existing_keys
+                .iter()
+                .find(|k| k.email_lower.as_deref() == Some(em_l.as_str()))
+                .map(|k| k.id.clone())
         } else if let Some(ref ph) = pc.phone {
-            sqlx::query_scalar::<_, String>(
-                "SELECT `id` FROM `contact` WHERE `user_id` = ? AND `name` = ? AND `phone` = ? LIMIT 1",
-            )
-            .bind(&user.id)
-            .bind(&pc.name)
-            .bind(ph)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
+            existing_keys
+                .iter()
+                .find(|k| k.name == pc.name && k.phone.as_deref() == Some(ph.as_str()))
+                .map(|k| k.id.clone())
         } else {
-            sqlx::query_scalar::<_, String>(
-                "SELECT `id` FROM `contact` WHERE `user_id` = ? AND `name` = ? LIMIT 1",
-            )
-            .bind(&user.id)
-            .bind(&pc.name)
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
+            existing_keys
+                .iter()
+                .find(|k| k.name == pc.name)
+                .map(|k| k.id.clone())
         };
+
+        let enc_name = encrypt_str(&state.crypto, &pc.name)?;
+        let enc_email = encrypt_opt(&state.crypto, &pc.email)?;
+        let enc_phone = encrypt_opt(&state.crypto, &pc.phone)?;
+        let enc_company_phone = encrypt_opt(&state.crypto, &pc.company_phone)?;
+        let enc_birthday = encrypt_opt(&state.crypto, &pc.birthday)?;
+        let enc_address = encrypt_opt(&state.crypto, &pc.address)?;
 
         if let Some(eid) = existing_id {
             if duplicate_action == "SKIP" {
@@ -1753,18 +1825,18 @@ pub async fn import_contacts(
                 match sqlx::query(
                     "UPDATE `contact` SET `name` = ?, `email` = COALESCE(?, `email`), `phone` = COALESCE(?, `phone`), `company` = COALESCE(?, `company`), `department` = COALESCE(?, `department`), `position` = COALESCE(?, `position`), `company_phone` = COALESCE(?, `company_phone`), `company_fax` = COALESCE(?, `company_fax`), `mobile_country_code` = ?, `birthday` = COALESCE(?, `birthday`), `postal_code` = COALESCE(?, `postal_code`), `address` = COALESCE(?, `address`), `address_detail` = COALESCE(?, `address_detail`), `website_url` = COALESCE(?, `website_url`), `memo` = COALESCE(?, `memo`) WHERE `id` = ?",
                 )
-                .bind(&pc.name)
-                .bind(&pc.email)
-                .bind(&pc.phone)
+                .bind(&enc_name)
+                .bind(&enc_email)
+                .bind(&enc_phone)
                 .bind(&pc.company)
                 .bind(&pc.department)
                 .bind(&pc.position)
-                .bind(&pc.company_phone)
+                .bind(&enc_company_phone)
                 .bind(&pc.company_fax)
                 .bind(&pc.mobile_country_code)
-                .bind(&pc.birthday)
+                .bind(&enc_birthday)
                 .bind(&pc.postal_code)
-                .bind(&pc.address)
+                .bind(&enc_address)
                 .bind(&pc.address_detail)
                 .bind(&pc.website_url)
                 .bind(&pc.memo)
@@ -1780,33 +1852,42 @@ pub async fn import_contacts(
             // KEEP_BOTH: 아래 INSERT 진행
         }
 
+        let new_id = uuid::Uuid::new_v4().to_string();
         match sqlx::query(
             "INSERT INTO `contact` (`id`, `tenant_id`, `user_id`, `group_id`, `name`, `email`, `phone`, `company`, `department`, `position`, `company_phone`, `company_fax`, `mobile_country_code`, `birthday`, `postal_code`, `address`, `address_detail`, `website_url`, `memo`)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&new_id)
         .bind(&user.tenant_id)
         .bind(&user.id)
         .bind(&group_id)
-        .bind(&pc.name)
-        .bind(&pc.email)
-        .bind(&pc.phone)
+        .bind(&enc_name)
+        .bind(&enc_email)
+        .bind(&enc_phone)
         .bind(&pc.company)
         .bind(&pc.department)
         .bind(&pc.position)
-        .bind(&pc.company_phone)
+        .bind(&enc_company_phone)
         .bind(&pc.company_fax)
         .bind(&pc.mobile_country_code)
-        .bind(&pc.birthday)
+        .bind(&enc_birthday)
         .bind(&pc.postal_code)
-        .bind(&pc.address)
+        .bind(&enc_address)
         .bind(&pc.address_detail)
         .bind(&pc.website_url)
         .bind(&pc.memo)
         .execute(&state.db)
         .await
         {
-            Ok(_) => imported += 1,
+            Ok(_) => {
+                existing_keys.push(ExistingContactKey {
+                    id: new_id,
+                    name: pc.name.clone(),
+                    email_lower: pc.email.as_deref().map(|s| s.trim().to_lowercase()),
+                    phone: pc.phone.clone(),
+                });
+                imported += 1;
+            }
             Err(e) => errors.push(format!("{}: {e}", pc.name)),
         }
     }
@@ -1835,26 +1916,26 @@ pub async fn export_contacts(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && s != "all");
 
-    let rows = if let Some(ref gid) = group_id {
+    let mut rows = if let Some(ref gid) = group_id {
         if gid == "starred" {
-            sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? AND `is_starred` = TRUE ORDER BY `name` ASC")
+            sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? AND `is_starred` = TRUE")
                 .bind(&user.id)
                 .fetch_all(&state.db)
                 .await?
         } else if gid == "ungrouped" {
-            sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? AND `group_id` IS NULL ORDER BY `name` ASC")
+            sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? AND `group_id` IS NULL")
                 .bind(&user.id)
                 .fetch_all(&state.db)
                 .await?
         } else {
-            sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? AND `group_id` = ? ORDER BY `name` ASC")
+            sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? AND `group_id` = ?")
                 .bind(&user.id)
                 .bind(gid)
                 .fetch_all(&state.db)
                 .await?
         }
     } else {
-        sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ? ORDER BY `name` ASC")
+        sqlx::query("SELECT * FROM `contact` WHERE `user_id` = ?")
             .bind(&user.id)
             .fetch_all(&state.db)
             .await?
@@ -1862,8 +1943,18 @@ pub async fn export_contacts(
 
     let date_str = chrono::Utc::now().format("%Y%m%d").to_string();
     let get_s = |r: &sqlx::mysql::MySqlRow, col: &str| -> String {
-        r.try_get::<Option<String>, _>(col).ok().flatten().unwrap_or_default()
+        let raw = r.try_get::<Option<String>, _>(col).ok().flatten().unwrap_or_default();
+        if matches!(col, "name" | "email" | "phone" | "company_phone" | "birthday" | "address") {
+            decrypt_str(&state.crypto, &raw)
+        } else {
+            raw
+        }
     };
+    rows.sort_by(|a, b| {
+        get_s(a, "name")
+            .to_lowercase()
+            .cmp(&get_s(b, "name").to_lowercase())
+    });
 
     if format == "vcf" || format == "vcard" {
         let mut vcf = String::new();

@@ -619,6 +619,7 @@ pub async fn create_event(
         if !external_seeds.is_empty() {
             let created_invites = crate::services::cross_sync::create_visitor_invites_for_external_attendees(
                 &state.db,
+                &state.crypto,
                 &user.tenant_id,
                 &user.id,
                 fid,

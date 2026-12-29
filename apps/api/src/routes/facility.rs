@@ -3272,6 +3272,7 @@ pub async fn desk_create_facility_booking(
             .collect();
         let created_invites = crate::services::cross_sync::create_visitor_invites_for_external_attendees(
             &state.db,
+            &state.crypto,
             &user.tenant_id,
             &user.id,
             &booking.facility_id,

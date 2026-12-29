@@ -2537,6 +2537,73 @@ pub fn sanitize_and_validate_filename(raw: &str) -> Result<String, AppError> {
     Ok(cleaned)
 }
 
+async fn save_board_attachment_bytes(
+    state: &AppState,
+    tenant_id: &str,
+    user_id: &str,
+    board_id: &str,
+    post_id: Option<String>,
+    safe_name: String,
+    content_type: String,
+    bytes: &[u8],
+    is_inline: bool,
+) -> Result<BoardAttachmentDto, AppError> {
+    let add_bytes = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+    let id = uuid::Uuid::new_v4().to_string();
+    let obj_key = crate::services::storage::StorageService::tenant_board_attachment_key(
+        tenant_id,
+        board_id,
+        &id,
+        &safe_name,
+    );
+    let storage = state.storage_service().await;
+    let storage_path = storage
+        .put_object(&obj_key, bytes, &content_type)
+        .await?;
+
+    sqlx::query(
+        "INSERT INTO `board_attachments` (
+            `id`, `tenant_id`, `board_id`, `post_id`, `uploader_id`,
+            `filename`, `content_type`, `size_bytes`, `storage_path`, `is_inline`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(tenant_id)
+    .bind(board_id)
+    .bind(&post_id)
+    .bind(user_id)
+    .bind(&safe_name)
+    .bind(&content_type)
+    .bind(add_bytes)
+    .bind(&storage_path)
+    .bind(is_inline)
+    .execute(&state.db)
+    .await?;
+
+    // 저장 확정 시 테넌트 통합 스토리지(service_code = "board") 사용량 증가
+    crate::services::entitlement::adjust_service_storage_usage(
+        state,
+        tenant_id,
+        "board",
+        add_bytes,
+        1,
+    )
+    .await;
+
+    Ok(BoardAttachmentDto {
+        id,
+        tenant_id: tenant_id.to_string(),
+        board_id: board_id.to_string(),
+        post_id,
+        uploader_id: Some(user_id.to_string()),
+        filename: safe_name,
+        content_type,
+        size_bytes: add_bytes,
+        is_inline,
+        created_at: Utc::now().to_rfc3339(),
+    })
+}
+
 #[utoipa::path(
     post,
     path = "/api/boards/{board_id}/attachments",
@@ -2602,17 +2669,108 @@ pub async fn upload_board_attachment(
         .unwrap_or("application/octet-stream")
         .to_string();
 
-    let id = uuid::Uuid::new_v4().to_string();
-    let obj_key = crate::services::storage::StorageService::tenant_board_attachment_key(
+    let post_id = body
+        .post_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let dto = save_board_attachment_bytes(
+        &state,
         &user.tenant_id,
+        &user.id,
         &board_id,
-        &id,
-        &safe_name,
-    );
-    let storage = state.storage_service().await;
-    let storage_path = storage
-        .put_object(&obj_key, &bytes, &content_type)
-        .await?;
+        post_id,
+        safe_name,
+        content_type,
+        &bytes,
+        is_inline,
+    )
+    .await?;
+
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachFromDriveBoardDto {
+    pub drive_item_ids: Vec<String>,
+    pub post_id: Option<String>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/boards/{board_id}/attachments/from-drive",
+    tag = "Board",
+    security(("bearerAuth" = [])),
+    request_body = AttachFromDriveBoardDto,
+    responses((status = 201, description = "드라이브 파일 게시판 첨부 완료", body = Vec<BoardAttachmentDto>))
+)]
+pub async fn upload_board_attachments_from_drive(
+    user: AuthUser,
+    Path(board_id): Path<String>,
+    State(state): State<AppState>,
+    Json(body): Json<AttachFromDriveBoardDto>,
+) -> Result<(StatusCode, Json<Vec<BoardAttachmentDto>>), AppError> {
+    if body.drive_item_ids.is_empty() {
+        return Err(AppError::BadRequest("첨부할 드라이브 파일을 선택하세요.".to_string()));
+    }
+    if body.drive_item_ids.len() > 20 {
+        return Err(AppError::BadRequest("한 번에 최대 20개의 드라이브 파일만 첨부할 수 있습니다.".to_string()));
+    }
+
+    let _ = require_board_permission(&state, &board_id, &user, "write").await?;
+
+    let board_att_row = sqlx::query(
+        "SELECT `allow_attachments`, `max_attachment_size_mb` FROM `boards` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1",
+    )
+    .bind(&board_id)
+    .bind(&user.tenant_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("게시판을 찾을 수 없습니다.".to_string()))?;
+
+    let allow_attachments: bool = board_att_row.try_get("allow_attachments").unwrap_or(true);
+    if !allow_attachments {
+        return Err(AppError::BadRequest(
+            "이 게시판에서는 첨부파일 업로드가 허용되지 않습니다.".to_string(),
+        ));
+    }
+
+    let max_mb: i32 = board_att_row
+        .try_get("max_attachment_size_mb")
+        .unwrap_or(25)
+        .clamp(1, 100);
+    let max_bytes: usize = (max_mb as usize) * 1024 * 1024;
+    let limit_bytes = max_bytes.min(BOARD_MAX_ATTACHMENT_BYTES * 4);
+
+    let mut prepared = Vec::with_capacity(body.drive_item_ids.len());
+    let mut total_bytes: i64 = 0;
+    for item_id in &body.drive_item_ids {
+        let trimmed = item_id.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let file = crate::routes::drive::load_drive_file_for_user(&state, &user, trimmed).await?;
+        let safe_name = sanitize_and_validate_filename(&file.name)?;
+        if file.bytes.is_empty() {
+            return Err(AppError::BadRequest(format!("{safe_name}: 빈 파일은 첨부할 수 없습니다.")));
+        }
+        if file.bytes.len() > limit_bytes {
+            return Err(AppError::BadRequest(format!(
+                "{safe_name}: 첨부파일 최대 허용 용량({max_mb}MB)을 초과했습니다."
+            )));
+        }
+        total_bytes = total_bytes.saturating_add(i64::try_from(file.bytes.len()).unwrap_or(i64::MAX));
+        prepared.push((safe_name, file.mime_type, file.bytes));
+    }
+
+    if prepared.is_empty() {
+        return Err(AppError::BadRequest("유효한 드라이브 파일이 없습니다.".to_string()));
+    }
+
+    crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, total_bytes).await?;
 
     let post_id = body
         .post_id
@@ -2621,50 +2779,24 @@ pub async fn upload_board_attachment(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    sqlx::query(
-        "INSERT INTO `board_attachments` (
-            `id`, `tenant_id`, `board_id`, `post_id`, `uploader_id`,
-            `filename`, `content_type`, `size_bytes`, `storage_path`, `is_inline`
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&user.tenant_id)
-    .bind(&board_id)
-    .bind(&post_id)
-    .bind(&user.id)
-    .bind(&safe_name)
-    .bind(&content_type)
-    .bind(add_bytes)
-    .bind(&storage_path)
-    .bind(is_inline)
-    .execute(&state.db)
-    .await?;
+    let mut created = Vec::with_capacity(prepared.len());
+    for (safe_name, mime_type, bytes) in prepared {
+        let dto = save_board_attachment_bytes(
+            &state,
+            &user.tenant_id,
+            &user.id,
+            &board_id,
+            post_id.clone(),
+            safe_name,
+            mime_type,
+            &bytes,
+            false,
+        )
+        .await?;
+        created.push(dto);
+    }
 
-    // 저장 확정 시 테넌트 통합 스토리지(service_code = "board") 사용량 증가
-    crate::services::entitlement::adjust_service_storage_usage(
-        &state,
-        &user.tenant_id,
-        "board",
-        add_bytes,
-        1,
-    )
-    .await;
-
-    Ok((
-        StatusCode::CREATED,
-        Json(BoardAttachmentDto {
-            id,
-            tenant_id: user.tenant_id,
-            board_id,
-            post_id,
-            uploader_id: Some(user.id),
-            filename: safe_name,
-            content_type,
-            size_bytes: add_bytes,
-            is_inline,
-            created_at: Utc::now().to_rfc3339(),
-        }),
-    ))
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 #[utoipa::path(

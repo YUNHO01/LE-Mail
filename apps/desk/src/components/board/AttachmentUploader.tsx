@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { AlertCircle, File, Loader2, Paperclip, X } from 'lucide-react';
-import type { BoardAttachmentDto } from '@lemail/shared-types';
+import { AlertCircle, File, HardDrive, Loader2, Paperclip, X } from 'lucide-react';
+import type { BoardAttachmentDto, DriveItem } from '@lemail/shared-types';
 import { BoardApiError, boardApi } from '../../lib/boardApi';
+import { DriveFilePickerModal } from '../common/DriveFilePickerModal';
 
 interface AttachmentUploaderProps {
   boardId: string;
@@ -48,6 +49,7 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadingCount, setUploadingCount] = useState(0);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const visibleAttachments = attachments.filter((a) => !a.isInline);
@@ -94,6 +96,38 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
     }
   };
 
+  const handleAttachFromDrive = async (items: DriveItem[]) => {
+    if (items.length === 0) return;
+    setError(null);
+    const oversized = items.find((item) => item.sizeBytes > maxAttachmentSizeMb * 1024 * 1024);
+    if (oversized) {
+      throw new Error(
+        `${oversized.name}: 파일 크기가 이 게시판의 최대 허용 용량(${maxAttachmentSizeMb} MB)을 초과했습니다.`,
+      );
+    }
+    setUploadingCount((c) => c + items.length);
+    try {
+      const uploadedList = await boardApi.attachFromDrive(boardId, {
+        driveItemIds: items.map((i) => i.id),
+        postId: postId || null,
+      });
+      for (const att of uploadedList) {
+        onAdded(att);
+      }
+    } catch (err) {
+      if (err instanceof BoardApiError && err.status === 403) {
+        const msg =
+          err.message ||
+          '테넌트 스토리지 용량이 초과되어 파일을 업로드할 수 없습니다. 관리자에게 문의해 주세요.';
+        setError(msg);
+        onQuotaError?.(msg);
+      }
+      throw err;
+    } finally {
+      setUploadingCount((c) => Math.max(0, c - items.length));
+    }
+  };
+
   const handleDelete = async (attId: string) => {
     await boardApi.deleteAttachment(boardId, attId);
     onRemoved(attId);
@@ -124,7 +158,7 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
             : 'border-slate-300 bg-slate-50/60 hover:bg-slate-50 text-slate-600'
         }`}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={isUploading}
@@ -137,6 +171,15 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
               <Paperclip className="h-3.5 w-3.5 text-slate-500" />
             )}
             <span>{isUploading ? '파일 처리 중...' : '파일 첨부'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={isUploading}
+            onClick={() => setDrivePickerOpen(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-xs hover:bg-sky-100 disabled:opacity-50 transition"
+          >
+            <HardDrive className="h-3.5 w-3.5 text-sky-600" />
+            <span>드라이브 파일 첨부</span>
           </button>
           <span className="text-xs text-slate-400 hidden sm:inline">
             {isUploading
@@ -198,6 +241,12 @@ export const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
           ))}
         </div>
       )}
+      <DriveFilePickerModal
+        isOpen={drivePickerOpen}
+        onClose={() => setDrivePickerOpen(false)}
+        onConfirm={handleAttachFromDrive}
+        description={`선택한 드라이브 파일이 게시글 첨부파일로 복사되어 등록됩니다. (파일당 최대 ${maxAttachmentSizeMb} MB)`}
+      />
     </div>
   );
 };
