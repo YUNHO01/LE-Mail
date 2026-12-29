@@ -787,6 +787,53 @@ async function main() {
     },
   );
 
+  const taskAttachmentSchema = z.object({
+    filePath: z.string().optional().describe('로컬 파일 경로 (지정 시 파일명·Base64·Content-Type 자동 추출)'),
+    fileName: z.string().optional().describe('첨부파일명 (filePath 미지정 시 필수)'),
+    contentText: z.string().optional().describe('텍스트/마크다운 파일 본문(UTF-8)'),
+    contentBase64: z.string().optional().describe('Base64 인코딩된 이미지/바이너리 본문'),
+    contentType: z.string().optional().describe('MIME 타입 (생략 시 파일 확장자 기준 자동 추론)'),
+  });
+
+  type TaskAttachmentInput = z.infer<typeof taskAttachmentSchema>;
+
+  const resolveAttachmentPayload = (
+    att: TaskAttachmentInput,
+  ):
+    | { ok: true; data: { fileName: string; contentType: string; contentBase64: string } }
+    | { ok: false; error: string } => {
+    let resolvedName = att.fileName?.trim();
+    let resolvedBase64 = att.contentBase64?.trim();
+
+    if (att.filePath && att.filePath.trim()) {
+      const absPath = path.resolve(att.filePath.trim());
+      if (!fs.existsSync(absPath)) {
+        return { ok: false, error: `파일을 찾을 수 없습니다: ${absPath}` };
+      }
+      const buf = fs.readFileSync(absPath);
+      resolvedName = resolvedName || path.basename(absPath);
+      resolvedBase64 = buf.toString('base64');
+    } else if (!resolvedBase64 && att.contentText !== undefined && att.contentText !== '') {
+      resolvedBase64 = Buffer.from(att.contentText, 'utf-8').toString('base64');
+    }
+
+    if (!resolvedName || !resolvedBase64) {
+      return {
+        ok: false,
+        error: 'filePath를 지정하거나, fileName과 함께 contentText 또는 contentBase64를 전달해 주세요.',
+      };
+    }
+
+    return {
+      ok: true,
+      data: {
+        fileName: resolvedName,
+        contentType: att.contentType?.trim() || inferContentType(resolvedName),
+        contentBase64: resolvedBase64,
+      },
+    };
+  };
+
   server.registerTool(
     'desk_bootstrap_project',
     {
@@ -863,6 +910,7 @@ async function main() {
               assigneeIds: z.array(z.string()).optional().describe('담당자 ID 목록 (생략 시 호출자 본인 자동 배정)'),
               blockedByTitles: z.array(z.string()).optional().describe('선행(차단) 업무 제목 목록 — task_relations 자동 등록'),
               relatesToTitles: z.array(z.string()).optional().describe('연관 업무 제목 목록 — task_relations 자동 등록'),
+              attachments: z.array(taskAttachmentSchema).optional().describe('업무 생성 시 함께 등록할 첨부파일/이미지 목록'),
             }),
           )
           .optional(),
@@ -870,7 +918,27 @@ async function main() {
     },
     async (dto) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
-      return jsonResult(await api.request('POST', '/desk/projects/bootstrap', dto));
+      const payload = { ...dto };
+      if (payload.tasks && payload.tasks.length > 0) {
+        const resolvedTasks = [];
+        for (const task of payload.tasks) {
+          if (task.attachments && task.attachments.length > 0) {
+            const resolvedAtts = [];
+            for (const att of task.attachments) {
+              const res = resolveAttachmentPayload(att);
+              if (!res.ok) {
+                return { isError: true, content: [{ type: 'text' as const, text: res.error }] };
+              }
+              resolvedAtts.push(res.data);
+            }
+            resolvedTasks.push({ ...task, attachments: resolvedAtts });
+          } else {
+            resolvedTasks.push(task);
+          }
+        }
+        payload.tasks = resolvedTasks;
+      }
+      return jsonResult(await api.request('POST', '/desk/projects/bootstrap', payload));
     },
   );
 
@@ -977,7 +1045,7 @@ async function main() {
     'desk_create_task',
     {
       description:
-        'Desk 프로젝트에 새 업무를 생성합니다. assigneeIds 생략 시 호출자 본인이 자동 배정되며, kindName/moduleName/labelNames는 미존재 시 자동 생성됩니다.',
+        'Desk 프로젝트에 새 업무를 생성합니다. assigneeIds 생략 시 호출자 본인이 자동 배정되며, kindName/moduleName/labelNames는 미존재 시 자동 생성되고, attachments를 통해 이미지/첨부파일을 함께 등록할 수 있습니다.',
       inputSchema: {
         projectId: z.string().min(1),
         title: z.string().min(1),
@@ -996,16 +1064,28 @@ async function main() {
         blockedByTaskIds: z.array(z.string()).optional().describe('선행(차단) 업무 ID 목록 — task_relations 자동 등록'),
         blocksTaskIds: z.array(z.string()).optional().describe('후행(차단할) 업무 ID 목록 — task_relations 자동 등록'),
         relatesToTaskIds: z.array(z.string()).optional().describe('연관 업무 ID 목록 — task_relations 자동 등록'),
+        attachments: z.array(taskAttachmentSchema).optional().describe('업무 생성 시 함께 등록할 첨부파일/이미지 목록'),
       },
     },
     async ({ projectId, ...dto }) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
-      const payload = { ...dto };
-      if (!payload.assigneeIds || payload.assigneeIds.length === 0) {
+      const payload: Record<string, unknown> = { ...dto };
+      if (!dto.assigneeIds || dto.assigneeIds.length === 0) {
         const myId = await resolveMyUserId();
         if (myId) {
           payload.assigneeIds = [myId];
         }
+      }
+      if (dto.attachments && dto.attachments.length > 0) {
+        const resolvedAtts = [];
+        for (const att of dto.attachments) {
+          const res = resolveAttachmentPayload(att);
+          if (!res.ok) {
+            return { isError: true, content: [{ type: 'text' as const, text: res.error }] };
+          }
+          resolvedAtts.push(res.data);
+        }
+        payload.attachments = resolvedAtts;
       }
       return jsonResult(
         await api.request('POST', `/desk/projects/${encodeURIComponent(projectId)}/tasks`, payload),
@@ -1114,43 +1194,26 @@ async function main() {
     async ({ taskId, filePath, fileName, contentText, contentBase64, contentType }) => {
       if (!(await api.hasScope('mcp:write'))) return scopeDenied('mcp:write');
 
-      let resolvedName = fileName?.trim();
-      let resolvedBase64 = contentBase64?.trim();
-
-      if (filePath && filePath.trim()) {
-        const absPath = path.resolve(filePath.trim());
-        if (!fs.existsSync(absPath)) {
-          return {
-            isError: true,
-            content: [{ type: 'text' as const, text: `파일을 찾을 수 없습니다: ${absPath}` }],
-          };
-        }
-        const buf = fs.readFileSync(absPath);
-        resolvedName = resolvedName || path.basename(absPath);
-        resolvedBase64 = buf.toString('base64');
-      } else if (!resolvedBase64 && contentText !== undefined && contentText !== '') {
-        resolvedBase64 = Buffer.from(contentText, 'utf-8').toString('base64');
-      }
-
-      if (!resolvedName || !resolvedBase64) {
+      const resolved = resolveAttachmentPayload({
+        filePath,
+        fileName,
+        contentText,
+        contentBase64,
+        contentType,
+      });
+      if (!resolved.ok) {
         return {
           isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: 'filePath를 지정하거나, fileName과 함께 contentText 또는 contentBase64를 전달해 주세요.',
-            },
-          ],
+          content: [{ type: 'text' as const, text: resolved.error }],
         };
       }
 
-      const resolvedContentType = contentType?.trim() || inferContentType(resolvedName);
       return jsonResult(
-        await api.request('POST', `/desk/tasks/${encodeURIComponent(taskId)}/attachments/upload`, {
-          fileName: resolvedName,
-          contentType: resolvedContentType,
-          contentBase64: resolvedBase64,
-        }),
+        await api.request(
+          'POST',
+          `/desk/tasks/${encodeURIComponent(taskId)}/attachments/upload`,
+          resolved.data,
+        ),
       );
     },
   );

@@ -21,7 +21,7 @@ export interface DaumPostcodeModalProps {
 }
 
 const DAUM_POSTCODE_SCRIPT_URL =
-  'https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+  'https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
 
 let scriptPromise: Promise<void> | null = null;
 
@@ -162,16 +162,9 @@ export function DaumPostcodeModal({
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-sky-50 flex items-center justify-center text-sky-600">
-              <MapPin className="w-4 h-4" />
-            </div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-bold text-slate-800 text-sm">주소 검색</h3>
-              <span className="text-[11px] font-medium text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-100">
-                Daum 우편번호 서비스
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-sky-600" />
+            <h3 className="font-bold text-slate-800 text-sm">주소 검색</h3>
           </div>
           <button
             type="button"

@@ -230,7 +230,6 @@ export const PostEditorForm: React.FC<PostEditorFormProps> = ({
               style={{ backgroundColor: board.color || '#0071e3' }}
             />
             <span className="font-medium text-[#6e6e73] truncate">{board.name}</span>
-            <span className="hidden sm:inline">· {isEdit ? '기존 게시글 내용을 수정합니다.' : '새로운 게시글을 등록합니다.'}</span>
           </p>
         </div>
       </div>

@@ -241,6 +241,16 @@ pub struct DeskTaskDto {
     pub attachment_count: i64,
 }
 
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDeskTaskAttachmentDto {
+    pub file_name: String,
+    pub content_type: Option<String>,
+    pub content_base64: Option<String>,
+    #[serde(alias = "content")]
+    pub content_text: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateDeskTaskDto {
@@ -261,6 +271,7 @@ pub struct CreateDeskTaskDto {
     pub blocked_by_task_ids: Option<Vec<String>>,
     pub blocks_task_ids: Option<Vec<String>>,
     pub relates_to_task_ids: Option<Vec<String>>,
+    pub attachments: Option<Vec<CreateDeskTaskAttachmentDto>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -1843,6 +1854,17 @@ pub async fn create_task(
         validate_project_assignees(&state, &project_id, assignees).await?;
     }
 
+    let decoded_attachments = decode_task_attachments(&body.attachments)?;
+    if !decoded_attachments.is_empty() {
+        let total_add_bytes: i64 = decoded_attachments
+            .iter()
+            .fold(0i64, |acc, (_, _, bytes)| {
+                acc.saturating_add(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
+            });
+        crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, total_add_bytes)
+            .await?;
+    }
+
     let kind = resolve_or_create_task_kind(
         &state,
         &project_id,
@@ -1963,6 +1985,19 @@ pub async fn create_task(
                 .await;
             return Err(err);
         }
+    }
+
+    for (file_name, content_type, bytes) in decoded_attachments {
+        save_task_attachment_bytes(
+            &state,
+            &user.tenant_id,
+            &user.id,
+            &task_id,
+            &file_name,
+            &content_type,
+            &bytes,
+        )
+        .await?;
     }
 
     let _ = record_task_change(&state, &task_id, &user.id, "생성", "", title).await;
@@ -4004,6 +4039,139 @@ pub async fn delete_label(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub(crate) fn infer_attachment_content_type(file_name: &str) -> &'static str {
+    let ext = file_name
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "md" => "text/markdown; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "html" | "htm" => "text/html; charset=utf-8",
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
+fn decode_task_attachments(
+    attachments: &Option<Vec<CreateDeskTaskAttachmentDto>>,
+) -> Result<Vec<(String, String, Vec<u8>)>, AppError> {
+    let Some(items) = attachments.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let mut decoded = Vec::with_capacity(items.len());
+    for item in items {
+        let file_name = item.file_name.trim().to_string();
+        if file_name.is_empty() {
+            return Err(AppError::BadRequest(
+                "첨부파일명(fileName)은 필수입니다.".to_string(),
+            ));
+        }
+        let raw_base64 = item
+            .content_base64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let raw_text = item
+            .content_text
+            .as_deref()
+            .filter(|s| !s.is_empty());
+
+        let bytes = if let Some(b64) = raw_base64 {
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|_| AppError::BadRequest("잘못된 Base64 파일 데이터입니다.".to_string()))?
+        } else if let Some(text) = raw_text {
+            text.as_bytes().to_vec()
+        } else {
+            return Err(AppError::BadRequest(
+                "첨부파일에는 contentText 또는 contentBase64 중 하나를 반드시 전달해야 합니다."
+                    .to_string(),
+            ));
+        };
+
+        let content_type = item
+            .content_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| infer_attachment_content_type(&file_name).to_string());
+
+        decoded.push((file_name, content_type, bytes));
+    }
+    Ok(decoded)
+}
+
+async fn save_task_attachment_bytes(
+    state: &AppState,
+    tenant_id: &str,
+    uploaded_by: &str,
+    task_id: &str,
+    file_name: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> Result<DeskTaskAttachmentDto, AppError> {
+    let file_size = u64::try_from(bytes.len()).unwrap_or(0);
+    let add_bytes = i64::try_from(file_size).unwrap_or(i64::MAX);
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let safe_name = file_name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let obj_key = crate::services::storage::StorageService::tenant_desk_attachment_key(
+        tenant_id,
+        task_id,
+        &id,
+        &safe_name,
+    );
+    let storage = state.storage_service().await;
+    let storage_path = storage.put_object(&obj_key, bytes, content_type).await?;
+    sqlx::query(
+        "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(tenant_id)
+    .bind(task_id)
+    .bind(uploaded_by)
+    .bind(file_name)
+    .bind(content_type)
+    .bind(file_size)
+    .bind(&storage_path)
+    .execute(&state.db)
+    .await?;
+
+    crate::services::entitlement::adjust_service_storage_usage(
+        state,
+        tenant_id,
+        "desk",
+        add_bytes,
+        1,
+    )
+    .await;
+
+    Ok(DeskTaskAttachmentDto {
+        id,
+        tenant_id: tenant_id.to_string(),
+        task_id: task_id.to_string(),
+        uploaded_by: uploaded_by.to_string(),
+        file_name: file_name.to_string(),
+        content_type: content_type.to_string(),
+        file_size,
+        created_at: Utc::now().to_rfc3339(),
+    })
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadDeskAttachmentDto {
@@ -4038,62 +4206,21 @@ pub async fn upload_attachment(
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(body.content_base64.trim())
         .map_err(|_| AppError::BadRequest("잘못된 Base64 파일 데이터입니다.".to_string()))?;
-    let file_size = u64::try_from(bytes.len()).unwrap_or(0);
-    let add_bytes = i64::try_from(file_size).unwrap_or(i64::MAX);
-
+    let add_bytes = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
     crate::services::entitlement::check_storage_quota(&state, &user.tenant_id, add_bytes).await?;
 
-    let id = uuid::Uuid::new_v4().to_string();
-    let safe_name = body
-        .file_name
-        .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-    let obj_key = crate::services::storage::StorageService::tenant_desk_attachment_key(
-        &user.tenant_id,
-        &task_id,
-        &id,
-        &safe_name,
-    );
-    let storage = state.storage_service().await;
-    let storage_path = storage
-        .put_object(&obj_key, &bytes, &body.content_type)
-        .await?;
-    sqlx::query(
-        "INSERT INTO `desk_task_attachments` (`id`, `tenant_id`, `task_id`, `uploaded_by`, `file_name`, `content_type`, `file_size`, `storage_path`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&user.tenant_id)
-    .bind(&task_id)
-    .bind(&user.id)
-    .bind(&body.file_name)
-    .bind(&body.content_type)
-    .bind(file_size)
-    .bind(&storage_path)
-    .execute(&state.db)
-    .await?;
-
-    crate::services::entitlement::adjust_service_storage_usage(
+    let dto = save_task_attachment_bytes(
         &state,
         &user.tenant_id,
-        "desk",
-        add_bytes,
-        1,
+        &user.id,
+        &task_id,
+        &body.file_name,
+        &body.content_type,
+        &bytes,
     )
-    .await;
+    .await?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(DeskTaskAttachmentDto {
-            id,
-            tenant_id: user.tenant_id,
-            task_id,
-            uploaded_by: user.id,
-            file_name: body.file_name,
-            content_type: body.content_type,
-            file_size,
-            created_at: Utc::now().to_rfc3339(),
-        }),
-    ))
+    Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub struct DeskAttachmentPayload {
@@ -4750,6 +4877,7 @@ pub struct BootstrapDeskTaskItemDto {
     pub assignee_ids: Option<Vec<String>>,
     pub blocked_by_titles: Option<Vec<String>>,
     pub relates_to_titles: Option<Vec<String>>,
+    pub attachments: Option<Vec<CreateDeskTaskAttachmentDto>>,
 }
 
 async fn resolve_or_create_task_kind(
@@ -5216,6 +5344,7 @@ pub async fn bootstrap_project(
                         Some(unresolved_label_names)
                     },
                     assignee_ids,
+                    attachments: t.attachments,
                     ..Default::default()
                 }),
             )
@@ -6981,5 +7110,40 @@ mod tests {
         assert_eq!(wf2["edges"].as_array().unwrap().len(), 1);
 
         env.cleanup().await;
+    }
+
+    #[test]
+    fn decode_task_attachments_validates_and_infers_mime() {
+        use base64::Engine as _;
+        let png_b64 = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n");
+        let parsed: CreateDeskTaskDto = serde_json::from_value(serde_json::json!({
+            "title": "Test",
+            "attachments": [
+                { "fileName": "shot.png", "contentBase64": png_b64 },
+                { "fileName": "note.md", "content": "# Hello" }
+            ]
+        }))
+        .unwrap();
+        let decoded = decode_task_attachments(&parsed.attachments).unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[0].0, "shot.png");
+        assert_eq!(decoded[0].1, "image/png");
+        assert_eq!(decoded[1].0, "note.md");
+        assert_eq!(decoded[1].1, "text/markdown; charset=utf-8");
+        assert_eq!(decoded[1].2, b"# Hello");
+
+        let bad_b64: CreateDeskTaskDto = serde_json::from_value(serde_json::json!({
+            "title": "Bad",
+            "attachments": [{ "fileName": "a.png", "contentBase64": "not-valid-base64!!!" }]
+        }))
+        .unwrap();
+        assert!(decode_task_attachments(&bad_b64.attachments).is_err());
+
+        let missing_body: CreateDeskTaskDto = serde_json::from_value(serde_json::json!({
+            "title": "Empty",
+            "attachments": [{ "fileName": "a.txt" }]
+        }))
+        .unwrap();
+        assert!(decode_task_attachments(&missing_body.attachments).is_err());
     }
 }

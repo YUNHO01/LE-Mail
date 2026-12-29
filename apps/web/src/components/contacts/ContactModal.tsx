@@ -207,14 +207,9 @@ export const ContactModal: React.FC<ContactModalProps> = ({
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
                 <User className="h-4 w-4" />
               </div>
-              <div>
-                <h3 className="text-[14px] font-semibold text-[#1d1d1f]">
-                  {isEditing ? '연락처 수정' : '새 연락처 추가'}
-                </h3>
-                <p className="text-[11px] text-[#86868b]">
-                  {isEditing ? '기존 연락처 정보를 변경합니다.' : '새로운 주소록 연락처를 등록합니다.'}
-                </p>
-              </div>
+              <h3 className="text-[14px] font-semibold text-[#1d1d1f]">
+                {isEditing ? '연락처 수정' : '새 연락처 추가'}
+              </h3>
             </div>
             <button
               type="button"

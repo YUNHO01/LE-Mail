@@ -487,7 +487,7 @@ export default function ProjectSpacePage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="업무 검색..."
+              placeholder={activeTab === 'attachments' ? '첨부파일, 업무 검색...' : '업무 검색...'}
               className="w-40 sm:w-48 rounded-lg border border-black/[0.12] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#0071e3] focus:outline-none focus:ring-2 focus:ring-[#0071e3]/20"
             />
           </div>
@@ -1448,6 +1448,7 @@ export default function ProjectSpacePage() {
 
       {/* 첨부파일 뷰 (목록·보관함 탭과 동일한 2단 분할 · 좌측 목록 + 우측 인라인 뷰어) */}
       {activeTab === 'attachments' && (() => {
+        const q = searchQuery.trim().toLowerCase();
         const filteredAttachments = projectAttachments.filter((att) => {
           const kind = getAttachmentPreviewKind(att.fileName, att.contentType);
           if (attachmentFilter === 'previewable' && !kind) return false;
@@ -1460,7 +1461,14 @@ export default function ProjectSpacePage() {
           ) {
             return false;
           }
-          return true;
+          if (!q) return true;
+          const taskKey = `${project.projectKey}-${att.taskNumber}`.toLowerCase();
+          return (
+            att.fileName.toLowerCase().includes(q) ||
+            att.taskTitle.toLowerCase().includes(q) ||
+            taskKey.includes(q) ||
+            (att.uploadedByName || '').toLowerCase().includes(q)
+          );
         });
 
         const formatBytes = (bytes: number) => {

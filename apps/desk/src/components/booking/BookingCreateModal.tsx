@@ -514,14 +514,9 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071e3]/12 text-[#0071e3]">
               <CalendarCheck2 className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-[14px] font-semibold text-[#1d1d1f]">
-                시설 예약 신청
-              </h2>
-              <p className="text-[11px] text-[#6e6e73]">
-                예약 시간과 목적을 입력해 시설을 신청합니다.
-              </p>
-            </div>
+            <h2 className="text-[14px] font-semibold text-[#1d1d1f]">
+              시설 예약 신청
+            </h2>
           </div>
           <button
             type="button"
@@ -615,8 +610,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
             )}
 
             {/* 1. 제목 카드 */}
-            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+            <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-black/[0.02] text-xs font-semibold text-[#1d1d1f]">
                 <span className="flex items-center gap-1.5">
                   <Calendar className="h-3.5 w-3.5 text-[#0071e3]" />
                   <span>제목 <span className="text-rose-500">*</span></span>
@@ -636,8 +631,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
             </div>
 
             {/* 2. 일정 카드 */}
-            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+            <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-black/[0.02] text-xs font-semibold text-[#1d1d1f]">
                 <span className="flex items-center gap-1.5">
                   <Clock className="h-3.5 w-3.5 text-[#0071e3]" />
                   <span>일정 <span className="text-rose-500">*</span></span>
@@ -696,8 +691,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
             </div>
 
             {/* 3. 시설 카드 */}
-            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+            <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-black/[0.02] text-xs font-semibold text-[#1d1d1f]">
                 <span className="flex items-center gap-1.5">
                   <Building2 className="h-3.5 w-3.5 text-[#0071e3]" />
                   <span>시설 <span className="text-rose-500">*</span></span>
@@ -718,8 +713,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
             </div>
 
             {/* 4. 참석자 카드 */}
-            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+            <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-black/[0.02] text-xs font-semibold text-[#1d1d1f]">
                 <span className="flex items-center gap-1.5">
                   <Users className="h-3.5 w-3.5 text-[#0071e3]" />
                   <span>참석자</span>
@@ -879,8 +874,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
             </div>
 
             {/* 5. 메모 카드 (선택 입력) */}
-            <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+            <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-black/[0.02] text-xs font-semibold text-[#1d1d1f]">
                 <span className="flex items-center gap-1.5">
                   <FileText className="h-3.5 w-3.5 text-[#0071e3]" />
                   <span>메모</span>
@@ -900,8 +895,8 @@ export const BookingCreateModal: React.FC<BookingCreateModalProps> = ({
 
             {/* 6. 기타 카드 (반복 예약) */}
             {selectedFacility?.allowRecurring && (
-              <div className="rounded-2xl border border-black/[0.08] bg-[#f5f5f7]/60 overflow-hidden">
-                <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-white/80 text-xs font-semibold text-[#1d1d1f]">
+              <div className="rounded-2xl border border-black/[0.08] bg-white overflow-hidden">
+                <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.06] bg-black/[0.02] text-xs font-semibold text-[#1d1d1f]">
                   <span className="flex items-center gap-1.5">
                     <Repeat className="h-3.5 w-3.5 text-[#0071e3]" />
                     <span>기타 (반복 예약)</span>

@@ -607,6 +607,7 @@ impl Modify for SecurityAddon {
         desk::CreateDeskLaneDto,
         desk::UpdateDeskLaneDto,
         desk::DeskTaskDto,
+        desk::CreateDeskTaskAttachmentDto,
         desk::CreateDeskTaskDto,
         desk::UpdateDeskTaskDto,
         desk::DeskTaskCommentDto,
