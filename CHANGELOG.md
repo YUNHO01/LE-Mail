@@ -2,6 +2,42 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.7.10](https://github.com/YUNHO01/LE-Mail/compare/v1.7.9...v1.7.10) (2026-12-29)
+
+
+### 📦 Maintenance (유지보수 및 설정)
+
+* add SpannerCG configuration and ignore files ([033eb7e](https://github.com/YUNHO01/LE-Mail/commit/033eb7e505acf000691bed44c947b771eda5fefc))
+
+
+### 🐛 Bug Fixes (버그 수정)
+
+* 링크 관리 수정 ([53ce81d](https://github.com/YUNHO01/LE-Mail/commit/53ce81df983743a24fc73df4fb4992a0e397300d))
+* 설치 가이드 수정 및 아이콘 수정 ([59730c6](https://github.com/YUNHO01/LE-Mail/commit/59730c61d221fb6c52780ab51f35b7fec3bd5e7b))
+* 외부 메일 발송 및 전달 첨부 오류 수정 ([7b44b7a](https://github.com/YUNHO01/LE-Mail/commit/7b44b7a2659d51eb8d681fc04dd9f665d54a1331))
+* 웹푸시 아이콘 수정 및 데스크 내 프로젝트 reload 아이콘 추가 ([b46f78e](https://github.com/YUNHO01/LE-Mail/commit/b46f78eea9e6d079ebff5a717a37ceb41f56dd3c))
+* add database schema, api routes, and desk components for mail and project management ([2811cbc](https://github.com/YUNHO01/LE-Mail/commit/2811cbc59e7a999ae483719b52b8c64f609c94ac))
+* add secure PDF generation script and drive link attachments for web and mobile mail clients ([987f589](https://github.com/YUNHO01/LE-Mail/commit/987f589808e04c6eba1a540d2cd6cdd2c459caf9))
+* add secure PDF generation script with Korean font support and drive attachment handling ([7bdb670](https://github.com/YUNHO01/LE-Mail/commit/7bdb6709686b432048d5a2b426e47e6ae010b90d))
+
+
+### ✨ Features (기능 추가)
+
+* add backend API routes and frontend components for desk project management and kanban boards ([6e63525](https://github.com/YUNHO01/LE-Mail/commit/6e635252d1128d57a49b54541ab6011f7f8c5cfd))
+* add backend desk and mcp routes along with frontend modal and view components ([bfbbe30](https://github.com/YUNHO01/LE-Mail/commit/bfbbe30a74061379f0f9de880755e413197b9bde))
+* add desk backend API routes and frontend task management pages ([251b170](https://github.com/YUNHO01/LE-Mail/commit/251b170281a168cc36d1b4c2e2b0b9bd15b4f151))
+* add desk project configuration for financial security institute groupware proposal ([2bc4901](https://github.com/YUNHO01/LE-Mail/commit/2bc49014ab8d6de1207200608be8f3c69bf913c9))
+* add desk rfp proposal skill and mcp server support ([6fdc05c](https://github.com/YUNHO01/LE-Mail/commit/6fdc05ccbd2b38ed576d8605b04e57253442de77))
+* add distribution packaging script and npm command ([6c8191e](https://github.com/YUNHO01/LE-Mail/commit/6c8191e3e9684c1e55ccfe0e05bad4e9df0eeb00))
+* add drive and mcp routing and server packages ([57a7bc5](https://github.com/YUNHO01/LE-Mail/commit/57a7bc5dd376efa5b0879090a59525b9992ab052))
+* add MCP server routes, push notifications, and packages ([d8f5144](https://github.com/YUNHO01/LE-Mail/commit/d8f5144f478ebc6aeb9e4e13b75e769002bb966e))
+* add package.json for mcp-server package ([ddeba1b](https://github.com/YUNHO01/LE-Mail/commit/ddeba1bacd336b3db740b5e6321fda0d3061bd78))
+* add package.json for mcp-server package ([072a60c](https://github.com/YUNHO01/LE-Mail/commit/072a60c5bd8b254218d69b4d5cc2e542e9ffffff))
+* implement desk product management module and api routes ([2512b21](https://github.com/YUNHO01/LE-Mail/commit/2512b21e10749e448fb3ef5b364e82f1939ee192))
+* implement desk project backend routes and frontend kanban views ([5f985c6](https://github.com/YUNHO01/LE-Mail/commit/5f985c6a56617e2e8c59d9657cf50b1d7fdc7af0))
+* implement desk project management and kanban board API and frontend UI ([511a296](https://github.com/YUNHO01/LE-Mail/commit/511a296252e0b0a79f9514a2e8957fc2a7d9e821))
+* implement desk project management, kanban boards, and task tracking routes and components ([9d91f9c](https://github.com/YUNHO01/LE-Mail/commit/9d91f9cda2b08a1d41c6fb7c89857ff2b4c09ffd))
+
 ### [1.7.9](https://github.com/YUNHO01/LE-Mail/compare/v1.7.8...v1.7.9) (2026-12-21)
 
 

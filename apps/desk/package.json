@@ -1,6 +1,6 @@
 {
   "name": "@lemail/desk",
-  "version": "1.7.9",
+  "version": "1.7.10",
   "private": true,
   "scripts": {
     "predev": "node -e \"try { require('fs').rmSync('.next-dev', { recursive: true, force: true }); } catch (e) {}\"",
@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",
-    "@lemail/shared-types": "1.7.9",
+    "@lemail/shared-types": "1.7.10",
     "@xyflow/react": "13.1.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
