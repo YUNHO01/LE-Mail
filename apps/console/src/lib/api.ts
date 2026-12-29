@@ -300,3 +300,216 @@ export const adminLinksApi = {
       body: JSON.stringify(dto),
     }),
 };
+
+export const adminCompanyInfoApi = {
+  get: () =>
+    fetchApi<import('@lemail/shared-types').CompanySettingsDto>('/admin/company-info'),
+
+  update: (dto: import('@lemail/shared-types').UpdateCompanySettingsDto) =>
+    fetchApi<import('@lemail/shared-types').CompanySettingsDto>('/admin/company-info', {
+      method: 'PUT',
+      body: JSON.stringify(dto),
+    }),
+
+  listAuditLogs: (limit = 50) =>
+    fetchApi<import('@lemail/shared-types').CompanySettingsAuditLogDto[]>(
+      `/admin/company-info/audit-logs?limit=${limit}`,
+    ),
+};
+
+export interface AnnualGrantPreviewItemDto {
+  userId: string;
+  userName: string;
+  departmentName?: string | null;
+  hireDate?: string | null;
+  baseMinutes: number;
+  monthlyMinutes: number;
+  carryOverMinutes: number;
+  totalMinutes: number;
+  alreadyExists: boolean;
+}
+
+export interface LeaveAdjustmentDto {
+  id: string;
+  userId: string;
+  userName?: string | null;
+  leaveYear: number;
+  deltaMinutes: number;
+  reason: string;
+  actorUserId: string;
+  createdAt: string;
+}
+
+export const adminLeaveApi = {
+  getPolicy: () =>
+    fetchApi<import('@lemail/shared-types').LeavePolicyDto>('/admin/leave/policy'),
+
+  updatePolicy: (dto: import('@lemail/shared-types').UpdateLeavePolicyDto) =>
+    fetchApi<import('@lemail/shared-types').LeavePolicyDto>('/admin/leave/policy', {
+      method: 'PUT',
+      body: JSON.stringify(dto),
+    }),
+
+  listTypes: (params?: { activeOnly?: boolean; payType?: string; deductPool?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.activeOnly) qs.set('activeOnly', 'true');
+    if (params?.payType) qs.set('payType', params.payType);
+    if (params?.deductPool) qs.set('deductPool', params.deductPool);
+    const q = qs.toString();
+    return fetchApi<import('@lemail/shared-types').LeaveTypeDto[]>(
+      `/leave/types${q ? `?${q}` : ''}`,
+    );
+  },
+
+  createType: (dto: import('@lemail/shared-types').CreateLeaveTypeDto) =>
+    fetchApi<import('@lemail/shared-types').LeaveTypeDto>('/admin/leave/types', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  updateType: (id: string, dto: import('@lemail/shared-types').UpdateLeaveTypeDto) =>
+    fetchApi<import('@lemail/shared-types').LeaveTypeDto>(`/admin/leave/types/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    }),
+
+  deleteType: (id: string) =>
+    fetchApi<{ success: boolean; id: string }>(`/admin/leave/types/${id}`, {
+      method: 'DELETE',
+    }),
+
+  listBalances: (params: {
+    year: number;
+    departmentId?: string;
+    unassigned?: boolean;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams({ year: String(params.year) });
+    if (params.departmentId) qs.set('departmentId', params.departmentId);
+    if (params.unassigned) qs.set('unassigned', 'true');
+    if (params.search) qs.set('search', params.search);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    return fetchApi<import('@lemail/shared-types').PaginatedLeaveBalancesResponse>(
+      `/admin/leave/balances?${qs.toString()}`,
+    );
+  },
+
+  exportBalancesCsv: async (params: {
+    year: number;
+    departmentId?: string;
+    unassigned?: boolean;
+    search?: string;
+  }) => {
+    const qs = new URLSearchParams({ year: String(params.year) });
+    if (params.departmentId) qs.set('departmentId', params.departmentId);
+    if (params.unassigned) qs.set('unassigned', 'true');
+    if (params.search) qs.set('search', params.search);
+    const token =
+      typeof window !== 'undefined' ? localStorage.getItem('admin_token') : null;
+    const base = process.env.NEXT_PUBLIC_API_URL || '';
+    const res = await fetch(`${base}/api/admin/leave/balances/export?${qs.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error('CSV 다운로드 실패');
+    return res.blob();
+  },
+
+  previewAnnualGrants: (dto: { leaveYear: number; userIds?: string[] }) =>
+    fetchApi<AnnualGrantPreviewItemDto[]>('/admin/leave/annual-grants/preview', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  generateAnnualGrants: (dto: {
+    leaveYear: number;
+    userIds?: string[];
+    overwrite?: boolean;
+  }) =>
+    fetchApi<{ leaveYear: number; processedCount: number; periodStart: string; periodEnd: string }>(
+      '/admin/leave/annual-grants/generate',
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      },
+    ),
+
+  createAdjustment: (dto: import('@lemail/shared-types').CreateLeaveAdjustmentDto) =>
+    fetchApi<LeaveAdjustmentDto>('/admin/leave/adjustments', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  listAdjustments: (params?: { userId?: string; year?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.userId) qs.set('userId', params.userId);
+    if (params?.year) qs.set('year', String(params.year));
+    const q = qs.toString();
+    return fetchApi<LeaveAdjustmentDto[]>(`/admin/leave/adjustments${q ? `?${q}` : ''}`);
+  },
+
+  createCompGrant: (
+    dto: import('@lemail/shared-types').CreateLeaveCompGrantDto & { noExpiry?: boolean },
+  ) =>
+    fetchApi<import('@lemail/shared-types').LeaveCompGrantDto>('/admin/leave/comp-grants', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  listCompGrants: (userId?: string) =>
+    fetchApi<import('@lemail/shared-types').LeaveCompGrantDto[]>(
+      `/admin/leave/comp-grants${userId ? `?userId=${encodeURIComponent(userId)}` : ''}`,
+    ),
+
+  listUsages: (params?: {
+    year?: number;
+    departmentId?: string;
+    userId?: string;
+    status?: string;
+    payType?: string;
+    deductPool?: string;
+    sourceType?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.year) qs.set('year', String(params.year));
+    if (params?.departmentId) qs.set('departmentId', params.departmentId);
+    if (params?.userId) qs.set('userId', params.userId);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.payType) qs.set('payType', params.payType);
+    if (params?.deductPool) qs.set('deductPool', params.deductPool);
+    if (params?.sourceType) qs.set('sourceType', params.sourceType);
+    const q = qs.toString();
+    return fetchApi<import('@lemail/shared-types').LeaveUsageDto[]>(
+      `/leave/usages${q ? `?${q}` : ''}`,
+    );
+  },
+
+  previewUsage: (dto: import('@lemail/shared-types').LeaveUsagePreviewRequestDto) =>
+    fetchApi<import('@lemail/shared-types').LeaveUsagePreviewResponseDto>(
+      '/leave/usages/preview',
+      {
+        method: 'POST',
+        body: JSON.stringify(dto),
+      },
+    ),
+
+  createUsage: (dto: import('@lemail/shared-types').CreateLeaveUsageDto) =>
+    fetchApi<import('@lemail/shared-types').LeaveUsageDto>('/leave/usages', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  cancelUsage: (id: string, reason?: string) =>
+    fetchApi<import('@lemail/shared-types').LeaveUsageDto>(`/leave/usages/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  batchAdjust: (dto: import('@lemail/shared-types').BatchLeaveAdjustDto) =>
+    fetchApi<import('@lemail/shared-types').BatchLeaveAdjustResultDto>('/admin/leave/batch-adjust', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+};

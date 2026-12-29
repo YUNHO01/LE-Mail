@@ -43,6 +43,7 @@ pub struct UserItemDto {
     pub phone: Option<String>,
     pub mobile: Option<String>,
     pub employment_status: String,
+    pub hire_date: Option<String>,
     pub use_signature: bool,
     pub signature_html: Option<String>,
     pub last_login_at: Option<String>,
@@ -77,6 +78,7 @@ pub struct CreateUserDto {
     pub phone: Option<String>,
     pub mobile: Option<String>,
     pub employment_status: Option<String>,
+    pub hire_date: Option<String>,
     pub send_welcome_mail: Option<bool>,
 }
 
@@ -97,6 +99,7 @@ pub struct UpdateUserDto {
     pub phone: Option<String>,
     pub mobile: Option<String>,
     pub employment_status: Option<String>,
+    pub hire_date: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -165,6 +168,11 @@ fn row_to_user_dto(row: &sqlx::mysql::MySqlRow) -> UserItemDto {
         employment_status: row
             .try_get("employment_status")
             .unwrap_or_else(|_| "ACTIVE".to_string()),
+        hire_date: row
+            .try_get::<Option<chrono::NaiveDate>, _>("hire_date")
+            .ok()
+            .flatten()
+            .map(|d| d.format("%Y-%m-%d").to_string()),
         use_signature: row.try_get("use_signature").unwrap_or(false),
         signature_html: row.try_get("signature_html").ok().flatten(),
         last_login_at: dt_to_iso(row.try_get("last_login_at").ok().flatten()),
@@ -746,10 +754,17 @@ pub async fn create_user(
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("ACTIVE");
+    let hire_date = match dto.hire_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(
+            chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+                .map_err(|_| AppError::BadRequest("입사일(hireDate)은 YYYY-MM-DD 형식이어야 합니다.".to_string()))?,
+        ),
+        None => None,
+    };
 
     sqlx::query(
-        "INSERT INTO `user` (`id`, `tenant_id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`, `preferred_language`, `timezone`, `employee_id`, `department_id`, `position`, `job_title`, `phone`, `mobile`, `employment_status`)
-         VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO `user` (`id`, `tenant_id`, `email`, `password_hash`, `name`, `role`, `is_active`, `mailbox_quota_mb`, `preferred_language`, `timezone`, `employee_id`, `department_id`, `position`, `job_title`, `phone`, `mobile`, `employment_status`, `hire_date`)
+         VALUES (?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&user_id)
     .bind(tenant_id)
@@ -767,6 +782,7 @@ pub async fn create_user(
     .bind(&dto.phone)
     .bind(&dto.mobile)
     .bind(employment_status)
+    .bind(hire_date)
     .execute(&state.db)
     .await?;
 
@@ -1042,6 +1058,23 @@ pub async fn update_user(
     .bind(&id)
     .execute(&state.db)
     .await?;
+
+    if let Some(ref raw_hire_date) = dto.hire_date {
+        let trimmed = raw_hire_date.trim();
+        let parsed_hire_date: Option<chrono::NaiveDate> = if trimmed.is_empty() {
+            None
+        } else {
+            Some(
+                chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
+                    .map_err(|_| AppError::BadRequest("입사일(hireDate)은 YYYY-MM-DD 형식이어야 합니다.".to_string()))?,
+            )
+        };
+        sqlx::query("UPDATE `user` SET `hire_date` = ? WHERE `id` = ?")
+            .bind(parsed_hire_date)
+            .bind(&id)
+            .execute(&state.db)
+            .await?;
+    }
 
     if let Some(active) = dto.is_active {
         let _ = sqlx::query("UPDATE `mailbox` SET `is_active` = ? WHERE `email` = ?")

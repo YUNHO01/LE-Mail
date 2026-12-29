@@ -1806,6 +1806,34 @@ pub async fn list_tasks(
 }
 
 #[utoipa::path(
+    get,
+    path = "/api/desk/tasks/{task_id}",
+    tag = "Desk",
+    security(("bearerAuth" = [])),
+    responses((status = 200, description = "업무 단건 조회", body = DeskTaskDto))
+)]
+pub async fn get_task(
+    user: AuthUser,
+    Path(task_id): Path<String>,
+    State(state): State<AppState>,
+) -> Result<Json<DeskTaskDto>, AppError> {
+    let row = sqlx::query(
+        "SELECT t.*, p.project_key FROM `desk_tasks` t INNER JOIN `desk_projects` p ON p.id = t.project_id WHERE t.id = ? LIMIT 1",
+    )
+    .bind(&task_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    let project_id: String = row.get("project_id");
+    let _ = resolve_project_role(&state, &project_id, &user).await?;
+    let mut list = hydrate_tasks(&state, vec![row]).await?;
+    let dto = list
+        .pop()
+        .ok_or_else(|| AppError::NotFound("업무를 찾을 수 없습니다.".to_string()))?;
+    Ok(Json(dto))
+}
+
+#[utoipa::path(
     post,
     path = "/api/desk/projects/{id}/tasks",
     tag = "Desk",

@@ -40,7 +40,7 @@ import {
   OrgRankDto,
   OrgTitleDto,
 } from '@lemail/shared-types';
-import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown, ToggleSwitch } from '@/components/common';
+import { PageHeader, SearchInput, TableUtilityButtons, SelectDropdown, ToggleSwitch, DatePicker } from '@/components/common';
 import { DepartmentTreeSelect } from '@/components/common/DepartmentTreeSelect';
 import { DepartmentTreePanel, DepartmentTreePanelHandle } from '@/components/org/DepartmentTreePanel';
 import { exportTableToExcel } from '@/lib/excel';
@@ -129,6 +129,7 @@ export default function UsersManagementPage() {
     position: string;
     jobTitle: string;
     phone: string;
+    hireDate: string;
     sendWelcomeMail: boolean;
   }>({
     localPart: '',
@@ -144,6 +145,7 @@ export default function UsersManagementPage() {
     position: '',
     jobTitle: '',
     phone: '',
+    hireDate: '',
     sendWelcomeMail: true,
   });
 
@@ -161,6 +163,7 @@ export default function UsersManagementPage() {
     jobTitle: string;
     phone: string;
     employmentStatus: EmploymentStatus;
+    hireDate: string;
     password?: string;
   }>({
     name: '',
@@ -175,6 +178,7 @@ export default function UsersManagementPage() {
     jobTitle: '',
     phone: '',
     employmentStatus: 'ACTIVE',
+    hireDate: '',
     password: '',
   });
 
@@ -450,6 +454,7 @@ export default function UsersManagementPage() {
       position: '',
       jobTitle: '',
       phone: '',
+      hireDate: '',
       sendWelcomeMail: true,
     });
     setIsCreateModalOpen(true);
@@ -498,6 +503,7 @@ export default function UsersManagementPage() {
           position: createForm.position.trim() || null,
           jobTitle: createForm.jobTitle.trim() || null,
           phone: createForm.phone.trim() || null,
+          hireDate: createForm.hireDate.trim() || null,
           sendWelcomeMail: createForm.sendWelcomeMail,
         }),
       });
@@ -544,6 +550,7 @@ export default function UsersManagementPage() {
       jobTitle: target.jobTitle || '',
       phone: target.phone || '',
       employmentStatus: target.employmentStatus || 'ACTIVE',
+      hireDate: target.hireDate || '',
       password: '',
     });
     setIsEditModalOpen(true);
@@ -582,6 +589,7 @@ export default function UsersManagementPage() {
         jobTitle: editForm.jobTitle.trim() || null,
         phone: editForm.phone.trim() || null,
         employmentStatus: editForm.employmentStatus,
+        hireDate: editForm.hireDate.trim(),
       };
 
       if (editForm.password && editForm.password.trim().length >= 6) {
@@ -1533,6 +1541,21 @@ export default function UsersManagementPage() {
                             className="h-9 flex-1 min-w-0 rounded-xl border border-slate-300 px-3 text-xs outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
                           />
                         </div>
+
+                        <div className="px-4 py-2.5 flex items-center gap-3">
+                          <span className="text-slate-500 w-20 shrink-0 font-medium">입사일</span>
+                          <div className="flex-1 min-w-0">
+                            <DatePicker
+                              value={createForm.hireDate}
+                              onChange={(val) =>
+                                setCreateForm({ ...createForm, hireDate: val })
+                              }
+                              placeholder="입사일 선택 (YYYY-MM-DD)"
+                              size="sm"
+                              allowClear
+                            />
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1827,6 +1850,21 @@ export default function UsersManagementPage() {
                             }
                             size="sm"
                             fullWidth
+                          />
+                        </div>
+                      </div>
+
+                      <div className="px-4 py-2.5 flex items-center gap-3">
+                        <span className="text-slate-500 w-20 shrink-0 font-medium">입사일</span>
+                        <div className="flex-1 min-w-0">
+                          <DatePicker
+                            value={editForm.hireDate}
+                            onChange={(val) =>
+                              setEditForm({ ...editForm, hireDate: val })
+                            }
+                            placeholder="입사일 선택 (YYYY-MM-DD)"
+                            size="sm"
+                            allowClear
                           />
                         </div>
                       </div>

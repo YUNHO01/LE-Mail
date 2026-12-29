@@ -117,7 +117,7 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 
 1. **자료 수집 및 요구사항 분석**
    - 사용자 프롬프트, 기존 코드베이스, 참고 문서/웹 자료를 수집하여 제품 목표, 핵심 사용자 시나리오, 기술 스택, 비기능 요구사항을 정리합니다.
-   - **기존 앱 UI/컴포넌트 사전 분석 필수**: 프론트엔드 UI가 포함된 경우 반드시 대상 앱(Console/Desk/Web 등)의 기존 동급 화면 레이아웃(예: Desk `booking`·`board`의 좌측 목록 + 우측 상세 2-Pane 구조, Console `facilities`의 3:7 Master-Detail·테이블 카드 규격)과 공통 UI 컴포넌트(`SelectDropdown`, `DatePicker`, `ToggleSwitch`, `QuillEditor`, `ConsoleModal` 등)를 직접 탐색해, 블루프린트와 각 태스크의 `대상 파일 / 영역`에 **참조할 기존 파일 경로**를 명시합니다.
+   - **기존 앱 UI/컴포넌트 사전 분석 필수**: 프론트엔드 UI가 포함된 경우 반드시 대상 앱(Console/Desk/Web 등)의 기존 동급 화면 레이아웃(예: Desk `booking`·`board`의 좌측 목록 + 우측 상세 2-Pane 구조, Console `users`·`leave`의 단일 카드 + `TableUtilityButtons` 1단 툴바 + 2단 검색·필터 바 + `pageSize = 10` 하단 페이지네이션 규격)과 공통 UI 컴포넌트(`SearchInput`, `SelectDropdown`, `DatePicker`, `DepartmentTreePanel`, `ToggleSwitch`, `QuillEditor`, `ConsoleModal` 등)를 직접 탐색해, 블루프린트와 각 태스크의 `대상 파일 / 영역`에 **참조할 기존 파일 경로**를 명시합니다.
 2. **블루프린트(설계 계획서) 작성 및 사용자 승인**
    - 바로 Desk에 등록하지 않고, 먼저 아래 항목이 담긴 구조화된 블루프린트를 사용자에게 제시하고 승인을 받습니다.
      - 프로젝트명, 프로젝트 키(영문 대문자 1~5자), 개요
@@ -145,12 +145,12 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 ### 1단계: 컨텍스트 로드 및 동시성 가드
 1. 워크스페이스에서 `.agent/desk-project-<projectKey>.json`을 읽습니다. 파일이 없으면 기존 `.agent/desk-project.json` 또는 `desk_list_projects` + `desk_get_project_context`로 프로젝트를 찾아 매핑을 확인합니다.
 2. **`구현중` 레인 선점 확인(중복 실행 방지)**:
-   - `desk_list_tasks(projectId, laneId=lanes.inProgress)`를 조회합니다.
+   - `desk_list_tasks(projectId, laneId=lanes.inProgress, compact=true)`를 조회합니다.
    - 이미 `구현중` 레인에 업무가 남아 있다면, 이전 실행이 진행 중이거나 비정상 중단된 상태입니다.
      - 주기적 폴링(`/schedule` 등) 실행 중이라면 중복 충돌 방지를 위해 즉시 종료합니다.
      - 사용자의 수동 대화형 실행이라면 해당 업무를 이어서 재개할지 확인합니다.
 3. **전체 업무 상태 맵 로드**:
-   - `desk_list_tasks(projectId)`로 프로젝트의 전체 활성 업무를 조회해 `PROJ-N` → `laneId` / `status` 매핑 테이블을 만듭니다 (`Depends-On` 검증용).
+   - `desk_list_tasks(projectId, compact=true, limit=200)`로 프로젝트의 전체 활성 업무를 경량 조회해 `PROJ-N` → `laneId` / `status` 매핑 테이블을 만듭니다 (`Depends-On` 검증 및 대용량 응답 방지용).
 
 ### 2단계: 실행 대상 선별 및 정렬
 1. `laneId === lanes.ready` (`구현대기`)인 업무만 필터링합니다. 대상이 없으면 "구현대기 레인에 처리할 업무가 없습니다."를 보고하고 종료합니다.
@@ -166,15 +166,17 @@ LEMail Desk의 업무 본문은 `QuillEditor`(HTML 웹편집기)로 렌더링되
 선택한 업무 1건에 대해 아래 절차를 수행한 뒤, 2단계로 돌아가 남은 `구현대기` 업무를 연속 처리합니다.
 
 1. **선점 및 시작 기록**:
-   - `desk_get_task_detail(projectId, taskId)`를 **반드시** 호출해 최신 본문, **사용자 댓글(`comments`)**, 첨부파일을 모두 읽습니다 (`projectId`와 `taskId` 모두 필수).
+   - `desk_get_task_detail(taskId, projectId)`를 호출해 최신 본문, **사용자 댓글(`comments`)**, 첨부파일을 모두 읽습니다 (`projectId`는 선택값).
    - `[Antigravity]` 접두어가 없는 사용자 댓글(추가 요구사항·보완 지시·제약 조건)이 있으면 본문과 함께 최우선 구현 요구사항으로 반영합니다.
-   - `desk_update_task(taskId, laneId=lanes.inProgress)`로 `구현중` 레인으로 이동합니다.
+   - `desk_move_task_lane` 또는 `desk_update_task(taskId, laneId=lanes.inProgress)`로 `구현중` 레인으로 이동하며, **이동 응답에 포함된 최신 `notes`를 다시 확인**하여 사용자가 직전에 추가·수정한 지시사항이 누락되지 않도록 합니다.
    - `desk_add_task_comment(taskId, "🤖 [Antigravity] 구현을 시작합니다.")`를 남깁니다.
 2. **구현 및 검증**:
    - 업무 본문(`상세 요구사항`, `인수 조건`)과 **댓글에 추가된 사용자 지시사항**을 빠짐없이 반영하여 코드를 작성·수정합니다.
    - **산출물 문서 첨부 (해당 시)**: 조사 보고서, 아키텍처/API 명세, 설계 문서 등 별도 문서 산출물이 생성된 경우 `desk_upload_task_attachment(taskId, fileName="<KEY-N>_<안전한_제목>.md", contentText=...)` (또는 로컬 파일 `filePath`)로 해당 업무의 첨부파일에 직접 업로드합니다.
-   - **UI 일관성 준수**: UI 태스크 구현 시 임의의 새 스타일을 만들지 않고, 태스크에 명시된 참조 화면(또는 동일 앱 내 동급 기능 화면)의 레이아웃·여백·색상 토큰·공통 컴포넌트를 그대로 재사용해 기존 화면과 100% 일관되게 구현합니다.
-   - `## 검증 방법` 및 프로젝트 표준 빌드/린트/테스트 명령을 실행하여 통과 여부를 확인합니다.
+   - **UI 일관성 및 백엔드 표준 준수**:
+     - UI 태스크 구현 시 임의의 새 스타일을 만들지 않고, 태스크에 명시된 참조 화면(또는 동일 앱 내 동급 기능 화면)의 레이아웃·여백·색상 토큰·공통 컴포넌트를 그대로 재사용해 기존 화면과 100% 일관되게 구현합니다.
+     - `apps/api`(Rust/Axum/SQLx + MySQL)에서 `SUM()` 집계 쿼리 결과를 `i64`로 디코딩할 때는 MySQL `DECIMAL` 타입 불일치를 방지하기 위해 반드시 `CAST(COALESCE(SUM(...), 0) AS SIGNED)`를 사용합니다.
+   - `## 검증 방법` 및 프로젝트 표준 빌드/린트/테스트 명령을 실행하여 통과 여부를 확인합니다. 모노레포 변경 시 공유 타입(`yarn --cwd packages/shared-types build`) → API(`cargo check --manifest-path apps/api/Cargo.toml`) → 프론트엔드(`yarn --cwd apps/console build` 등) 순서로 검증하며, **동일 대상 파일을 수정하는 연속 태스크가 `구현대기`에 함께 등록된 경우 순차 구현 후 최종 빌드·타입검사를 통합 실행**할 수 있습니다.
    - 실패 시 최대 `execution.maxRetries`(기본 2회)까지 원인을 수정하고 재검증합니다.
 3. **성공 처리**:
    - 업무 `notes`의 `인수 조건 (Acceptance Criteria)` 섹션에서 검증이 완료된 항목의 미체크(`☐` 또는 `[ ]`)를 체크(`☑` 또는 `[x]`)로 갱신한 뒤 `desk_update_task(taskId, notes=..., laneId=lanes.review)`를 호출해 `리뷰/QA` 레인으로 이동합니다.

@@ -61,6 +61,21 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         label: '직급/직책 관리',
         icon: Award,
       },
+      {
+        href: '/company-info',
+        label: '기본 정보 관리',
+        icon: Building2,
+      },
+      {
+        href: '/leave',
+        label: '연차 관리',
+        icon: CalendarDays,
+      },
+      {
+        href: '/leave-types',
+        label: '연차(휴가) 유형 관리',
+        icon: ClipboardList,
+      },
     ],
   },
   {

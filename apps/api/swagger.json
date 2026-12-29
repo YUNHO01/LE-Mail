@@ -423,6 +423,92 @@
         ]
       }
     },
+    "/api/admin/company-info": {
+      "get": {
+        "tags": [
+          "CompanyInfo"
+        ],
+        "operationId": "get_company_info",
+        "responses": {
+          "200": {
+            "description": "회사 기본정보 및 회계/근무 기준 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanySettingsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "CompanyInfo"
+        ],
+        "operationId": "update_company_info",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCompanySettingsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "회사 기본정보 및 회계/근무 기준 저장",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanySettingsDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/company-info/audit-logs": {
+      "get": {
+        "tags": [
+          "CompanyInfo"
+        ],
+        "operationId": "list_company_info_audit_logs",
+        "responses": {
+          "200": {
+            "description": "회사 기본정보 변경 감사 로그 목록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompanySettingsAuditLogDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/drive/summary": {
       "get": {
         "tags": [
@@ -1612,6 +1698,436 @@
         "responses": {
           "200": {
             "description": "공휴일 수정"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/adjustments": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "list_leave_adjustments",
+        "responses": {
+          "200": {
+            "description": "연차 수동 조정 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeaveAdjustmentDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "create_leave_adjustment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLeaveAdjustmentDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "연차 수동 가감 조정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveAdjustmentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/annual-grants/generate": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "generate_annual_grants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnualGrantBatchRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "연도별 연차 일괄 생성/부여"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/annual-grants/preview": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "preview_annual_grants",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnualGrantBatchRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "연도별 연차 자동 산정 미리보기",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AnnualGrantPreviewItemDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/balances": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "list_admin_leave_balances",
+        "responses": {
+          "200": {
+            "description": "전사/부서별 연차·대체휴가 현황 목록 (페이지네이션)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedLeaveBalancesResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/balances/export": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "export_admin_leave_balances_csv",
+        "responses": {
+          "200": {
+            "description": "연차·대체휴가 현황 CSV 다운로드"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/batch-adjust": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "batch_adjust_leave",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchLeaveAdjustDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "연차·대체휴가 부여 및 사용 일괄 조정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchLeaveAdjustResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/comp-grants": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "list_comp_grants",
+        "responses": {
+          "200": {
+            "description": "대체휴가 부여 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeaveCompGrantDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "create_comp_grant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLeaveCompGrantDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "대체휴가(보상휴가) 부여",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveCompGrantDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/policy": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "get_leave_policy",
+        "responses": {
+          "200": {
+            "description": "연차/대체휴가 기본 정책 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeavePolicyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "update_leave_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeavePolicyDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "연차/대체휴가 기본 정책 저장",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeavePolicyDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/types": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "create_leave_type",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLeaveTypeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "휴가 유형 등록",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveTypeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/leave/types/{id}": {
+      "delete": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "delete_leave_type",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "휴가 유형 삭제"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "update_leave_type",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeaveTypeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "휴가 유형 수정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveTypeDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3562,6 +4078,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BoardAttachmentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/boards/{board_id}/attachments/from-drive": {
+      "post": {
+        "tags": [
+          "Board"
+        ],
+        "operationId": "upload_board_attachments_from_drive",
+        "parameters": [
+          {
+            "name": "board_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachFromDriveBoardDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "드라이브 파일 게시판 첨부 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BoardAttachmentDto"
+                  }
                 }
               }
             }
@@ -7724,6 +8288,55 @@
         ]
       }
     },
+    "/api/desk/tasks/{task_id}/attachments/from-drive": {
+      "post": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "upload_attachments_from_drive",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "description": "업무 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachFromDriveDeskDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "드라이브 파일 업무 첨부 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeskTaskAttachmentDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/desk/tasks/{task_id}/attachments/upload": {
       "post": {
         "tags": [
@@ -9903,6 +10516,325 @@
             }
           }
         }
+      }
+    },
+    "/api/leave/types": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "list_leave_types",
+        "responses": {
+          "200": {
+            "description": "휴가 유형 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeaveTypeDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/usages": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "list_leave_usages",
+        "responses": {
+          "200": {
+            "description": "연차·대체휴가 사용 내역 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LeaveUsageDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "create_leave_usage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLeaveUsageDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "연차·대체휴가 사용 등록 (또는 결재 가차감 RESERVED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveUsageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/usages/by-ref/{externalRefId}/cancel": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "cancel_leave_usage_by_ref",
+        "parameters": [
+          {
+            "name": "externalRefId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelLeaveUsageDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "외부 참조ID(결재문서ID) 기준 휴가 사용 취소 및 원복",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveUsageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/usages/by-ref/{externalRefId}/confirm": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "confirm_leave_usage_by_ref",
+        "parameters": [
+          {
+            "name": "externalRefId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "외부 참조ID(결재문서ID) 기준 휴가 사용 확정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveUsageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/usages/preview": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "preview_leave_usage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveUsagePreviewRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "휴가 사용 실차감 및 잔여/중복 사전 검증",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveUsagePreviewResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/usages/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "cancel_leave_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelLeaveUsageDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "휴가 사용 취소 및 잔여 일수 원복",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveUsageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/usages/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "confirm_leave_usage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "예약(가차감) 휴가 사용 확정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaveUsageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/leave/users/{userId}/balance": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "get_user_leave_balance",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "사용자별 연차·대체휴가 잔여 현황 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLeaveBalanceDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/license/public": {
@@ -13709,6 +14641,116 @@
           }
         }
       },
+      "AnnualBalanceSummaryDto": {
+        "type": "object",
+        "required": [
+          "grantedMinutes",
+          "adjustedMinutes",
+          "usedMinutes",
+          "reservedMinutes",
+          "remainingMinutes"
+        ],
+        "properties": {
+          "adjustedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "grantedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reservedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "usedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AnnualGrantBatchRequestDto": {
+        "type": "object",
+        "required": [
+          "leaveYear"
+        ],
+        "properties": {
+          "leaveYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "overwrite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "userIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AnnualGrantPreviewItemDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "userName",
+          "baseMinutes",
+          "monthlyMinutes",
+          "carryOverMinutes",
+          "totalMinutes",
+          "alreadyExists"
+        ],
+        "properties": {
+          "alreadyExists": {
+            "type": "boolean"
+          },
+          "baseMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "carryOverMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "departmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hireDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "monthlyMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": "string"
+          }
+        }
+      },
       "ApproveFacilityBookingRequest": {
         "type": "object",
         "properties": {
@@ -13717,6 +14759,40 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "AttachFromDriveBoardDto": {
+        "type": "object",
+        "required": [
+          "driveItemIds"
+        ],
+        "properties": {
+          "driveItemIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "postId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AttachFromDriveDeskDto": {
+        "type": "object",
+        "required": [
+          "driveItemIds"
+        ],
+        "properties": {
+          "driveItemIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -13755,6 +14831,170 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "BatchLeaveAdjustDto": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "deltaMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "departmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grantedMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "leaveTypeId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaveYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "multiplier": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "noExpiry": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "overrideMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "workDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workedMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "BatchLeaveAdjustErrorItemDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "userName",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchLeaveAdjustResultDto": {
+        "type": "object",
+        "required": [
+          "totalTargets",
+          "succeededCount",
+          "skippedCount",
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchLeaveAdjustErrorItemDto"
+            }
+          },
+          "skippedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "succeededCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalTargets": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -14650,6 +15890,15 @@
               "type": "string"
             }
           },
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CreateDeskTaskAttachmentDto"
+            }
+          },
           "blockedByTitles": {
             "type": [
               "array",
@@ -14948,6 +16197,23 @@
           }
         }
       },
+      "CancelLeaveUsageDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ChangePasswordDto": {
         "type": "object",
         "required": [
@@ -14990,6 +16256,161 @@
             },
             "propertyNames": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "CompBalanceSummaryDto": {
+        "type": "object",
+        "required": [
+          "grantedMinutes",
+          "usedMinutes",
+          "reservedMinutes",
+          "expiringSoonMinutes",
+          "remainingMinutes"
+        ],
+        "properties": {
+          "expiringSoonMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "grantedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reservedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "usedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CompanySettingsAuditLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "actorUserId",
+          "changedFields",
+          "createdAt"
+        ],
+        "properties": {
+          "actorUserId": {
+            "type": "string"
+          },
+          "actorUserName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changedFields": {},
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantId": {
+            "type": "string"
+          }
+        }
+      },
+      "CompanySettingsDto": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "companyName",
+          "fiscalStartMmdd",
+          "defaultLeaveBasis",
+          "workDays",
+          "dailyWorkMinutes",
+          "timezone",
+          "updatedAt"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "businessNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "companyNameEn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contactEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contactPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dailyWorkMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "defaultLeaveBasis": {
+            "type": "string"
+          },
+          "fiscalStartMmdd": {
+            "type": "string"
+          },
+          "representativeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workDays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         }
@@ -15833,6 +17254,35 @@
           }
         }
       },
+      "CreateDeskTaskAttachmentDto": {
+        "type": "object",
+        "required": [
+          "fileName"
+        ],
+        "properties": {
+          "contentBase64": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contentText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fileName": {
+            "type": "string"
+          }
+        }
+      },
       "CreateDeskTaskDto": {
         "type": "object",
         "required": [
@@ -15846,6 +17296,15 @@
             ],
             "items": {
               "type": "string"
+            }
+          },
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CreateDeskTaskAttachmentDto"
             }
           },
           "blockedByTaskIds": {
@@ -16398,6 +17857,192 @@
           }
         }
       },
+      "CreateLeaveAdjustmentDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "leaveYear",
+          "deltaMinutes",
+          "reason"
+        ],
+        "properties": {
+          "deltaMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "leaveYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateLeaveCompGrantDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "workType",
+          "workDate",
+          "workedMinutes",
+          "multiplier",
+          "grantedMinutes",
+          "reason"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grantedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "multiplier": {
+            "type": "number",
+            "format": "double"
+          },
+          "noExpiry": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "workDate": {
+            "type": "string"
+          },
+          "workType": {
+            "type": "string"
+          },
+          "workedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CreateLeaveTypeDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "payType",
+          "deductPool",
+          "unitType",
+          "defaultMinutes"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "deductPool": {
+            "type": "string"
+          },
+          "defaultMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excludeHolidays": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "payType": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "unitType": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateLeaveUsageDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "leaveTypeId",
+          "startDate",
+          "endDate"
+        ],
+        "properties": {
+          "endDate": {
+            "type": "string"
+          },
+          "externalRefId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaveTypeId": {
+            "type": "string"
+          },
+          "overrideMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
       "CreateMailFolderDto": {
         "type": "object",
         "required": [
@@ -16624,6 +18269,12 @@
             ]
           },
           "employmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hireDate": {
             "type": [
               "string",
               "null"
@@ -19476,6 +21127,444 @@
           }
         }
       },
+      "LeaveAdjustmentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "leaveYear",
+          "deltaMinutes",
+          "reason",
+          "actorUserId",
+          "createdAt"
+        ],
+        "properties": {
+          "actorUserId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deltaMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "leaveYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LeaveCompGrantDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "workType",
+          "workDate",
+          "workedMinutes",
+          "multiplier",
+          "grantedMinutes",
+          "remainingMinutes",
+          "reservedMinutes",
+          "reason",
+          "createdBy",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grantedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "multiplier": {
+            "type": "number",
+            "format": "double"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "remainingMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reservedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workDate": {
+            "type": "string"
+          },
+          "workType": {
+            "type": "string"
+          },
+          "workedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "LeavePolicyDto": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "carryOverEnabled",
+          "carryOverMaxMinutes",
+          "prorateUnderOneYear",
+          "compCancelExpiredPolicy",
+          "compCancelGraceDays",
+          "updatedAt"
+        ],
+        "properties": {
+          "carryOverEnabled": {
+            "type": "boolean"
+          },
+          "carryOverMaxMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compCancelExpiredPolicy": {
+            "type": "string"
+          },
+          "compCancelGraceDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compDefaultExpiryMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "prorateUnderOneYear": {
+            "type": "boolean"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LeaveTypeDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "payType",
+          "deductPool",
+          "unitType",
+          "defaultMinutes",
+          "excludeHolidays",
+          "isSystem",
+          "isActive",
+          "sortOrder",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deductPool": {
+            "type": "string"
+          },
+          "defaultMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excludeHolidays": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payType": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitType": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        }
+      },
+      "LeaveUsageDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "leaveTypeId",
+          "leaveYear",
+          "payType",
+          "deductPool",
+          "startDate",
+          "endDate",
+          "minutes",
+          "status",
+          "sourceType",
+          "createdBy",
+          "createdAt"
+        ],
+        "properties": {
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelledBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "deductPool": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "externalRefId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "leaveTypeId": {
+            "type": "string"
+          },
+          "leaveTypeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaveYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "minutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "payType": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceType": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LeaveUsagePreviewRequestDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "leaveTypeId",
+          "startDate",
+          "endDate"
+        ],
+        "properties": {
+          "endDate": {
+            "type": "string"
+          },
+          "leaveTypeId": {
+            "type": "string"
+          },
+          "overrideMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "LeaveUsagePreviewResponseDto": {
+        "type": "object",
+        "required": [
+          "leaveTypeId",
+          "payType",
+          "deductPool",
+          "calculatedMinutes",
+          "workDaysCount",
+          "excludedHolidayDates",
+          "hasOverlap",
+          "overlappingUsageIds",
+          "sufficientBalance",
+          "availableMinutes",
+          "shortfallMinutes"
+        ],
+        "properties": {
+          "availableMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "calculatedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "deductPool": {
+            "type": "string"
+          },
+          "excludedHolidayDates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hasOverlap": {
+            "type": "boolean"
+          },
+          "leaveTypeId": {
+            "type": "string"
+          },
+          "overlappingUsageIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "payType": {
+            "type": "string"
+          },
+          "shortfallMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sufficientBalance": {
+            "type": "boolean"
+          },
+          "workDaysCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "LoginDto": {
         "type": "object",
         "required": [
@@ -19785,6 +21874,40 @@
           "sortOrder": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "PaginatedLeaveBalancesResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserLeaveBalanceDto"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -21698,6 +23821,84 @@
           }
         }
       },
+      "UpdateCompanySettingsDto": {
+        "type": "object",
+        "required": [
+          "companyName",
+          "fiscalStartMmdd",
+          "defaultLeaveBasis",
+          "workDays",
+          "dailyWorkMinutes",
+          "timezone"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "businessNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "companyNameEn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contactEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contactPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dailyWorkMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "defaultLeaveBasis": {
+            "type": "string"
+          },
+          "fiscalStartMmdd": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "representativeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "workDays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
       "UpdateContactDto": {
         "type": "object",
         "properties": {
@@ -22354,6 +24555,103 @@
           }
         }
       },
+      "UpdateLeavePolicyDto": {
+        "type": "object",
+        "required": [
+          "carryOverEnabled",
+          "carryOverMaxMinutes",
+          "prorateUnderOneYear",
+          "compCancelExpiredPolicy",
+          "compCancelGraceDays"
+        ],
+        "properties": {
+          "carryOverEnabled": {
+            "type": "boolean"
+          },
+          "carryOverMaxMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compCancelExpiredPolicy": {
+            "type": "string"
+          },
+          "compCancelGraceDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "compDefaultExpiryMonths": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "prorateUnderOneYear": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UpdateLeaveTypeDto": {
+        "type": "object",
+        "properties": {
+          "deductPool": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "defaultMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "excludeHolidays": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sortOrder": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "unitType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "UpdateMailFolderDto": {
         "type": "object",
         "properties": {
@@ -22700,6 +24998,12 @@
             ]
           },
           "employmentStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hireDate": {
             "type": [
               "string",
               "null"
@@ -23167,6 +25471,12 @@
           "employmentStatus": {
             "type": "string"
           },
+          "hireDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -23230,6 +25540,73 @@
           },
           "useSignature": {
             "type": "boolean"
+          }
+        }
+      },
+      "UserLeaveBalanceDto": {
+        "type": "object",
+        "required": [
+          "userId",
+          "userName",
+          "leaveYear",
+          "dailyWorkMinutes",
+          "annual",
+          "compensatory",
+          "paidUsedMinutes",
+          "unpaidUsedMinutes"
+        ],
+        "properties": {
+          "annual": {
+            "$ref": "#/components/schemas/AnnualBalanceSummaryDto"
+          },
+          "compensatory": {
+            "$ref": "#/components/schemas/CompBalanceSummaryDto"
+          },
+          "dailyWorkMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "departmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hireDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leaveYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "paidUsedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unpaidUsedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "userName": {
+            "type": "string"
           }
         }
       },
@@ -24323,6 +26700,14 @@
     {
       "name": "Org",
       "description": "조직도/부서/직급/직책 관리"
+    },
+    {
+      "name": "CompanyInfo",
+      "description": "회사 기본정보 및 회계/근무 기준 관리"
+    },
+    {
+      "name": "Leave",
+      "description": "연차·대체휴가 정책, 휴가 유형 및 현황/사용 관리"
     },
     {
       "name": "Mailboxes",

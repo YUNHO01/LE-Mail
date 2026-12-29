@@ -4,12 +4,14 @@ pub mod auth;
 pub mod backup;
 pub mod board;
 pub mod calendar;
+pub mod company;
 pub mod contacts;
 pub mod desk;
 pub mod domain;
 pub mod drive;
 pub mod facility;
 pub mod health;
+pub mod leave;
 pub mod license;
 pub mod mail;
 pub mod mail_folder;
@@ -67,6 +69,8 @@ impl Modify for SecurityAddon {
         (name = "Platform Settings", description = "플랫폼 전역 시스템 환경설정 (PLATFORM_ADMIN 전용)"),
         (name = "Admin AI Settings", description = "테넌트 AI 지원 및 MCP 정책 설정"),
         (name = "Org", description = "조직도/부서/직급/직책 관리"),
+        (name = "CompanyInfo", description = "회사 기본정보 및 회계/근무 기준 관리"),
+        (name = "Leave", description = "연차·대체휴가 정책, 휴가 유형 및 현황/사용 관리"),
         (name = "Mailboxes", description = "사서함 및 도메인 관리"),
         (name = "MailFolders", description = "편지함 트리 관리"),
         (name = "Mails", description = "메일 목록/상세 조회 및 첨부파일/EML 다운로드"),
@@ -254,6 +258,32 @@ impl Modify for SecurityAddon {
         calendar::create_holiday,
         calendar::update_holiday,
         calendar::delete_holiday,
+        company::get_company_info,
+        company::update_company_info,
+        company::list_company_info_audit_logs,
+        leave::get_leave_policy,
+        leave::update_leave_policy,
+        leave::list_leave_types,
+        leave::create_leave_type,
+        leave::update_leave_type,
+        leave::delete_leave_type,
+        leave::list_admin_leave_balances,
+        leave::export_admin_leave_balances_csv,
+        leave::preview_annual_grants,
+        leave::generate_annual_grants,
+        leave::create_leave_adjustment,
+        leave::list_leave_adjustments,
+        leave::create_comp_grant,
+        leave::list_comp_grants,
+        leave::batch_adjust_leave,
+        leave::get_user_leave_balance,
+        leave::list_leave_usages,
+        leave::preview_leave_usage,
+        leave::create_leave_usage,
+        leave::confirm_leave_usage,
+        leave::confirm_leave_usage_by_ref,
+        leave::cancel_leave_usage,
+        leave::cancel_leave_usage_by_ref,
         backup::list_backups,
         backup::create_backup,
         backup::download_backup,
@@ -325,6 +355,7 @@ impl Modify for SecurityAddon {
         desk::create_lane,
         desk::list_tasks,
         desk::list_tasks_paged,
+        desk::get_task,
         desk::get_project_metrics,
         desk::get_project_relations,
         desk::get_project_workflow,
@@ -1012,6 +1043,65 @@ pub fn api_router() -> Router<AppState> {
             axum::routing::patch(calendar::update_holiday)
                 .delete(calendar::delete_holiday),
         )
+        .route(
+            "/admin/company-info",
+            get(company::get_company_info).put(company::update_company_info),
+        )
+        .route(
+            "/admin/company-info/audit-logs",
+            get(company::list_company_info_audit_logs),
+        )
+        .route(
+            "/admin/leave/policy",
+            get(leave::get_leave_policy).put(leave::update_leave_policy),
+        )
+        .route("/leave/types", get(leave::list_leave_types))
+        .route("/admin/leave/types", post(leave::create_leave_type))
+        .route(
+            "/admin/leave/types/{id}",
+            axum::routing::patch(leave::update_leave_type).delete(leave::delete_leave_type),
+        )
+        .route("/admin/leave/balances", get(leave::list_admin_leave_balances))
+        .route(
+            "/admin/leave/balances/export",
+            get(leave::export_admin_leave_balances_csv),
+        )
+        .route(
+            "/admin/leave/annual-grants/preview",
+            post(leave::preview_annual_grants),
+        )
+        .route(
+            "/admin/leave/annual-grants/generate",
+            post(leave::generate_annual_grants),
+        )
+        .route(
+            "/admin/leave/adjustments",
+            get(leave::list_leave_adjustments).post(leave::create_leave_adjustment),
+        )
+        .route(
+            "/admin/leave/comp-grants",
+            get(leave::list_comp_grants).post(leave::create_comp_grant),
+        )
+        .route(
+            "/admin/leave/batch-adjust",
+            post(leave::batch_adjust_leave),
+        )
+        .route("/leave/users/{userId}/balance", get(leave::get_user_leave_balance))
+        .route(
+            "/leave/usages",
+            get(leave::list_leave_usages).post(leave::create_leave_usage),
+        )
+        .route("/leave/usages/preview", post(leave::preview_leave_usage))
+        .route("/leave/usages/{id}/confirm", post(leave::confirm_leave_usage))
+        .route("/leave/usages/{id}/cancel", post(leave::cancel_leave_usage))
+        .route(
+            "/leave/usages/by-ref/{externalRefId}/confirm",
+            post(leave::confirm_leave_usage_by_ref),
+        )
+        .route(
+            "/leave/usages/by-ref/{externalRefId}/cancel",
+            post(leave::cancel_leave_usage_by_ref),
+        )
         // Mail Backup
         .route(
             "/mail/backup",
@@ -1184,7 +1274,9 @@ pub fn api_router() -> Router<AppState> {
         )
         .route(
             "/desk/tasks/{task_id}",
-            axum::routing::patch(desk::update_task).delete(desk::delete_task),
+            get(desk::get_task)
+                .patch(desk::update_task)
+                .delete(desk::delete_task),
         )
         .route("/desk/tasks/{task_id}/archive", post(desk::archive_task))
         .route("/desk/tasks/{task_id}/restore", post(desk::restore_task))

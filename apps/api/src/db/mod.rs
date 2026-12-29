@@ -1350,11 +1350,175 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     CONSTRAINT `fk_dus_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_dus_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `company_settings` (
+    `tenant_id` VARCHAR(36) PRIMARY KEY,
+    `company_name` VARCHAR(200) NOT NULL DEFAULT '',
+    `company_name_en` VARCHAR(200) NULL,
+    `business_number` VARCHAR(40) NULL,
+    `representative_name` VARCHAR(100) NULL,
+    `contact_phone` VARCHAR(40) NULL,
+    `contact_email` VARCHAR(160) NULL,
+    `address` VARCHAR(500) NULL,
+    `fiscal_start_mmdd` CHAR(5) NOT NULL DEFAULT '01-01',
+    `default_leave_basis` ENUM('FISCAL_YEAR', 'HIRE_DATE') NOT NULL DEFAULT 'FISCAL_YEAR',
+    `work_days_json` JSON NOT NULL,
+    `daily_work_minutes` INT NOT NULL DEFAULT 480,
+    `timezone` VARCHAR(64) NOT NULL DEFAULT 'Asia/Seoul',
+    `updated_by` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_cs_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `company_settings_audit_logs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `actor_user_id` VARCHAR(36) NOT NULL,
+    `changed_fields_json` JSON NOT NULL,
+    `note` VARCHAR(500) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_csal_tenant_created` (`tenant_id`, `created_at`),
+    CONSTRAINT `fk_csal_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_policies` (
+    `tenant_id` VARCHAR(36) PRIMARY KEY,
+    `carry_over_enabled` BOOLEAN NOT NULL DEFAULT FALSE,
+    `carry_over_max_minutes` INT NOT NULL DEFAULT 0,
+    `prorate_under_one_year` BOOLEAN NOT NULL DEFAULT TRUE,
+    `comp_default_expiry_months` INT NULL DEFAULT 3,
+    `comp_cancel_expired_policy` ENUM('RESTORE_EXPIRED', 'EXTEND_GRACE_DAYS') NOT NULL DEFAULT 'RESTORE_EXPIRED',
+    `comp_cancel_grace_days` INT NOT NULL DEFAULT 7,
+    `updated_by` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_lp_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_types` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `code` VARCHAR(40) NOT NULL,
+    `name` VARCHAR(80) NOT NULL,
+    `pay_type` ENUM('PAID', 'UNPAID') NOT NULL DEFAULT 'PAID',
+    `deduct_pool` ENUM('ANNUAL', 'COMPENSATORY', 'NONE') NOT NULL DEFAULT 'ANNUAL',
+    `unit_type` ENUM('FULL_DAY', 'HALF_DAY', 'HOURLY') NOT NULL DEFAULT 'FULL_DAY',
+    `default_minutes` INT NOT NULL DEFAULT 480,
+    `exclude_holidays` BOOLEAN NOT NULL DEFAULT TRUE,
+    `is_system` BOOLEAN NOT NULL DEFAULT FALSE,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `sort_order` INT NOT NULL DEFAULT 0,
+    `description` VARCHAR(255) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_leave_types_tenant_code` (`tenant_id`, `code`),
+    INDEX `idx_leave_types_tenant_active` (`tenant_id`, `is_active`, `sort_order`),
+    CONSTRAINT `fk_lt_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_annual_grants` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `leave_year` INT NOT NULL,
+    `period_start` DATE NOT NULL,
+    `period_end` DATE NOT NULL,
+    `base_minutes` INT NOT NULL DEFAULT 0,
+    `monthly_minutes` INT NOT NULL DEFAULT 0,
+    `carry_over_minutes` INT NOT NULL DEFAULT 0,
+    `granted_minutes` INT NOT NULL DEFAULT 0,
+    `generation_mode` ENUM('AUTO_FISCAL', 'MANUAL_BULK') NOT NULL DEFAULT 'AUTO_FISCAL',
+    `created_by` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_lag_tenant_user_year` (`tenant_id`, `user_id`, `leave_year`),
+    INDEX `idx_lag_tenant_year` (`tenant_id`, `leave_year`),
+    CONSTRAINT `fk_lag_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lag_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_adjustments` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `leave_year` INT NOT NULL,
+    `delta_minutes` INT NOT NULL,
+    `reason` VARCHAR(255) NOT NULL,
+    `actor_user_id` VARCHAR(36) NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_la_tenant_user_year` (`tenant_id`, `user_id`, `leave_year`),
+    CONSTRAINT `fk_la_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_la_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_comp_grants` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `work_type` ENUM('OVERTIME', 'HOLIDAY_WORK', 'NIGHT_WORK', 'OTHER') NOT NULL DEFAULT 'OVERTIME',
+    `work_date` DATE NOT NULL,
+    `worked_minutes` INT NOT NULL,
+    `multiplier` DECIMAL(4,2) NOT NULL DEFAULT 1.50,
+    `granted_minutes` INT NOT NULL,
+    `remaining_minutes` INT NOT NULL,
+    `reserved_minutes` INT NOT NULL DEFAULT 0,
+    `expires_at` DATE NULL,
+    `reason` VARCHAR(255) NOT NULL,
+    `created_by` VARCHAR(36) NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_lcg_fifo` (`tenant_id`, `user_id`, `expires_at`, `created_at`),
+    CONSTRAINT `fk_lcg_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lcg_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_usages` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `leave_type_id` VARCHAR(36) NOT NULL,
+    `leave_year` INT NOT NULL,
+    `pay_type` ENUM('PAID', 'UNPAID') NOT NULL,
+    `deduct_pool` ENUM('ANNUAL', 'COMPENSATORY', 'NONE') NOT NULL,
+    `start_date` DATE NOT NULL,
+    `end_date` DATE NOT NULL,
+    `minutes` INT NOT NULL,
+    `status` ENUM('RESERVED', 'CONFIRMED', 'CANCELLED') NOT NULL DEFAULT 'CONFIRMED',
+    `source_type` ENUM('ADMIN_MANUAL', 'APPROVAL', 'EXTERNAL') NOT NULL DEFAULT 'ADMIN_MANUAL',
+    `external_ref_id` VARCHAR(128) NULL,
+    `reason` VARCHAR(500) NULL,
+    `created_by` VARCHAR(36) NOT NULL,
+    `confirmed_at` DATETIME NULL,
+    `cancelled_by` VARCHAR(36) NULL,
+    `cancelled_at` DATETIME NULL,
+    `cancel_reason` VARCHAR(255) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_lu_external_ref` (`tenant_id`, `source_type`, `external_ref_id`),
+    INDEX `idx_lu_user_dates` (`tenant_id`, `user_id`, `start_date`, `end_date`),
+    INDEX `idx_lu_year_status` (`tenant_id`, `leave_year`, `status`),
+    INDEX `idx_lu_agg_pool` (`tenant_id`, `leave_year`, `status`, `deduct_pool`, `user_id`),
+    INDEX `idx_lu_agg_pay` (`tenant_id`, `leave_year`, `status`, `pay_type`, `user_id`),
+    CONSTRAINT `fk_lu_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lu_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lu_type` FOREIGN KEY (`leave_type_id`) REFERENCES `leave_types`(`id`)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_usage_allocations` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `usage_id` VARCHAR(36) NOT NULL,
+    `comp_grant_id` VARCHAR(36) NOT NULL,
+    `allocated_minutes` INT NOT NULL,
+    `status` ENUM('RESERVED', 'CONFIRMED', 'RELEASED') NOT NULL DEFAULT 'CONFIRMED',
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_lua_usage` (`usage_id`),
+    INDEX `idx_lua_grant` (`comp_grant_id`),
+    CONSTRAINT `fk_lua_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lua_usage` FOREIGN KEY (`usage_id`) REFERENCES `leave_usages`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lua_grant` FOREIGN KEY (`comp_grant_id`) REFERENCES `leave_comp_grants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
 ];
 
 const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `facility_groups` ADD COLUMN `allow_visitor_management` BOOLEAN NOT NULL DEFAULT FALSE AFTER `is_active`;",
     "ALTER TABLE `visitor_requests` ADD COLUMN `calendar_event_id` VARCHAR(36) NULL AFTER `qr_token_id`;",
+    // leave_usages aggregation indexes
+    "ALTER TABLE `leave_usages` ADD INDEX `idx_lu_agg_pool` (`tenant_id`, `leave_year`, `status`, `deduct_pool`, `user_id`);",
+    "ALTER TABLE `leave_usages` ADD INDEX `idx_lu_agg_pay` (`tenant_id`, `leave_year`, `status`, `pay_type`, `user_id`);",
     "ALTER TABLE `visitor_requests` ADD COLUMN `facility_booking_id` VARCHAR(36) NULL AFTER `calendar_event_id`;",
     "ALTER TABLE `visitor_requests` ADD COLUMN `visit_title` VARCHAR(200) NULL AFTER `purpose`;",
     "ALTER TABLE `visitor_requests` ADD COLUMN `memo` TEXT NULL AFTER `visit_title`;",
@@ -1383,6 +1547,7 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `user` ADD COLUMN `mobile` VARCHAR(50) NULL AFTER `phone`;",
     "ALTER TABLE `user` ADD COLUMN `sync_source` ENUM('LOCAL', 'AMS') NOT NULL DEFAULT 'LOCAL' AFTER `mobile`;",
     "ALTER TABLE `user` ADD COLUMN `employment_status` ENUM('ACTIVE', 'ON_LEAVE', 'RESIGNED') NOT NULL DEFAULT 'ACTIVE' AFTER `sync_source`;",
+    "ALTER TABLE `user` ADD COLUMN `hire_date` DATE NULL AFTER `employment_status`;",
     "ALTER TABLE `user` ADD COLUMN `resigned_at` TIMESTAMP NULL AFTER `employment_status`;",
     "ALTER TABLE `user` ADD COLUMN `last_synced_at` TIMESTAMP NULL AFTER `resigned_at`;",
     "ALTER TABLE `user` ADD COLUMN `use_signature` BOOLEAN NOT NULL DEFAULT FALSE AFTER `last_login_at`;",
@@ -1828,6 +1993,60 @@ async fn seed_tenant_baseline(pool: &MySqlPool) {
         .bind(vtype)
         .bind(is_enc)
         .bind(is_sec)
+        .bind(desc)
+        .execute(pool)
+        .await;
+    }
+
+    // Default company_settings & leave_policies for default tenant
+    let _ = sqlx::query(
+        "INSERT IGNORE INTO `company_settings` (`tenant_id`, `company_name`, `fiscal_start_mmdd`, `default_leave_basis`, `work_days_json`, `daily_work_minutes`, `timezone`)
+         VALUES (?, '', '01-01', 'FISCAL_YEAR', '[1,2,3,4,5]', 480, 'Asia/Seoul')",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .execute(pool)
+    .await;
+
+    let _ = sqlx::query(
+        "INSERT IGNORE INTO `leave_policies` (`tenant_id`, `carry_over_enabled`, `carry_over_max_minutes`, `prorate_under_one_year`, `comp_default_expiry_months`, `comp_cancel_expired_policy`, `comp_cancel_grace_days`)
+         VALUES (?, FALSE, 0, TRUE, 3, 'RESTORE_EXPIRED', 7)",
+    )
+    .bind(DEFAULT_TENANT_ID)
+    .execute(pool)
+    .await;
+
+    // Default system leave_types seeds
+    let leave_type_seeds: [(&str, &str, &str, &str, &str, &str, i32, bool, i32, &str); 14] = [
+        ("00000000-0000-0000-0000-000000000601", "ANNUAL", "연차", "PAID", "ANNUAL", "FULL_DAY", 480, true, 1, "기본 유급 연차"),
+        ("00000000-0000-0000-0000-000000000602", "HALF_AM", "오전 반차", "PAID", "ANNUAL", "HALF_DAY", 240, true, 2, "오전 유급 반차 (4시간)"),
+        ("00000000-0000-0000-0000-000000000603", "HALF_PM", "오후 반차", "PAID", "ANNUAL", "HALF_DAY", 240, true, 3, "오후 유급 반차 (4시간)"),
+        ("00000000-0000-0000-0000-000000000604", "COMP_FULL", "대체휴가(종일)", "PAID", "COMPENSATORY", "FULL_DAY", 480, true, 4, "보상휴가 종일 사용"),
+        ("00000000-0000-0000-0000-000000000605", "COMP_HALF", "대체휴가(반차)", "PAID", "COMPENSATORY", "HALF_DAY", 240, true, 5, "보상휴가 반차 사용"),
+        ("00000000-0000-0000-0000-000000000606", "SICK", "병가", "PAID", "NONE", "FULL_DAY", 480, true, 6, "유급 병가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000607", "OFFICIAL", "공가", "PAID", "NONE", "FULL_DAY", 480, true, 7, "예비군/민방위 등 공가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000608", "UNPAID", "무급휴가", "UNPAID", "NONE", "FULL_DAY", 480, false, 8, "무급 휴가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000609", "ILLNESS", "발병휴가", "PAID", "NONE", "FULL_DAY", 480, true, 9, "질병 발병으로 인한 유급 휴가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000610", "HOSPITALIZATION", "입원휴가", "PAID", "NONE", "FULL_DAY", 480, true, 10, "입원 치료를 위한 유급 휴가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000611", "PRENATAL_AM", "태아검진휴가 오전반차", "PAID", "NONE", "HALF_DAY", 240, true, 11, "임산부 태아검진 오전 반차 유급 휴가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000612", "PRENATAL_PM", "태아검진휴가 오후반차", "PAID", "NONE", "HALF_DAY", 240, true, 12, "임산부 태아검진 오후 반차 유급 휴가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000613", "HOME_LEAVE", "일시귀국휴가", "PAID", "NONE", "FULL_DAY", 480, true, 13, "해외 근무자 일시 귀국 유급 휴가 (연차 미차감)"),
+        ("00000000-0000-0000-0000-000000000614", "FERTILITY", "난임치료휴가", "PAID", "NONE", "FULL_DAY", 480, true, 14, "난임치료를 위한 유급 휴가 (연차 미차감)"),
+    ];
+    for (id, code, name, pay_type, deduct_pool, unit_type, def_min, excl_hol, sort_ord, desc) in leave_type_seeds {
+        let _ = sqlx::query(
+            "INSERT IGNORE INTO `leave_types` (`id`, `tenant_id`, `code`, `name`, `pay_type`, `deduct_pool`, `unit_type`, `default_minutes`, `exclude_holidays`, `is_system`, `is_active`, `sort_order`, `description`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, TRUE, ?, ?)",
+        )
+        .bind(id)
+        .bind(DEFAULT_TENANT_ID)
+        .bind(code)
+        .bind(name)
+        .bind(pay_type)
+        .bind(deduct_pool)
+        .bind(unit_type)
+        .bind(def_min)
+        .bind(excl_hol)
+        .bind(sort_ord)
         .bind(desc)
         .execute(pool)
         .await;

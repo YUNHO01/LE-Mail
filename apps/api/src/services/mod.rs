@@ -2,6 +2,7 @@ pub mod cross_sync;
 pub mod dkim;
 pub mod entitlement;
 pub mod facility_notifier;
+pub mod leave_calc;
 pub mod license;
 pub mod metrics;
 pub mod org_sharing;

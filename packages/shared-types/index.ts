@@ -253,6 +253,7 @@ export interface UserDto {
   mobile?: string | null;
   syncSource?: OrgSyncSource;
   employmentStatus?: EmploymentStatus;
+  hireDate?: string | null;
   resignedAt?: string | null;
   lastSyncedAt?: string | null;
   lastLoginAt: string | null;
@@ -2769,4 +2770,298 @@ export interface UserDriveQuotaSummary {
   tenantStorageLimitBytes: number | null;
   tenantStorageUsedBytes: number;
 }
+
+// ============================================================
+// Company Basic Info & Leave / Compensatory Leave Management
+// ============================================================
+
+export type LeaveBasisType = 'FISCAL_YEAR' | 'HIRE_DATE';
+export type LeavePayType = 'PAID' | 'UNPAID';
+export type LeaveDeductPool = 'ANNUAL' | 'COMPENSATORY' | 'NONE';
+export type LeaveUnitType = 'FULL_DAY' | 'HALF_DAY' | 'HOURLY';
+export type LeaveUsageStatus = 'RESERVED' | 'CONFIRMED' | 'CANCELLED';
+export type LeaveSourceType = 'ADMIN_MANUAL' | 'APPROVAL' | 'EXTERNAL';
+export type CompWorkType = 'OVERTIME' | 'HOLIDAY_WORK' | 'NIGHT_WORK' | 'OTHER';
+export type CompCancelExpiredPolicy = 'RESTORE_EXPIRED' | 'EXTEND_GRACE_DAYS';
+
+export interface CompanySettingsDto {
+  tenantId: string;
+  companyName: string;
+  companyNameEn?: string | null;
+  businessNumber?: string | null;
+  representativeName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  address?: string | null;
+  fiscalStartMmdd: string; // "MM-DD"
+  defaultLeaveBasis: LeaveBasisType;
+  workDays: number[]; // [1,2,3,4,5] (1=Mon..7=Sun)
+  dailyWorkMinutes: number; // default 480
+  timezone: string;
+  updatedBy?: string | null;
+  updatedAt: string;
+}
+
+export interface UpdateCompanySettingsDto {
+  companyName: string;
+  companyNameEn?: string | null;
+  businessNumber?: string | null;
+  representativeName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  address?: string | null;
+  fiscalStartMmdd: string;
+  defaultLeaveBasis: LeaveBasisType;
+  workDays: number[];
+  dailyWorkMinutes: number;
+  timezone: string;
+  note?: string;
+}
+
+export interface CompanySettingsAuditLogDto {
+  id: string;
+  tenantId: string;
+  actorUserId: string;
+  actorUserName?: string | null;
+  changedFields: Record<string, { old: unknown; new: unknown }>;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface LeavePolicyDto {
+  tenantId: string;
+  carryOverEnabled: boolean;
+  carryOverMaxMinutes: number;
+  prorateUnderOneYear: boolean;
+  compDefaultExpiryMonths: number | null;
+  compCancelExpiredPolicy: CompCancelExpiredPolicy;
+  compCancelGraceDays: number;
+  updatedBy?: string | null;
+  updatedAt: string;
+}
+
+export interface UpdateLeavePolicyDto {
+  carryOverEnabled: boolean;
+  carryOverMaxMinutes: number;
+  prorateUnderOneYear: boolean;
+  compDefaultExpiryMonths: number | null;
+  compCancelExpiredPolicy: CompCancelExpiredPolicy;
+  compCancelGraceDays: number;
+}
+
+export interface LeaveTypeDto {
+  id: string;
+  code: string;
+  name: string;
+  payType: LeavePayType;
+  deductPool: LeaveDeductPool;
+  unitType: LeaveUnitType;
+  defaultMinutes: number;
+  excludeHolidays: boolean;
+  isSystem: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  description?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateLeaveTypeDto {
+  code: string;
+  name: string;
+  payType: LeavePayType;
+  deductPool: LeaveDeductPool;
+  unitType: LeaveUnitType;
+  defaultMinutes: number;
+  excludeHolidays?: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
+  description?: string | null;
+}
+
+export interface UpdateLeaveTypeDto {
+  name?: string;
+  payType?: LeavePayType;
+  deductPool?: LeaveDeductPool;
+  unitType?: LeaveUnitType;
+  defaultMinutes?: number;
+  excludeHolidays?: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
+  description?: string | null;
+}
+
+export interface AnnualBalanceSummary {
+  grantedMinutes: number;
+  adjustedMinutes: number;
+  usedMinutes: number;
+  reservedMinutes: number;
+  remainingMinutes: number;
+}
+
+export interface CompBalanceSummary {
+  grantedMinutes: number;
+  usedMinutes: number;
+  reservedMinutes: number;
+  expiringSoonMinutes: number;
+  remainingMinutes: number;
+}
+
+export interface UserLeaveBalanceDto {
+  userId: string;
+  userName: string;
+  email?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  hireDate?: string | null;
+  leaveYear: number;
+  dailyWorkMinutes: number;
+  annual: AnnualBalanceSummary;
+  compensatory: CompBalanceSummary;
+  paidUsedMinutes: number;
+  unpaidUsedMinutes: number;
+}
+
+export interface PaginatedLeaveBalancesResponse {
+  items: UserLeaveBalanceDto[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface LeaveCompGrantDto {
+  id: string;
+  userId: string;
+  userName?: string | null;
+  workType: CompWorkType;
+  workDate: string;
+  workedMinutes: number;
+  multiplier: number;
+  grantedMinutes: number;
+  remainingMinutes: number;
+  reservedMinutes: number;
+  expiresAt: string | null;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface CreateLeaveCompGrantDto {
+  userId: string;
+  workType: CompWorkType;
+  workDate: string;
+  workedMinutes: number;
+  multiplier: number;
+  grantedMinutes: number;
+  expiresAt?: string | null;
+  reason: string;
+}
+
+export interface CreateLeaveAdjustmentDto {
+  userId: string;
+  leaveYear: number;
+  deltaMinutes: number;
+  reason: string;
+}
+
+export interface LeaveUsagePreviewRequestDto {
+  userId: string;
+  leaveTypeId: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  overrideMinutes?: number | null;
+}
+
+export interface LeaveUsagePreviewResponseDto {
+  leaveTypeId: string;
+  payType: LeavePayType;
+  deductPool: LeaveDeductPool;
+  calculatedMinutes: number;
+  workDaysCount: number;
+  excludedHolidayDates: string[];
+  hasOverlap: boolean;
+  overlappingUsageIds: string[];
+  sufficientBalance: boolean;
+  availableMinutes: number;
+  shortfallMinutes: number;
+}
+
+export interface CreateLeaveUsageDto {
+  userId: string;
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  overrideMinutes?: number | null;
+  status?: 'RESERVED' | 'CONFIRMED';
+  sourceType?: LeaveSourceType;
+  externalRefId?: string | null;
+  reason?: string | null;
+}
+
+export interface LeaveUsageDto {
+  id: string;
+  userId: string;
+  userName?: string | null;
+  departmentName?: string | null;
+  leaveTypeId: string;
+  leaveTypeName?: string | null;
+  leaveYear: number;
+  payType: LeavePayType;
+  deductPool: LeaveDeductPool;
+  startDate: string;
+  endDate: string;
+  minutes: number;
+  status: LeaveUsageStatus;
+  sourceType: LeaveSourceType;
+  externalRefId?: string | null;
+  reason?: string | null;
+  createdBy: string;
+  confirmedAt?: string | null;
+  cancelledBy?: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  createdAt: string;
+}
+
+export type BatchLeaveAdjustMode =
+  | 'ANNUAL_ADJUST'
+  | 'ANNUAL_USE'
+  | 'COMP_GRANT'
+  | 'COMP_USE';
+
+export interface BatchLeaveAdjustDto {
+  mode: BatchLeaveAdjustMode;
+  userIds?: string[];
+  departmentId?: string | null;
+  leaveYear?: number;
+  deltaMinutes?: number;
+  workType?: CompWorkType;
+  workDate?: string;
+  workedMinutes?: number;
+  multiplier?: number;
+  grantedMinutes?: number;
+  expiresAt?: string | null;
+  noExpiry?: boolean;
+  leaveTypeId?: string;
+  startDate?: string;
+  endDate?: string;
+  overrideMinutes?: number | null;
+  reason?: string | null;
+}
+
+export interface BatchLeaveAdjustErrorItem {
+  userId: string;
+  userName: string;
+  reason: string;
+}
+
+export interface BatchLeaveAdjustResultDto {
+  totalTargets: number;
+  succeededCount: number;
+  skippedCount: number;
+  errors: BatchLeaveAdjustErrorItem[];
+}
+
+
 

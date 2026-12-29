@@ -1,0 +1,19 @@
+{
+  "projectId": "77ef72c1-1943-4729-8b93-eb2d0f8da567",
+  "projectKey": "LEAVE",
+  "projectName": "사내 연차·대체휴가·기본정보 관리 (LEMail Leave)",
+  "lanes": {
+    "backlog": "b3a0b861-0c0a-4703-95c2-f798d7aceffc",
+    "ready": "4c6f47d3-5613-4d36-9b4c-1daeaae2ae7c",
+    "inProgress": "4a5e788a-7c42-4785-aa94-638fb1137317",
+    "review": "3bff248f-c766-4290-a732-9c9a6a47c8e7",
+    "done": "11f6adb9-4e4e-4689-afcc-089a61df5be3",
+    "blocked": "31860b4a-7827-407b-8915-24a1dd25429d"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

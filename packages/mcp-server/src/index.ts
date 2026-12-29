@@ -946,7 +946,7 @@ async function main() {
     'desk_list_tasks',
     {
       description:
-        'Desk 프로젝트 내 업무 목록을 조회합니다. 검색어(query)·담당자(assigneeId)·페이지네이션(limit/offset)·compact 모드를 지원합니다.',
+        'Desk 프로젝트 내 업무 목록을 조회합니다. 검색어(query)·담당자(assigneeId)·페이지네이션(limit/offset)·compact 모드를 지원하며, 20건 이상 프로젝트의 상태 맵·차단 검사 시 compact: true 사용을 권장합니다.',
       inputSchema: {
         projectId: z.string().min(1),
         laneId: z.string().optional(),
@@ -958,7 +958,7 @@ async function main() {
         assigneeId: z.string().optional().describe('담당자 사용자 ID'),
         limit: z.number().int().min(1).max(200).optional().describe('페이지 크기 (기본 50, 최대 200)'),
         offset: z.number().int().min(0).optional().describe('시작 오프셋 (기본 0)'),
-        compact: z.boolean().optional().describe('true 시 본문/메타 제외한 경량 필드만 반환'),
+        compact: z.boolean().optional().describe('true 시 본문/메타 제외한 경량 필드만 반환 (대규모 목록 조회 권장)'),
       },
     },
     async ({ projectId, laneId, cycleId, moduleId, status, archived, query, assigneeId, limit, offset, compact }) => {
@@ -984,20 +984,18 @@ async function main() {
   server.registerTool(
     'desk_get_task_detail',
     {
-      description: 'Desk 업무의 본문·댓글·변경이력·첨부파일을 함께 조회합니다.',
+      description: 'Desk 업무의 본문·댓글·변경이력·첨부파일·선후행 관계를 단건 조회합니다.',
       inputSchema: {
-        projectId: z.string().min(1),
         taskId: z.string().min(1),
+        projectId: z.string().optional().describe('선택값 (하위 호환용, 생략 가능)'),
       },
     },
-    async ({ projectId, taskId }) => {
+    async ({ taskId }) => {
       if (!(await api.hasScope('mcp:read'))) return scopeDenied('mcp:read');
-      let tid = encodeURIComponent(taskId);
+      const tid = encodeURIComponent(taskId);
       let relationsError: string | null = null;
-      const [tasks, comments, history, attachments, relations] = await Promise.all([
-        api.request('GET', `/desk/projects/${encodeURIComponent(projectId)}/tasks?archived=false`) as Promise<
-          Array<Record<string, unknown>>
-        >,
+      const [task, comments, history, attachments, relations] = await Promise.all([
+        api.request('GET', `/desk/tasks/${tid}`) as Promise<Record<string, unknown>>,
         api.request('GET', `/desk/tasks/${tid}/comments`),
         api.request('GET', `/desk/tasks/${tid}/history`),
         api.request('GET', `/desk/tasks/${tid}/attachments`),
@@ -1014,7 +1012,6 @@ async function main() {
           };
         }),
       ]);
-      const task = tasks.find((t) => t.id === taskId) || null;
       return jsonResult({
         task,
         comments,
