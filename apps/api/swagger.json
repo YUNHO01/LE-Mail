@@ -106,6 +106,142 @@
         ]
       }
     },
+    "/api/admin/batches": {
+      "get": {
+        "tags": [
+          "Batch"
+        ],
+        "operationId": "list_batch_configs",
+        "responses": {
+          "200": {
+            "description": "테넌트 배치 설정 목록 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TenantBatchConfigDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/batches/logs": {
+      "get": {
+        "tags": [
+          "Batch"
+        ],
+        "operationId": "list_batch_logs",
+        "responses": {
+          "200": {
+            "description": "테넌트 배치 실행 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TenantBatchLogDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/batches/run": {
+      "post": {
+        "tags": [
+          "Batch"
+        ],
+        "operationId": "run_leave_batch_manual",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunLeaveBatchRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 배치 수동 즉시 실행",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunLeaveBatchResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/admin/batches/{code}": {
+      "put": {
+        "tags": [
+          "Batch"
+        ],
+        "operationId": "update_batch_config",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantBatchConfigDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "테넌트 배치 설정 수정",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantBatchConfigDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/boards": {
       "get": {
         "tags": [
@@ -8106,6 +8242,39 @@
       }
     },
     "/api/desk/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "Desk"
+        ],
+        "operationId": "get_task",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "업무 단건 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskTaskDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
       "delete": {
         "tags": [
           "Desk"
@@ -16382,8 +16551,20 @@
           "defaultLeaveBasis": {
             "type": "string"
           },
+          "detailAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "fiscalStartMmdd": {
             "type": "string"
+          },
+          "postalCode": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "representativeName": {
             "type": [
@@ -22761,6 +22942,45 @@
           }
         }
       },
+      "RunLeaveBatchRequestDto": {
+        "type": "object",
+        "required": [
+          "batchCode"
+        ],
+        "properties": {
+          "batchCode": {
+            "type": "string"
+          },
+          "leaveYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "overwrite": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "RunLeaveBatchResponseDto": {
+        "type": "object",
+        "required": [
+          "log",
+          "message"
+        ],
+        "properties": {
+          "log": {
+            "$ref": "#/components/schemas/TenantBatchLogDto"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "SaasRegisterDto": {
         "type": "object",
         "required": [
@@ -23390,6 +23610,147 @@
           }
         }
       },
+      "TenantBatchConfigDto": {
+        "type": "object",
+        "required": [
+          "tenantId",
+          "batchCode",
+          "name",
+          "description",
+          "enabled",
+          "runHour",
+          "runMinute",
+          "timezone",
+          "fiscalStartMmdd"
+        ],
+        "properties": {
+          "batchCode": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "fiscalStartMmdd": {
+            "type": "string"
+          },
+          "lastRunAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastRunDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "runHour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "runMinute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TenantBatchLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "tenantId",
+          "batchCode",
+          "triggerType",
+          "status",
+          "targetCount",
+          "grantedCount",
+          "skippedCount",
+          "startedAt"
+        ],
+        "properties": {
+          "batchCode": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grantedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "skippedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summaryJson": {},
+          "targetCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "targetYear": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "triggerType": {
+            "type": "string"
+          },
+          "triggeredBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "triggeredByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "TenantEntitlement": {
         "type": "object",
         "required": [
@@ -23872,10 +24233,22 @@
           "defaultLeaveBasis": {
             "type": "string"
           },
+          "detailAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "fiscalStartMmdd": {
             "type": "string"
           },
           "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postalCode": {
             "type": [
               "string",
               "null"
@@ -24859,6 +25232,27 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "UpdateTenantBatchConfigDto": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "runHour",
+          "runMinute"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "runHour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "runMinute": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

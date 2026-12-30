@@ -1229,7 +1229,7 @@ pub async fn preview_annual_grants(
                 EXISTS(SELECT 1 FROM `leave_annual_grants` g WHERE g.`tenant_id` = u.`tenant_id` AND g.`user_id` = u.`id` AND g.`leave_year` = ?) AS `already_exists`
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
-         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE
+         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE AND u.`role` <> 'PLATFORM_ADMIN'
          ORDER BY u.`name` ASC",
     )
     .bind(dto.leave_year)
@@ -1253,7 +1253,15 @@ pub async fn preview_annual_grants(
             daily_minutes,
             policy.prorate_under_one_year,
         );
-        let carry_over_minutes = 0; // 이월은 별도 정산/확정 시 반영
+        let carry_over_minutes = crate::services::leave_batch::compute_user_carry_over_minutes(
+            &state.db,
+            &admin.tenant_id,
+            &uid,
+            dto.leave_year,
+            policy.carry_over_enabled,
+            policy.carry_over_max_minutes,
+        )
+        .await?;
         out.push(AnnualGrantPreviewItemDto {
             user_id: uid,
             user_name: r.try_get("name").unwrap_or_default(),
@@ -1291,7 +1299,7 @@ pub async fn generate_annual_grants(
 
     let rows = sqlx::query(
         "SELECT u.`id`, u.`hire_date` FROM `user` u
-         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE",
+         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE AND u.`role` <> 'PLATFORM_ADMIN'",
     )
     .bind(&admin.tenant_id)
     .fetch_all(&state.db)
@@ -1313,7 +1321,16 @@ pub async fn generate_annual_grants(
             daily_minutes,
             policy.prorate_under_one_year,
         );
-        let granted_minutes = base_minutes + monthly_minutes;
+        let carry_over_minutes = crate::services::leave_batch::compute_user_carry_over_minutes(
+            &state.db,
+            &admin.tenant_id,
+            &uid,
+            dto.leave_year,
+            policy.carry_over_enabled,
+            policy.carry_over_max_minutes,
+        )
+        .await?;
+        let granted_minutes = base_minutes + monthly_minutes + carry_over_minutes;
         let id = uuid::Uuid::new_v4().to_string();
 
         if overwrite {
@@ -1321,13 +1338,14 @@ pub async fn generate_annual_grants(
                 "INSERT INTO `leave_annual_grants`
                  (`id`, `tenant_id`, `user_id`, `leave_year`, `period_start`, `period_end`,
                   `base_minutes`, `monthly_minutes`, `carry_over_minutes`, `granted_minutes`, `generation_mode`, `created_by`)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'AUTO_FISCAL', ?)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AUTO_FISCAL', ?)
                  ON DUPLICATE KEY UPDATE
                    `period_start` = VALUES(`period_start`),
                    `period_end` = VALUES(`period_end`),
                    `base_minutes` = VALUES(`base_minutes`),
                    `monthly_minutes` = VALUES(`monthly_minutes`),
-                   `granted_minutes` = VALUES(`granted_minutes`) + `carry_over_minutes`",
+                   `carry_over_minutes` = VALUES(`carry_over_minutes`),
+                   `granted_minutes` = VALUES(`granted_minutes`)",
             )
             .bind(&id)
             .bind(&admin.tenant_id)
@@ -1337,6 +1355,7 @@ pub async fn generate_annual_grants(
             .bind(period_end)
             .bind(base_minutes)
             .bind(monthly_minutes)
+            .bind(carry_over_minutes)
             .bind(granted_minutes)
             .bind(&admin.id)
             .execute(&state.db)
@@ -1347,7 +1366,7 @@ pub async fn generate_annual_grants(
                 "INSERT IGNORE INTO `leave_annual_grants`
                  (`id`, `tenant_id`, `user_id`, `leave_year`, `period_start`, `period_end`,
                   `base_minutes`, `monthly_minutes`, `carry_over_minutes`, `granted_minutes`, `generation_mode`, `created_by`)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'AUTO_FISCAL', ?)",
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AUTO_FISCAL', ?)",
             )
             .bind(&id)
             .bind(&admin.tenant_id)
@@ -1357,6 +1376,7 @@ pub async fn generate_annual_grants(
             .bind(period_end)
             .bind(base_minutes)
             .bind(monthly_minutes)
+            .bind(carry_over_minutes)
             .bind(granted_minutes)
             .bind(&admin.id)
             .execute(&state.db)

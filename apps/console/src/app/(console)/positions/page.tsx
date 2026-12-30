@@ -189,7 +189,11 @@ export default function PositionsPage() {
     setStatusMsg(null);
     try {
       const res = await orgApi.applyRankPreset(preset);
-      setRanks(res.items);
+      if (Array.isArray(res.items)) {
+        setRanks(res.items);
+      } else {
+        await fetchData();
+      }
       const labelMap: Record<RankPresetType, string> = {
         GENERAL: '일반기업',
         PUBLIC_RESEARCH: '공공연구',

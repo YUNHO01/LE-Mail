@@ -16,6 +16,7 @@ import {
   Building2,
   UserCheck,
   HardDrive,
+  CalendarClock,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -159,6 +160,11 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/links',
         label: '링크 관리',
         icon: Link2,
+      },
+      {
+        href: '/batches',
+        label: '배치 관리',
+        icon: CalendarClock,
       },
     ],
   },

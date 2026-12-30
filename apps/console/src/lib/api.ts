@@ -513,3 +513,36 @@ export const adminLeaveApi = {
       body: JSON.stringify(dto),
     }),
 };
+
+export const adminBatchApi = {
+  listConfigs: () =>
+    fetchApi<import('@lemail/shared-types').TenantBatchConfigDto[]>('/admin/batches'),
+
+  updateConfig: (
+    code: import('@lemail/shared-types').LeaveBatchCode,
+    dto: import('@lemail/shared-types').UpdateTenantBatchConfigDto,
+  ) =>
+    fetchApi<import('@lemail/shared-types').TenantBatchConfigDto>(`/admin/batches/${code}`, {
+      method: 'PUT',
+      body: JSON.stringify(dto),
+    }),
+
+  listLogs: (params?: {
+    batchCode?: import('@lemail/shared-types').LeaveBatchCode;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.batchCode) qs.set('batchCode', params.batchCode);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return fetchApi<import('@lemail/shared-types').TenantBatchLogDto[]>(
+      `/admin/batches/logs${q ? `?${q}` : ''}`,
+    );
+  },
+
+  runManual: (dto: import('@lemail/shared-types').RunLeaveBatchRequestDto) =>
+    fetchApi<import('@lemail/shared-types').RunLeaveBatchResponseDto>('/admin/batches/run', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+};

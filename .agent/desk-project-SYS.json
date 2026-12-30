@@ -1,0 +1,19 @@
+{
+  "projectId": "468c8ac7-c0c9-4ca9-a9c4-1dd45a30eb53",
+  "projectKey": "SYS",
+  "projectName": "SYSTEM 개선",
+  "lanes": {
+    "backlog": "59ddc649-d8c3-4b03-85e8-33bba39d6b08",
+    "ready": "2ade230f-7e00-43da-ab9b-fa164f3b4b11",
+    "inProgress": "472d9e8f-83fd-44c5-8ef1-bf66b8e20a6c",
+    "review": "61a79dd0-874f-4193-821c-7d8de422ebd7",
+    "done": "9d16eab3-1d3c-41bc-b126-46cb5ea83ebe",
+    "blocked": "ff5fe888-6445-4102-92d6-d82163af3134"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

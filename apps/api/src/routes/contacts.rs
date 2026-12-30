@@ -351,7 +351,7 @@ pub async fn list_company_users(
         }
         sep.push_unseparated(")");
     }
-    qb.push(" AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'");
+    qb.push(" AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE' AND u.`role` <> 'PLATFORM_ADMIN'");
 
     if only_unassigned {
         qb.push(" AND u.`department_id` IS NULL");
@@ -489,7 +489,7 @@ pub async fn search_contacts(
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
          LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
-         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE'
+         WHERE u.`tenant_id` IN ({placeholders}) AND u.`is_active` = TRUE AND u.`employment_status` = 'ACTIVE' AND u.`role` <> 'PLATFORM_ADMIN'
            AND (u.`name` LIKE ? OR u.`email` LIKE ? OR d.`name` LIKE ? OR u.`position` LIKE ? OR u.`job_title` LIKE ? OR u.`employee_id` LIKE ? OR u.`phone` LIKE ? OR u.`mobile` LIKE ?)
          ORDER BY CASE WHEN u.`name` LIKE ? OR u.`email` LIKE ? THEN 0 ELSE 1 END, t.`sort_order` ASC, t.`name` ASC, u.`name` ASC
          LIMIT ?"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Building2,
   CalendarClock,
@@ -8,6 +8,7 @@ import {
   History,
   Info,
   Save,
+  Search,
   SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
@@ -19,7 +20,12 @@ import type {
   LeavePolicyDto,
 } from '@lemail/shared-types';
 import { adminCompanyInfoApi, adminLeaveApi } from '@/lib/api';
-import { PageHeader, SelectDropdown, ToggleSwitch } from '@/components/common';
+import {
+  DaumPostcodeModal,
+  PageHeader,
+  SelectDropdown,
+  ToggleSwitch,
+} from '@/components/common';
 import { ConsoleModal } from '@/components/common/ConsoleModal';
 
 const MONTH_OPTIONS = Array.from({ length: 12 }, (_, idx) => {
@@ -57,7 +63,9 @@ const FIELD_LABELS: Record<string, string> = {
   representativeName: '대표자명',
   contactPhone: '대표 연락처',
   contactEmail: '대표 이메일',
+  postalCode: '우편번호',
   address: '사업장 주소',
+  detailAddress: '상세주소',
   fiscalStartMmdd: '회계연도 기산일',
   defaultLeaveBasis: '기본 연차 산정 방식',
   workDays: '기본 근무 요일',
@@ -79,7 +87,11 @@ export default function AdminCompanyInfoPage() {
   const [representativeName, setRepresentativeName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+  const [postalCode, setPostalCode] = useState('');
   const [address, setAddress] = useState('');
+  const [detailAddress, setDetailAddress] = useState('');
+  const [postcodeOpen, setPostcodeOpen] = useState(false);
+  const detailAddressInputRef = useRef<HTMLInputElement>(null);
 
   const [fiscalMonth, setFiscalMonth] = useState('01');
   const [fiscalDay, setFiscalDay] = useState('01');
@@ -113,7 +125,9 @@ export default function AdminCompanyInfoPage() {
     setRepresentativeName(dto.representativeName || '');
     setContactPhone(dto.contactPhone || '');
     setContactEmail(dto.contactEmail || '');
+    setPostalCode(dto.postalCode || '');
     setAddress(dto.address || '');
+    setDetailAddress(dto.detailAddress || '');
 
     const [m, d] = (dto.fiscalStartMmdd || '01-01').split('-');
     setFiscalMonth(m || '01');
@@ -196,7 +210,9 @@ export default function AdminCompanyInfoPage() {
           representativeName: representativeName.trim() || null,
           contactPhone: contactPhone.trim() || null,
           contactEmail: contactEmail.trim() || null,
+          postalCode: postalCode.trim() || null,
           address: address.trim() || null,
+          detailAddress: detailAddress.trim() || null,
           fiscalStartMmdd: `${fiscalMonth}-${fiscalDay}`,
           defaultLeaveBasis,
           workDays,
@@ -399,13 +415,42 @@ export default function AdminCompanyInfoPage() {
                 <label className="mb-1.5 block text-xs font-medium text-[#1d1d1f]">
                   사업장 주소
                 </label>
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="예: 서울특별시 강남구 테헤란로 123"
-                  className="h-9 w-full rounded-xl border border-black/[0.12] px-3 text-xs outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20"
-                />
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={postalCode}
+                      onChange={(e) => setPostalCode(e.target.value)}
+                      placeholder="우편번호"
+                      maxLength={20}
+                      className="h-9 w-32 rounded-xl border border-black/[0.12] px-3 text-xs font-mono outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPostcodeOpen(true)}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-black/[0.12] bg-slate-50 px-3 text-xs font-medium text-[#1d1d1f] transition hover:bg-slate-100"
+                    >
+                      <Search className="h-3.5 w-3.5 text-[#0071e3]" />
+                      <span>주소 검색</span>
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="주소 검색으로 입력하거나 도로명 주소를 직접 입력하세요 (예: 서울특별시 강남구 테헤란로 123)"
+                    className="h-9 w-full rounded-xl border border-black/[0.12] px-3 text-xs outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20"
+                  />
+                  <input
+                    ref={detailAddressInputRef}
+                    type="text"
+                    value={detailAddress}
+                    onChange={(e) => setDetailAddress(e.target.value)}
+                    placeholder="상세주소 입력 (예: 10층 1001호)"
+                    maxLength={255}
+                    className="h-9 w-full rounded-xl border border-black/[0.12] px-3 text-xs outline-none focus:border-[#0071e3] focus:ring-2 focus:ring-[#0071e3]/20"
+                  />
+                </div>
               </div>
             </div>
           </section>
@@ -657,6 +702,17 @@ export default function AdminCompanyInfoPage() {
           </section>
         </form>
       )}
+
+      {/* Daum 우편번호 검색 모달 */}
+      <DaumPostcodeModal
+        isOpen={postcodeOpen}
+        onClose={() => setPostcodeOpen(false)}
+        onComplete={(result) => {
+          setPostalCode(result.zonecode);
+          setAddress(result.address);
+          setTimeout(() => detailAddressInputRef.current?.focus(), 50);
+        }}
+      />
 
       {/* 변경 이력 모달 */}
       <ConsoleModal

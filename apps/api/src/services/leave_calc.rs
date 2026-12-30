@@ -114,6 +114,53 @@ pub fn compute_fiscal_period(leave_year: i32, fiscal_start_mmdd: &str) -> (Naive
     (start, end)
 }
 
+/// 기준일(date)이 속한 회계연도(leave_year)를 기산일(MM-DD) 기준으로 계산합니다.
+pub fn compute_fiscal_year_for_date(date: NaiveDate, fiscal_start_mmdd: &str) -> i32 {
+    let (m, d) = fiscal_start_mmdd
+        .split_once('-')
+        .and_then(|(ms, ds)| Some((ms.parse::<u32>().ok()?, ds.parse::<u32>().ok()?)))
+        .unwrap_or((1, 1));
+
+    if (date.month(), date.day()) >= (m, d) {
+        date.year()
+    } else {
+        date.year() - 1
+    }
+}
+
+/// 해당 연월의 마지막 일자를 반환합니다.
+fn last_day_of_month(year: i32, month: u32) -> u32 {
+    let next_month_first = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1).unwrap()
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1).unwrap()
+    };
+    next_month_first.pred_opt().unwrap().day()
+}
+
+/// 기준일에 지정한 개월 수를 더하되, 말일 초과 시 해당 월의 말일로 보정합니다.
+pub fn add_months_clamped(date: NaiveDate, months: u32) -> NaiveDate {
+    let total_months = (date.year() as i64) * 12 + (date.month0() as i64) + (months as i64);
+    let target_year = (total_months / 12) as i32;
+    let target_month = (total_months % 12) as u32 + 1;
+    let max_day = last_day_of_month(target_year, target_month);
+    let target_day = date.day().min(max_day);
+    NaiveDate::from_ymd_opt(target_year, target_month, target_day).unwrap()
+}
+
+/// 입사일(hire_date) 기준 1년 미만 사원이 target_date에 몇 회차(1..=11) 월차 부여 대상인지 반환합니다.
+pub fn under_one_year_month_seq_on_date(hire_date: NaiveDate, target_date: NaiveDate) -> Option<i32> {
+    if target_date <= hire_date {
+        return None;
+    }
+    for seq in 1..=11 {
+        if add_months_clamped(hire_date, seq as u32) == target_date {
+            return Some(seq);
+        }
+    }
+    None
+}
+
 /// 입사일(hire_date)과 회계연도 기간을 기준으로 기본 연차(base_minutes)와 1년 미만 월차(monthly_minutes)를 산정합니다.
 pub fn compute_annual_grant_minutes(
     hire_date: Option<NaiveDate>,
@@ -317,5 +364,47 @@ mod tests {
         let (leap_s, leap_e) = compute_fiscal_period(2024, "02-29");
         assert_eq!(leap_s, NaiveDate::from_ymd_opt(2024, 2, 29).unwrap());
         assert_eq!(leap_e, NaiveDate::from_ymd_opt(2025, 2, 27).unwrap());
+    }
+
+    #[test]
+    fn test_under_one_year_monthly_clamping_and_fiscal_year() {
+        let hire = NaiveDate::from_ymd_opt(2026, 1, 31).unwrap();
+        // 1개월차: 2월 말일 보정 (2026-02-28)
+        assert_eq!(
+            under_one_year_month_seq_on_date(hire, NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()),
+            Some(1)
+        );
+        // 3개월차: 4월 말일 보정 (2026-04-30)
+        assert_eq!(
+            under_one_year_month_seq_on_date(hire, NaiveDate::from_ymd_opt(2026, 4, 30).unwrap()),
+            Some(3)
+        );
+        // 11개월차: 2026-12-31
+        assert_eq!(
+            under_one_year_month_seq_on_date(hire, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
+            Some(11)
+        );
+        // 만 1년(12개월차)은 월차 대상 아님
+        assert_eq!(
+            under_one_year_month_seq_on_date(hire, NaiveDate::from_ymd_opt(2027, 1, 31).unwrap()),
+            None
+        );
+
+        // 윤년 말일 보정 (2024-01-31 -> 2024-02-29)
+        let leap_hire = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
+        assert_eq!(
+            under_one_year_month_seq_on_date(leap_hire, NaiveDate::from_ymd_opt(2024, 2, 29).unwrap()),
+            Some(1)
+        );
+
+        // 회계연도 귀속 연도 계산 (04-01 기산)
+        assert_eq!(
+            compute_fiscal_year_for_date(NaiveDate::from_ymd_opt(2026, 3, 31).unwrap(), "04-01"),
+            2025
+        );
+        assert_eq!(
+            compute_fiscal_year_for_date(NaiveDate::from_ymd_opt(2026, 4, 1).unwrap(), "04-01"),
+            2026
+        );
     }
 }

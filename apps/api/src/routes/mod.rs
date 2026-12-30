@@ -2,6 +2,7 @@ pub mod admin_drive;
 pub mod ai;
 pub mod auth;
 pub mod backup;
+pub mod batch;
 pub mod board;
 pub mod calendar;
 pub mod company;
@@ -276,6 +277,10 @@ impl Modify for SecurityAddon {
         leave::create_comp_grant,
         leave::list_comp_grants,
         leave::batch_adjust_leave,
+        batch::list_batch_configs,
+        batch::update_batch_config,
+        batch::list_batch_logs,
+        batch::run_leave_batch_manual,
         leave::get_user_leave_balance,
         leave::list_leave_usages,
         leave::preview_leave_usage,
@@ -704,6 +709,11 @@ impl Modify for SecurityAddon {
         facility::FacilityTimelineSlotDto,
         facility::FacilityTimelineItemDto,
         facility::FacilityTimelineResponse,
+        crate::services::leave_batch::TenantBatchConfigDto,
+        crate::services::leave_batch::UpdateTenantBatchConfigDto,
+        crate::services::leave_batch::TenantBatchLogDto,
+        crate::services::leave_batch::RunLeaveBatchRequestDto,
+        crate::services::leave_batch::RunLeaveBatchResponseDto,
         visitor_admin::VisitorSiteDto,
         visitor_admin::VisitorZoneDto,
         visitor_admin::VisitorPolicyDto,
@@ -1086,6 +1096,10 @@ pub fn api_router() -> Router<AppState> {
             "/admin/leave/batch-adjust",
             post(leave::batch_adjust_leave),
         )
+        .route("/admin/batches", get(batch::list_batch_configs))
+        .route("/admin/batches/logs", get(batch::list_batch_logs))
+        .route("/admin/batches/run", post(batch::run_leave_batch_manual))
+        .route("/admin/batches/{code}", put(batch::update_batch_config))
         .route("/leave/users/{userId}/balance", get(leave::get_user_leave_balance))
         .route(
             "/leave/usages",

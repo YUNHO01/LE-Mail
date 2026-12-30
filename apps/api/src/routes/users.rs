@@ -241,6 +241,7 @@ fn push_user_filters<'a>(
 ) {
     qb.push(" WHERE u.`tenant_id` = ");
     qb.push_bind(tenant_id);
+    qb.push(" AND u.`role` <> 'PLATFORM_ADMIN'");
     if let Some(ref pat) = search_pattern {
         qb.push(" AND (u.`email` LIKE ");
         qb.push_bind(pat);
@@ -655,7 +656,7 @@ pub async fn get_user(
         "SELECT u.*, d.`name` AS department_name
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
-         WHERE u.`id` = ? AND u.`tenant_id` = ? LIMIT 1",
+         WHERE u.`id` = ? AND u.`tenant_id` = ? AND u.`role` <> 'PLATFORM_ADMIN' LIMIT 1",
     )
     .bind(&id)
     .bind(&admin.0.tenant_id)
@@ -959,7 +960,7 @@ pub async fn update_user(
     Json(dto): Json<UpdateUserDto>,
 ) -> Result<Json<UserItemDto>, AppError> {
     let tenant_id = &admin.0.tenant_id;
-    let existing_row = sqlx::query("SELECT `email`, `employee_id`, `resigned_at`, `is_active`, `mailbox_quota_mb` FROM `user` WHERE `id` = ? AND `tenant_id` = ? LIMIT 1")
+    let existing_row = sqlx::query("SELECT `email`, `employee_id`, `resigned_at`, `is_active`, `mailbox_quota_mb` FROM `user` WHERE `id` = ? AND `tenant_id` = ? AND `role` <> 'PLATFORM_ADMIN' LIMIT 1")
         .bind(&id)
         .bind(tenant_id)
         .fetch_optional(&state.db)
@@ -1128,7 +1129,7 @@ pub async fn delete_user(
         ));
     }
 
-    let row = sqlx::query("SELECT `email`, `role` FROM `user` WHERE `id` = ? AND `tenant_id` = ?")
+    let row = sqlx::query("SELECT `email`, `role` FROM `user` WHERE `id` = ? AND `tenant_id` = ? AND `role` <> 'PLATFORM_ADMIN'")
         .bind(&id)
         .bind(&admin.tenant_id)
         .fetch_optional(&state.db)

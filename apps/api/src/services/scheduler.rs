@@ -256,12 +256,22 @@ pub fn start_background_schedulers(state: AppState) {
     });
 
     // 5. Drive 30-day trash purge & expired upload session cleanup (every 24 hours)
-    let st_drive = state;
+    let st_drive = state.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(86400));
         loop {
             interval.tick().await;
             crate::routes::drive::purge_expired_drive_trash_and_sessions(&st_drive).await;
+        }
+    });
+
+    // 6. Tenant leave auto-grant scheduler (checks every 60s against each tenant's timezone & run_hour/run_minute)
+    let st_leave_batch = state;
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            crate::services::leave_batch::run_due_leave_batches(&st_leave_batch.db).await;
         }
     });
 }

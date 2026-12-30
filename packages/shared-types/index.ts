@@ -2792,7 +2792,9 @@ export interface CompanySettingsDto {
   representativeName?: string | null;
   contactPhone?: string | null;
   contactEmail?: string | null;
+  postalCode?: string | null;
   address?: string | null;
+  detailAddress?: string | null;
   fiscalStartMmdd: string; // "MM-DD"
   defaultLeaveBasis: LeaveBasisType;
   workDays: number[]; // [1,2,3,4,5] (1=Mon..7=Sun)
@@ -2809,7 +2811,9 @@ export interface UpdateCompanySettingsDto {
   representativeName?: string | null;
   contactPhone?: string | null;
   contactEmail?: string | null;
+  postalCode?: string | null;
   address?: string | null;
+  detailAddress?: string | null;
   fiscalStartMmdd: string;
   defaultLeaveBasis: LeaveBasisType;
   workDays: number[];
@@ -3061,6 +3065,60 @@ export interface BatchLeaveAdjustResultDto {
   succeededCount: number;
   skippedCount: number;
   errors: BatchLeaveAdjustErrorItem[];
+}
+
+export type LeaveBatchCode = 'LEAVE_ANNUAL_GRANT' | 'LEAVE_MONTHLY_UNDER_1Y';
+export type BatchTriggerType = 'AUTO' | 'MANUAL';
+export type BatchRunStatus = 'SUCCESS' | 'FAILED' | 'SKIPPED';
+
+export interface TenantBatchConfigDto {
+  tenantId: string;
+  batchCode: LeaveBatchCode;
+  name: string;
+  description: string;
+  enabled: boolean;
+  runHour: number;
+  runMinute: number;
+  timezone: string;
+  fiscalStartMmdd: string;
+  lastRunDate?: string | null;
+  lastRunAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface UpdateTenantBatchConfigDto {
+  enabled: boolean;
+  runHour: number;
+  runMinute: number;
+}
+
+export interface TenantBatchLogDto {
+  id: string;
+  tenantId: string;
+  batchCode: LeaveBatchCode;
+  triggerType: BatchTriggerType;
+  status: BatchRunStatus;
+  targetYear?: number | null;
+  targetCount: number;
+  grantedCount: number;
+  skippedCount: number;
+  summaryJson?: Record<string, unknown> | null;
+  errorMessage?: string | null;
+  triggeredBy?: string | null;
+  triggeredByName?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
+export interface RunLeaveBatchRequestDto {
+  batchCode: LeaveBatchCode;
+  leaveYear?: number;
+  overwrite?: boolean;
+}
+
+export interface RunLeaveBatchResponseDto {
+  log: TenantBatchLogDto;
+  message: string;
 }
 
 

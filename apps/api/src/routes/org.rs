@@ -585,6 +585,24 @@ pub async fn create_department(
     ))
 }
 
+async fn fetch_rank_dtos(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<Vec<OrgRankDto>, AppError> {
+    let rows = sqlx::query("SELECT `id`, `level`, `name`, `code`, `description` FROM `org_ranks` WHERE `tenant_id` = ? ORDER BY `level` ASC")
+        .bind(tenant_id)
+        .fetch_all(db)
+        .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|r| OrgRankDto {
+            id: r.try_get("id").unwrap_or_default(),
+            level: r.try_get("level").unwrap_or(1),
+            name: r.try_get("name").unwrap_or_default(),
+            code: r.try_get("code").unwrap_or_default(),
+            description: r.try_get("description").ok().flatten(),
+        })
+        .collect())
+}
+
 #[utoipa::path(
     get,
     path = "/api/org/ranks",
@@ -596,21 +614,7 @@ pub async fn list_ranks(
     user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<OrgRankDto>>, AppError> {
-    let rows = sqlx::query("SELECT `id`, `level`, `name`, `code`, `description` FROM `org_ranks` WHERE `tenant_id` = ? ORDER BY `level` ASC")
-        .bind(&user.tenant_id)
-        .fetch_all(&state.db)
-        .await?;
-
-    let items = rows
-        .into_iter()
-        .map(|r| OrgRankDto {
-            id: r.try_get("id").unwrap_or_default(),
-            level: r.try_get("level").unwrap_or(1),
-            name: r.try_get("name").unwrap_or_default(),
-            code: r.try_get("code").unwrap_or_default(),
-            description: r.try_get("description").ok().flatten(),
-        })
-        .collect();
+    let items = fetch_rank_dtos(&state.db, &user.tenant_id).await?;
     Ok(Json(items))
 }
 
@@ -1332,7 +1336,14 @@ pub async fn preset_ranks(
             skipped += 1;
         }
     }
-    Ok((StatusCode::CREATED, Json(serde_json::json!({ "success": true, "created": created, "addedCount": created, "skippedCount": skipped }))))
+    let items = fetch_rank_dtos(&state.db, tenant_id).await?;
+    Ok((StatusCode::CREATED, Json(serde_json::json!({
+        "success": true,
+        "created": created,
+        "addedCount": created,
+        "skippedCount": skipped,
+        "items": items
+    }))))
 }
 
 #[utoipa::path(post, path = "/api/org/sync/ams", tag = "Org", security(("bearerAuth" = [])), responses((status = 200, description = "AMS 조직도 동기화 수신")))]

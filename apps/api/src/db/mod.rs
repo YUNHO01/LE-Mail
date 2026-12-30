@@ -1358,7 +1358,9 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     `representative_name` VARCHAR(100) NULL,
     `contact_phone` VARCHAR(40) NULL,
     `contact_email` VARCHAR(160) NULL,
+    `postal_code` VARCHAR(20) NULL,
     `address` VARCHAR(500) NULL,
+    `detail_address` VARCHAR(255) NULL,
     `fiscal_start_mmdd` CHAR(5) NOT NULL DEFAULT '01-01',
     `default_leave_basis` ENUM('FISCAL_YEAR', 'HIRE_DATE') NOT NULL DEFAULT 'FISCAL_YEAR',
     `work_days_json` JSON NOT NULL,
@@ -1431,6 +1433,53 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     INDEX `idx_lag_tenant_year` (`tenant_id`, `leave_year`),
     CONSTRAINT `fk_lag_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_lag_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_monthly_grant_logs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `month_seq` INT NOT NULL,
+    `grant_date` DATE NOT NULL,
+    `leave_year` INT NOT NULL,
+    `granted_minutes` INT NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_lmgl_tenant_user_seq` (`tenant_id`, `user_id`, `month_seq`),
+    INDEX `idx_lmgl_tenant_date` (`tenant_id`, `grant_date`),
+    CONSTRAINT `fk_lmgl_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lmgl_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `tenant_batch_configs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `batch_code` VARCHAR(64) NOT NULL,
+    `enabled` BOOLEAN NOT NULL DEFAULT TRUE,
+    `run_hour` TINYINT NOT NULL DEFAULT 0,
+    `run_minute` TINYINT NOT NULL DEFAULT 10,
+    `last_run_date` DATE NULL,
+    `last_run_at` TIMESTAMP NULL,
+    `updated_by` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_tbc_tenant_code` (`tenant_id`, `batch_code`),
+    CONSTRAINT `fk_tbc_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `tenant_batch_logs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `batch_code` VARCHAR(64) NOT NULL,
+    `trigger_type` ENUM('AUTO', 'MANUAL') NOT NULL DEFAULT 'AUTO',
+    `status` ENUM('SUCCESS', 'FAILED', 'SKIPPED') NOT NULL DEFAULT 'SUCCESS',
+    `target_year` INT NULL,
+    `target_count` INT NOT NULL DEFAULT 0,
+    `granted_count` INT NOT NULL DEFAULT 0,
+    `skipped_count` INT NOT NULL DEFAULT 0,
+    `summary_json` JSON NULL,
+    `error_message` VARCHAR(1000) NULL,
+    `triggered_by` VARCHAR(36) NULL,
+    `started_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `finished_at` TIMESTAMP NULL,
+    INDEX `idx_tbl_tenant_code_started` (`tenant_id`, `batch_code`, `started_at`),
+    CONSTRAINT `fk_tbl_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `leave_adjustments` (
     `id` VARCHAR(36) PRIMARY KEY,
@@ -1677,6 +1726,8 @@ const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[
     "ALTER TABLE `desk_task_kinds` ADD COLUMN `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;",
     "ALTER TABLE `visitor_policies` MODIFY COLUMN `approval_policy` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
     "ALTER TABLE `visitor_requests` MODIFY COLUMN `approval_policy_snapshot` ENUM('HOST_ONLY', 'HOST_AND_SECURITY', 'SECURITY_ONLY', 'AUTO') NOT NULL DEFAULT 'AUTO';",
+    "ALTER TABLE `company_settings` ADD COLUMN `postal_code` VARCHAR(20) NULL AFTER `contact_email`;",
+    "ALTER TABLE `company_settings` ADD COLUMN `detail_address` VARCHAR(255) NULL AFTER `address`;",
 ];
 
 pub async fn create_pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {

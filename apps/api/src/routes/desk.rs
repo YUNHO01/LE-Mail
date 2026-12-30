@@ -3862,7 +3862,7 @@ pub async fn list_desk_users(
          FROM `user` u
          LEFT JOIN `department` d ON d.`id` = u.`department_id`
          LEFT JOIN `tenants` t ON t.`id` = u.`tenant_id`
-         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE
+         WHERE u.`tenant_id` = ? AND u.`is_active` = TRUE AND u.`role` <> 'PLATFORM_ADMIN'
          ORDER BY u.`name` ASC",
     )
     .bind(&user.tenant_id)

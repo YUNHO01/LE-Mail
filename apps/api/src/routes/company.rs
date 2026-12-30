@@ -22,7 +22,9 @@ pub struct CompanySettingsDto {
     pub representative_name: Option<String>,
     pub contact_phone: Option<String>,
     pub contact_email: Option<String>,
+    pub postal_code: Option<String>,
     pub address: Option<String>,
+    pub detail_address: Option<String>,
     pub fiscal_start_mmdd: String,
     pub default_leave_basis: String,
     pub work_days: Vec<i32>,
@@ -41,7 +43,9 @@ pub struct UpdateCompanySettingsDto {
     pub representative_name: Option<String>,
     pub contact_phone: Option<String>,
     pub contact_email: Option<String>,
+    pub postal_code: Option<String>,
     pub address: Option<String>,
+    pub detail_address: Option<String>,
     pub fiscal_start_mmdd: String,
     pub default_leave_basis: String,
     pub work_days: Vec<i32>,
@@ -125,7 +129,7 @@ async fn fetch_company_settings(
     ensure_company_settings_row(pool, tenant_id).await?;
     let row = sqlx::query(
         "SELECT `tenant_id`, `company_name`, `company_name_en`, `business_number`, `representative_name`,
-                `contact_phone`, `contact_email`, `address`, `fiscal_start_mmdd`, `default_leave_basis`,
+                `contact_phone`, `contact_email`, `postal_code`, `address`, `detail_address`, `fiscal_start_mmdd`, `default_leave_basis`,
                 CAST(`work_days_json` AS CHAR) AS `work_days_raw`, `daily_work_minutes`, `timezone`,
                 `updated_by`, DATE_FORMAT(`updated_at`, '%Y-%m-%dT%H:%i:%sZ') AS `updated_at_iso`
          FROM `company_settings`
@@ -148,7 +152,9 @@ async fn fetch_company_settings(
         representative_name: row.try_get("representative_name").ok().flatten(),
         contact_phone: row.try_get("contact_phone").ok().flatten(),
         contact_email: row.try_get("contact_email").ok().flatten(),
+        postal_code: row.try_get("postal_code").ok().flatten(),
         address: row.try_get("address").ok().flatten(),
+        detail_address: row.try_get("detail_address").ok().flatten(),
         fiscal_start_mmdd: row
             .try_get("fiscal_start_mmdd")
             .unwrap_or_else(|_| "01-01".to_string()),
@@ -228,14 +234,16 @@ pub async fn update_company_info(
     let representative_name = opt_trimmed(&dto.representative_name);
     let contact_phone = opt_trimmed(&dto.contact_phone);
     let contact_email = opt_trimmed(&dto.contact_email);
+    let postal_code = opt_trimmed(&dto.postal_code);
     let address = opt_trimmed(&dto.address);
+    let detail_address = opt_trimmed(&dto.detail_address);
     let work_days_json = serde_json::to_string(&work_days)
         .map_err(|e| AppError::Internal(format!("Failed to serialize workDays: {e}")))?;
 
     sqlx::query(
         "UPDATE `company_settings`
          SET `company_name` = ?, `company_name_en` = ?, `business_number` = ?, `representative_name` = ?,
-             `contact_phone` = ?, `contact_email` = ?, `address` = ?, `fiscal_start_mmdd` = ?,
+             `contact_phone` = ?, `contact_email` = ?, `postal_code` = ?, `address` = ?, `detail_address` = ?, `fiscal_start_mmdd` = ?,
              `default_leave_basis` = ?, `work_days_json` = ?, `daily_work_minutes` = ?,
              `timezone` = ?, `updated_by` = ?
          WHERE `tenant_id` = ?",
@@ -246,7 +254,9 @@ pub async fn update_company_info(
     .bind(&representative_name)
     .bind(&contact_phone)
     .bind(&contact_email)
+    .bind(&postal_code)
     .bind(&address)
+    .bind(&detail_address)
     .bind(&fiscal_mmdd)
     .bind(basis)
     .bind(&work_days_json)
@@ -298,9 +308,19 @@ pub async fn update_company_info(
         serde_json::json!(contact_email),
     );
     record_diff(
+        "postalCode",
+        serde_json::json!(before.postal_code),
+        serde_json::json!(postal_code),
+    );
+    record_diff(
         "address",
         serde_json::json!(before.address),
         serde_json::json!(address),
+    );
+    record_diff(
+        "detailAddress",
+        serde_json::json!(before.detail_address),
+        serde_json::json!(detail_address),
     );
     record_diff(
         "fiscalStartMmdd",
