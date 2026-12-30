@@ -19,6 +19,10 @@ pub fn init_start_time() {
     let _ = START_TIME.get_or_init(Instant::now);
 }
 
+pub fn current_uptime_secs() -> u64 {
+    START_TIME.get().map(|t| t.elapsed().as_secs()).unwrap_or(0)
+}
+
 async fn fetch_queue_stats(state: &AppState) -> serde_json::Value {
     let mut waiting: i64 = 0;
     let mut completed: i64 = 0;
@@ -63,42 +67,93 @@ async fn fetch_queue_stats(state: &AppState) -> serde_json::Value {
 
 async fn fetch_imap_stats(state: &AppState) -> serde_json::Value {
     let mut imap_active: i64 = 0;
-    let mut imap_max: i64 = 1000;
+    let mut imap_max: i64 = 0;
     let mut imap_healthy = false;
+    let mut imap_instances: Vec<serde_json::Value> = Vec::new();
+
     if let Some(mut conn) = state.redis.clone() {
-        if let Ok(vals) = redis::cmd("MGET")
-            .arg("imap:stats:active_connections")
-            .arg("imap:stats:max_connections")
-            .arg("imap:stats:heartbeat")
-            .query_async::<Vec<Option<String>>>(&mut conn)
+        let now_ms = Utc::now().timestamp_millis();
+        let active_ids = redis::cmd("ZRANGEBYSCORE")
+            .arg("imap:stats:instances")
+            .arg(now_ms - 15_000)
+            .arg("+inf")
+            .query_async::<Vec<String>>(&mut conn)
             .await
-        {
-            let now_ms = Utc::now().timestamp_millis();
-            let hb_ms = vals
-                .get(2)
-                .and_then(|v| v.as_deref())
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(0);
-            imap_healthy = hb_ms > 0 && (now_ms - hb_ms) < 15_000;
-            if imap_healthy {
-                imap_active = vals
-                    .first()
+            .unwrap_or_default();
+
+        if !active_ids.is_empty() {
+            let mut pipe = redis::pipe();
+            for inst_id in &active_ids {
+                pipe.cmd("HGETALL")
+                    .arg(format!("imap:stats:instance:{inst_id}"));
+            }
+            if let Ok(maps) = pipe
+                .query_async::<Vec<HashMap<String, String>>>(&mut conn)
+                .await
+            {
+                for m in maps {
+                    if m.is_empty() {
+                        continue;
+                    }
+                    let hb_ms = parse_hash_i64(&m, "heartbeat_ms");
+                    if hb_ms > 0 && (now_ms - hb_ms) < 15_000 {
+                        let active = parse_hash_i64(&m, "active_connections");
+                        let max_conn = parse_hash_i64(&m, "max_connections");
+                        let inst_id = m.get("instance_id").cloned().unwrap_or_default();
+                        imap_active += active;
+                        imap_max += max_conn;
+                        imap_healthy = true;
+                        imap_instances.push(serde_json::json!({
+                            "instanceId": inst_id,
+                            "activeConnections": active,
+                            "maxConnections": max_conn,
+                            "isHealthy": true,
+                        }));
+                    }
+                }
+            }
+        }
+
+        if imap_instances.is_empty() {
+            if let Ok(vals) = redis::cmd("MGET")
+                .arg("imap:stats:active_connections")
+                .arg("imap:stats:max_connections")
+                .arg("imap:stats:heartbeat")
+                .query_async::<Vec<Option<String>>>(&mut conn)
+                .await
+            {
+                let hb_ms = vals
+                    .get(2)
+                    .and_then(|v| v.as_deref())
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .unwrap_or(0);
+                imap_healthy = hb_ms > 0 && (now_ms - hb_ms) < 15_000;
+                if imap_healthy {
+                    imap_active = vals
+                        .first()
+                        .and_then(|v| v.as_deref())
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0);
+                }
+                imap_max = vals
+                    .get(1)
                     .and_then(|v| v.as_deref())
                     .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
+                    .unwrap_or(1000);
             }
-            imap_max = vals
-                .get(1)
-                .and_then(|v| v.as_deref())
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(1000);
         }
+    }
+
+    if imap_max == 0 {
+        imap_max = 1000;
     }
 
     serde_json::json!({
         "activeConnections": imap_active,
         "maxConnections": imap_max,
         "isHealthy": imap_healthy,
+        "instanceCount": imap_instances.len().max(usize::from(imap_healthy)),
+        "instances": imap_instances,
     })
 }
 
@@ -178,6 +233,69 @@ pub async fn get_queue_stats(
     Ok(Json(fetch_queue_stats(&state).await))
 }
 
+async fn fetch_api_cluster_metrics(state: &AppState) -> (u64, u64, Vec<serde_json::Value>) {
+    let (local_mem_mb, local_uptime) = fetch_process_metrics();
+    let local_inst_id = crate::services::distributed_lock::instance_id();
+
+    let mut api_instances: Vec<serde_json::Value> = Vec::new();
+    let mut total_mem_mb: u64 = 0;
+    let mut max_uptime: u64 = 0;
+
+    if let Some(mut conn) = state.redis.clone() {
+        let now_ms = Utc::now().timestamp_millis();
+        let active_ids = redis::cmd("ZRANGEBYSCORE")
+            .arg("infra:api:instances")
+            .arg(now_ms - 120_000)
+            .arg("+inf")
+            .query_async::<Vec<String>>(&mut conn)
+            .await
+            .unwrap_or_default();
+
+        if !active_ids.is_empty() {
+            let mut pipe = redis::pipe();
+            for inst_id in &active_ids {
+                pipe.cmd("HGETALL")
+                    .arg(format!("infra:api:heartbeat:{inst_id}"));
+            }
+            if let Ok(maps) = pipe
+                .query_async::<Vec<HashMap<String, String>>>(&mut conn)
+                .await
+            {
+                for m in maps {
+                    if m.is_empty() {
+                        continue;
+                    }
+                    let inst_id = m.get("instance_id").cloned().unwrap_or_default();
+                    let mem_mb = parse_hash_i64(&m, "mem_mb").max(0) as u64;
+                    let cpu_pct = (parse_hash_i64(&m, "cpu_tenths") as f64 / 10.0 * 10.0).round() / 10.0;
+                    let uptime = parse_hash_i64(&m, "uptime_secs").max(0) as u64;
+                    total_mem_mb += mem_mb;
+                    max_uptime = max_uptime.max(uptime);
+                    api_instances.push(serde_json::json!({
+                        "instanceId": inst_id,
+                        "memMb": mem_mb,
+                        "cpuPct": cpu_pct,
+                        "uptimeSeconds": uptime,
+                    }));
+                }
+            }
+        }
+    }
+
+    if api_instances.is_empty() {
+        total_mem_mb = local_mem_mb;
+        max_uptime = local_uptime;
+        api_instances.push(serde_json::json!({
+            "instanceId": local_inst_id,
+            "memMb": local_mem_mb,
+            "cpuPct": 0.0,
+            "uptimeSeconds": local_uptime,
+        }));
+    }
+
+    (total_mem_mb, max_uptime, api_instances)
+}
+
 #[utoipa::path(
     get,
     path = "/api/platform/monitoring/infra",
@@ -189,19 +307,22 @@ pub async fn get_platform_infra_overview(
     _admin: PlatformAdminUser,
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let (queue_stats, imap_stats, clamav_stats) = tokio::join!(
-        fetch_queue_stats(&state),
-        fetch_imap_stats(&state),
-        fetch_clamav_status(&state),
-    );
-    let (proc_mem_mb, uptime_secs) = fetch_process_metrics();
+    let (queue_stats, imap_stats, clamav_stats, (total_mem_mb, uptime_secs, api_instances)) =
+        tokio::join!(
+            fetch_queue_stats(&state),
+            fetch_imap_stats(&state),
+            fetch_clamav_status(&state),
+            fetch_api_cluster_metrics(&state),
+        );
 
     Ok(Json(serde_json::json!({
         "uptimeSeconds": uptime_secs,
+        "instanceCount": api_instances.len(),
+        "apiInstances": api_instances,
         "memory": {
-            "rssMb": proc_mem_mb,
-            "heapUsedMb": proc_mem_mb,
-            "heapTotalMb": proc_mem_mb,
+            "rssMb": total_mem_mb,
+            "heapUsedMb": total_mem_mb,
+            "heapTotalMb": total_mem_mb,
         },
         "queue": queue_stats,
         "imap": imap_stats,
@@ -388,6 +509,27 @@ fn parse_hash_i64(map: &HashMap<String, String>, key: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// Aggregates per-instance system metric hashes for a single minute bucket
+/// into `(avg_cpu_tenths, total_mem_mb, reporting_instance_count)`.
+fn aggregate_minute_sys_metrics(inst_maps: &[HashMap<String, String>]) -> Option<(i64, i64, usize)> {
+    let mut cpu_sum: i64 = 0;
+    let mut mem_sum: i64 = 0;
+    let mut count: usize = 0;
+    for m in inst_maps {
+        if m.is_empty() {
+            continue;
+        }
+        cpu_sum += parse_hash_i64(m, "cpu_tenths");
+        mem_sum += parse_hash_i64(m, "mem_mb");
+        count += 1;
+    }
+    if count == 0 {
+        None
+    } else {
+        Some((cpu_sum / count as i64, mem_sum, count))
+    }
+}
+
 #[utoipa::path(
     get,
     path = "/api/platform/monitoring/traffic",
@@ -411,25 +553,45 @@ pub async fn get_platform_monitoring_traffic(
     }
 
     let mut api_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); minute_times.len()];
-    let mut sys_maps: Vec<HashMap<String, String>> = vec![HashMap::new(); minute_times.len()];
+    let mut sys_agg: Vec<Option<(i64, i64, usize)>> = vec![None; minute_times.len()];
+    let mut active_instances: Vec<String> = Vec::new();
 
     if let Some(mut conn) = state.redis.clone() {
+        let cutoff_ts = now.timestamp() - (total_mins * 60) - 120;
+        active_instances = redis::cmd("ZRANGEBYSCORE")
+            .arg("metrics:sys:instances")
+            .arg(cutoff_ts)
+            .arg("+inf")
+            .query_async::<Vec<String>>(&mut conn)
+            .await
+            .unwrap_or_default();
+
         let mut pipe = redis::pipe();
         for dt in &minute_times {
             let bucket = dt.format("%Y%m%d%H%M").to_string();
             pipe.cmd("HGETALL").arg(format!("metrics:api:min:{bucket}"));
-            pipe.cmd("HGETALL").arg(format!("metrics:sys:min:{bucket}"));
+            if active_instances.is_empty() {
+                pipe.cmd("HGETALL").arg(format!("metrics:sys:min:{bucket}"));
+            } else {
+                for inst in &active_instances {
+                    pipe.cmd("HGETALL")
+                        .arg(format!("metrics:sys:min:{bucket}:{inst}"));
+                }
+            }
         }
+
+        let sys_per_min = active_instances.len().max(1);
+        let stride = 1 + sys_per_min;
         if let Ok(results) = pipe
             .query_async::<Vec<HashMap<String, String>>>(&mut conn)
             .await
         {
-            for (idx, chunk) in results.chunks(2).enumerate() {
+            for (idx, chunk) in results.chunks(stride).enumerate() {
                 if let Some(api_m) = chunk.first() {
                     api_maps[idx] = api_m.clone();
                 }
-                if let Some(sys_m) = chunk.get(1) {
-                    sys_maps[idx] = sys_m.clone();
+                if chunk.len() > 1 {
+                    sys_agg[idx] = aggregate_minute_sys_metrics(&chunk[1..]);
                 }
             }
         }
@@ -466,10 +628,9 @@ pub async fn get_platform_monitoring_traffic(
             c_5xx += parse_hash_i64(api_m, "s5xx");
             c_lat_sum += parse_hash_i64(api_m, "latency_sum_ms");
 
-            let sys_m = &sys_maps[start_idx + i];
-            if !sys_m.is_empty() {
-                cpu_sum += parse_hash_i64(sys_m, "cpu_tenths");
-                mem_sum += parse_hash_i64(sys_m, "mem_mb");
+            if let Some((cpu_tenths, mem_mb, _inst_cnt)) = sys_agg[start_idx + i] {
+                cpu_sum += cpu_tenths;
+                mem_sum += mem_mb;
                 sys_samples += 1;
             }
         }
@@ -538,6 +699,7 @@ pub async fn get_platform_monitoring_traffic(
     Ok(Json(serde_json::json!({
         "range": range_label,
         "stepMinutes": step_mins,
+        "activeInstances": active_instances,
         "summary": {
             "totalRequests": total_requests,
             "s2xx": total_s2xx,
@@ -775,4 +937,30 @@ pub async fn get_platform_monitoring_error_detail(
         "userAgent": row.try_get::<Option<String>, _>("user_agent").ok().flatten(),
         "createdAt": row_timestamp_to_iso(&row, "created_at"),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_aggregate_minute_sys_metrics_multi_instance() {
+        let mut m1 = HashMap::new();
+        m1.insert("cpu_tenths".to_string(), "120".to_string()); // 12.0%
+        m1.insert("mem_mb".to_string(), "256".to_string());
+
+        let mut m2 = HashMap::new();
+        m2.insert("cpu_tenths".to_string(), "240".to_string()); // 24.0%
+        m2.insert("mem_mb".to_string(), "512".to_string());
+
+        let empty: HashMap<String, String> = HashMap::new();
+        let res = aggregate_minute_sys_metrics(&[m1, empty, m2]);
+        assert_eq!(res, Some((180, 768, 2)));
+    }
+
+    #[test]
+    fn test_aggregate_minute_sys_metrics_empty() {
+        let empty: HashMap<String, String> = HashMap::new();
+        assert_eq!(aggregate_minute_sys_metrics(&[empty]), None);
+    }
 }

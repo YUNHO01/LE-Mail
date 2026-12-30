@@ -112,15 +112,31 @@ impl RedisService {
         }
     }
 
+fn imap_instance_id() -> &'static str {
+    static INST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    INST.get_or_init(|| {
+        let host = std::env::var("HOSTNAME")
+            .or_else(|_| std::env::var("COMPUTERNAME"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "imap".to_string());
+        format!("{}-{}", host, std::process::id())
+    })
+}
+
     pub async fn publish_metrics(&self, active_sessions: usize, max_connections: usize) {
         let Some(mut conn) = self.get_cmd_conn().await else {
             return;
         };
 
-        let now_ms = SystemTime::now()
+        let now_ms_num = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis().to_string())
-            .unwrap_or_else(|_| "0".to_string());
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let now_ms = now_ms_num.to_string();
+        let inst_id = Self::imap_instance_id();
+        let inst_key = format!("imap:stats:instance:{inst_id}");
 
         let mut pipe = redis::pipe();
         pipe.cmd("SET")
@@ -133,9 +149,34 @@ impl RedisService {
             .ignore()
             .cmd("SET")
             .arg("imap:stats:heartbeat")
-            .arg(now_ms)
+            .arg(&now_ms)
             .arg("EX")
             .arg(15)
+            .ignore()
+            .cmd("HSET")
+            .arg(&inst_key)
+            .arg("instance_id")
+            .arg(inst_id)
+            .arg("active_connections")
+            .arg(active_sessions.to_string())
+            .arg("max_connections")
+            .arg(max_connections.to_string())
+            .arg("heartbeat_ms")
+            .arg(&now_ms)
+            .ignore()
+            .cmd("EXPIRE")
+            .arg(&inst_key)
+            .arg(15)
+            .ignore()
+            .cmd("ZADD")
+            .arg("imap:stats:instances")
+            .arg(now_ms_num)
+            .arg(inst_id)
+            .ignore()
+            .cmd("ZREMRANGEBYSCORE")
+            .arg("imap:stats:instances")
+            .arg("-inf")
+            .arg(now_ms_num - 15_000)
             .ignore();
 
         if let Err(e) = pipe.query_async::<()>(&mut conn).await {
@@ -150,6 +191,9 @@ impl RedisService {
         };
         drop(guard);
 
+        let inst_id = Self::imap_instance_id();
+        let inst_key = format!("imap:stats:instance:{inst_id}");
+
         let mut pipe = redis::pipe();
         pipe.cmd("SET")
             .arg("imap:stats:active_connections")
@@ -157,6 +201,13 @@ impl RedisService {
             .ignore()
             .cmd("DEL")
             .arg("imap:stats:heartbeat")
+            .ignore()
+            .cmd("DEL")
+            .arg(&inst_key)
+            .ignore()
+            .cmd("ZREM")
+            .arg("imap:stats:instances")
+            .arg(inst_id)
             .ignore();
 
         if let Err(e) = pipe.query_async::<()>(&mut conn).await {

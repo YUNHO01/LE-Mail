@@ -468,14 +468,44 @@ export default function AdminBatchesPage() {
         open={runModalOpen}
         onClose={() => setRunModalOpen(false)}
         title={runTargetConfig ? `${runTargetConfig.name} 수동 실행` : '수동 배치 실행'}
+        subtitle={
+          runTargetConfig
+            ? `${runTargetConfig.batchCode} · 기준 타임존 ${runTargetConfig.timezone}`
+            : undefined
+        }
+        icon={<Play className="h-4 w-4" />}
+        maxWidthClass="max-w-2xl"
+        closeDisabled={runningManual}
+        closeOnBackdrop={!runningManual}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={runningManual}
+              onClick={() => setRunModalOpen(false)}
+              className="h-9 rounded-xl border border-black/[0.12] bg-white px-4 text-xs font-medium text-[#1d1d1f] transition hover:bg-[#f5f5f7] disabled:opacity-50"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              disabled={runningManual || !runTargetConfig}
+              onClick={handleRunManual}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0071e3] px-4 text-xs font-semibold text-white transition hover:bg-[#0077ed] disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{runningManual ? '실행 중...' : '지금 실행'}</span>
+            </button>
+          </>
+        }
       >
         {runTargetConfig && (
-          <div className="space-y-4">
-            <p className="text-xs text-[#6e6e73]">{runTargetConfig.description}</p>
+          <div className="space-y-4 p-6">
+            <p className="text-xs leading-relaxed text-[#6e6e73]">{runTargetConfig.description}</p>
 
             {runTargetConfig.batchCode === 'LEAVE_ANNUAL_GRANT' ? (
               <>
-                <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f5f5f7] p-3">
+                <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[#f5f5f7] p-3.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-medium text-[#1d1d1f]">대상 연도</span>
                     <div className="w-28">
@@ -504,85 +534,74 @@ export default function AdminBatchesPage() {
                     type="button"
                     onClick={handleLoadPreview}
                     disabled={previewLoading}
-                    className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.12] bg-white px-3 text-xs font-medium text-[#1d1d1f] hover:bg-slate-50"
+                    className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.12] bg-white px-3 text-xs font-medium text-[#1d1d1f] transition hover:bg-slate-50 disabled:opacity-50"
                   >
                     {previewLoading ? '조회 중...' : '대상자 미리보기'}
                   </button>
                 </div>
 
                 {previewItems && (
-                  <div className="max-h-60 overflow-y-auto rounded-xl border border-black/[0.08]">
+                  <div className="max-h-64 overflow-y-auto rounded-xl border border-black/[0.08]">
                     <table className="w-full border-collapse text-left text-[11px]">
-                      <thead className="sticky top-0 bg-slate-50 text-[#6e6e73]">
+                      <thead className="sticky top-0 border-b border-black/[0.06] bg-slate-50 text-[#6e6e73]">
                         <tr>
-                          <th className="px-3 py-2">이름</th>
-                          <th className="px-3 py-2">부서</th>
-                          <th className="px-3 py-2">입사일</th>
-                          <th className="px-3 py-2 text-right">기본+월차(h)</th>
-                          <th className="px-3 py-2 text-right">이월(h)</th>
-                          <th className="px-3 py-2 text-center">상태</th>
+                          <th className="px-3.5 py-2.5">이름</th>
+                          <th className="px-3.5 py-2.5">부서</th>
+                          <th className="px-3.5 py-2.5">입사일</th>
+                          <th className="px-3.5 py-2.5 text-right">기본+월차(h)</th>
+                          <th className="px-3.5 py-2.5 text-right">이월(h)</th>
+                          <th className="px-3.5 py-2.5 text-center">상태</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-black/[0.05]">
-                        {previewItems.map((it) => (
-                          <tr key={it.userId}>
-                            <td className="px-3 py-2 font-medium">{it.userName}</td>
-                            <td className="px-3 py-2 text-[#6e6e73]">
-                              {it.departmentName || '-'}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-[#6e6e73]">
-                              {it.hireDate || '-'}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono">
-                              {Math.round(((it.baseMinutes + it.monthlyMinutes) / 60) * 10) / 10}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono text-sky-700">
-                              {Math.round((it.carryOverMinutes / 60) * 10) / 10}
-                            </td>
-                            <td className="px-3 py-2 text-center">
-                              {it.alreadyExists ? (
-                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700">
-                                  기존 존재
-                                </span>
-                              ) : (
-                                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-700">
-                                  신규 부여
-                                </span>
-                              )}
+                        {previewItems.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-3.5 py-8 text-center text-[#6e6e73]">
+                              미리보기 대상 재직 사원이 없습니다.
                             </td>
                           </tr>
-                        ))}
+                        ) : (
+                          previewItems.map((it) => (
+                            <tr key={it.userId} className="hover:bg-slate-50/70">
+                              <td className="px-3.5 py-2.5 font-medium">{it.userName}</td>
+                              <td className="px-3.5 py-2.5 text-[#6e6e73]">
+                                {it.departmentName || '-'}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono text-[#6e6e73]">
+                                {it.hireDate || '-'}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono">
+                                {Math.round(((it.baseMinutes + it.monthlyMinutes) / 60) * 10) / 10}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono text-sky-700">
+                                {Math.round((it.carryOverMinutes / 60) * 10) / 10}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-center">
+                                {it.alreadyExists ? (
+                                  <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700">
+                                    기존 존재
+                                  </span>
+                                ) : (
+                                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-700">
+                                    신규 부여
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
                 )}
               </>
             ) : (
-              <div className="rounded-xl bg-[#f5f5f7] p-3 text-xs text-[#6e6e73]">
+              <div className="rounded-xl bg-[#f5f5f7] p-3.5 text-xs leading-relaxed text-[#6e6e73]">
                 오늘({runTargetConfig.timezone} 기준) 입사 1년 미만 월차 기준일이 도래한 재직
                 사원에게 +1일(소정 근로시간)을 부여하며, 이미 해당 회차가 부여된 사원은 자동으로
                 건너뜁니다.
               </div>
             )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setRunModalOpen(false)}
-                className="h-9 rounded-xl border border-black/[0.12] bg-white px-4 text-xs font-medium text-[#1d1d1f] hover:bg-[#f5f5f7]"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                disabled={runningManual}
-                onClick={handleRunManual}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0071e3] px-4 text-xs font-semibold text-white hover:bg-[#0077ed] disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5" />
-                <span>{runningManual ? '실행 중...' : '지금 실행'}</span>
-              </button>
-            </div>
           </div>
         )}
       </ConsoleModal>

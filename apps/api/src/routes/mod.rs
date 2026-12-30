@@ -547,6 +547,8 @@ impl Modify for SecurityAddon {
         settings::get_service_links,
         settings::get_admin_service_links,
         settings::update_admin_service_links,
+        settings::get_platform_service_links,
+        settings::update_platform_service_links,
     ),
     components(schemas(
         health::HealthResponse,
@@ -1180,6 +1182,10 @@ pub fn api_router() -> Router<AppState> {
         )
         // Platform & Billing
         .route("/platform/overview", get(platform::get_platform_overview))
+        .route(
+            "/platform/links",
+            get(settings::get_platform_service_links).patch(settings::update_platform_service_links),
+        )
         .route("/platform/monitoring/infra", get(monitoring::get_platform_infra_overview))
         .route("/platform/monitoring/traffic", get(monitoring::get_platform_monitoring_traffic))
         .route("/platform/monitoring/usage", get(monitoring::get_platform_monitoring_usage))

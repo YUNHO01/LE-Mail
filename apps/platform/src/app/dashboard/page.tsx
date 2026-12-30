@@ -37,8 +37,24 @@ interface Overview {
   totalMails: number;
 }
 
+interface ApiInstanceInfo {
+  instanceId: string;
+  memMb: number;
+  cpuPct: number;
+  uptimeSeconds: number;
+}
+
+interface ImapInstanceInfo {
+  instanceId: string;
+  activeConnections: number;
+  maxConnections: number;
+  isHealthy: boolean;
+}
+
 interface InfraOverview {
   uptimeSeconds: number;
+  instanceCount?: number;
+  apiInstances?: ApiInstanceInfo[];
   memory: {
     rssMb: number;
     heapUsedMb: number;
@@ -57,6 +73,8 @@ interface InfraOverview {
     activeConnections: number;
     maxConnections: number;
     isHealthy: boolean;
+    instanceCount?: number;
+    instances?: ImapInstanceInfo[];
   };
   clamav: {
     enabled: boolean;
@@ -189,6 +207,7 @@ export default function SystemMonitoringPage() {
   const [errorTotal, setErrorTotal] = useState(0);
   const [selectedError, setSelectedError] = useState<ErrorLogItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [showInstances, setShowInstances] = useState(false);
 
   const loadMetrics = useCallback(async () => {
     setLoading(true);
@@ -453,7 +472,9 @@ export default function SystemMonitoringPage() {
             </div>
             <div className="mt-1 text-xs font-medium">
               {infra?.imap?.isHealthy ? (
-                <span className="text-emerald-600">정상 가동 (1143/1993)</span>
+                <span className="text-emerald-600">
+                  정상 가동 (1143/1993) · {infra.imap.instanceCount ?? 1}개 인스턴스
+                </span>
               ) : (
                 <span className="text-amber-600">서비스 오프라인</span>
               )}
@@ -500,13 +521,67 @@ export default function SystemMonitoringPage() {
             </div>
             <div className="mt-2 flex items-baseline gap-1.5">
               <span className="text-xl font-bold text-[#1d1d1f]">{infra?.memory?.rssMb ?? '-'}</span>
-              <span className="text-xs text-[#86868b]">MB RSS</span>
+              <span className="text-xs text-[#86868b]">MB RSS ({infra?.instanceCount ?? 1}대 합계)</span>
             </div>
-            <div className="mt-1 text-xs text-[#86868b]">
-              가동 시간: {Math.floor((infra?.uptimeSeconds ?? 0) / 60)}분
+            <div className="mt-1 flex items-center justify-between text-xs text-[#86868b]">
+              <span>최대 가동: {Math.floor((infra?.uptimeSeconds ?? 0) / 60)}분</span>
+              {((infra?.apiInstances?.length ?? 0) > 0 || (infra?.imap?.instances?.length ?? 0) > 0) && (
+                <button
+                  type="button"
+                  onClick={() => setShowInstances((v) => !v)}
+                  className="text-[11px] font-semibold text-[#0071e3] hover:underline"
+                >
+                  {showInstances ? '인스턴스 숨기기' : '인스턴스 상세'}
+                </button>
+              )}
             </div>
           </div>
         </div>
+
+        {showInstances && (
+          <div className="rounded-xl border border-black/[0.08] bg-white p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-[#1d1d1f]">활성 컨테이너 / 프로세스 인스턴스 목록</h3>
+              <span className="text-[11px] text-[#86868b]">
+                API {infra?.apiInstances?.length ?? 0}대 · IMAP {infra?.imap?.instances?.length ?? 0}대
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {(infra?.apiInstances ?? []).map((inst) => (
+                <div
+                  key={`api-${inst.instanceId}`}
+                  className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-slate-50/70 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="inline-block rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 mr-2">
+                      API
+                    </span>
+                    <span className="font-mono font-medium text-[#1d1d1f]">{inst.instanceId}</span>
+                  </div>
+                  <div className="shrink-0 font-mono text-[11px] text-[#6e6e73]">
+                    {inst.memMb} MB · CPU {inst.cpuPct}% · {Math.floor(inst.uptimeSeconds / 60)}m
+                  </div>
+                </div>
+              ))}
+              {(infra?.imap?.instances ?? []).map((inst) => (
+                <div
+                  key={`imap-${inst.instanceId}`}
+                  className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-slate-50/70 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="inline-block rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 mr-2">
+                      IMAP
+                    </span>
+                    <span className="font-mono font-medium text-[#1d1d1f]">{inst.instanceId}</span>
+                  </div>
+                  <div className="shrink-0 font-mono text-[11px] text-[#6e6e73]">
+                    연결 {inst.activeConnections}/{inst.maxConnections}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* 4. 엔드포인트 사용량 Top N & 최근 오류 로그 (3일 보관) */}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">

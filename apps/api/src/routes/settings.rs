@@ -2,7 +2,7 @@ use crate::db::DEFAULT_TENANT_ID;
 use crate::error::AppError;
 use crate::middleware::auth::{AdminUser, AuthUser, PlatformAdminUser};
 use crate::state::AppState;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -621,7 +621,25 @@ fn normalize_service_url(raw: &str, label: &str) -> Result<String, AppError> {
     }
 }
 
-async fn load_service_links(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<ServiceLinksDto, AppError> {
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformServiceLinksQuery {
+    pub tenant_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePlatformServiceLinksDto {
+    pub tenant_id: Option<String>,
+    pub webmail_url: String,
+    pub desk_url: String,
+    pub drive_url: String,
+}
+
+async fn load_tenant_service_links_exact(
+    db: &sqlx::MySqlPool,
+    tenant_id: &str,
+) -> Result<ServiceLinksDto, AppError> {
     let rows = sqlx::query(
         "SELECT `key`, `value` FROM `system_settings` WHERE `tenant_id` = ? AND `key` IN (?, ?, ?)",
     )
@@ -653,6 +671,25 @@ async fn load_service_links(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<Ser
         desk_url,
         drive_url,
     })
+}
+
+async fn load_service_links(db: &sqlx::MySqlPool, tenant_id: &str) -> Result<ServiceLinksDto, AppError> {
+    let mut links = load_tenant_service_links_exact(db, tenant_id).await?;
+    if tenant_id != DEFAULT_TENANT_ID
+        && (links.webmail_url.is_empty() || links.desk_url.is_empty() || links.drive_url.is_empty())
+    {
+        let global = load_tenant_service_links_exact(db, DEFAULT_TENANT_ID).await?;
+        if links.webmail_url.is_empty() {
+            links.webmail_url = global.webmail_url;
+        }
+        if links.desk_url.is_empty() {
+            links.desk_url = global.desk_url;
+        }
+        if links.drive_url.is_empty() {
+            links.drive_url = global.drive_url;
+        }
+    }
+    Ok(links)
 }
 
 async fn upsert_service_link_setting(
@@ -774,6 +811,91 @@ pub async fn update_admin_service_links(
         &state.db,
         &admin.0.tenant_id,
         &admin.0.id,
+        SERVICE_DRIVE_URL_KEY,
+        &drive_url,
+        "드라이브 서비스 기본 URL",
+    )
+    .await?;
+
+    Ok(Json(ServiceLinksDto {
+        webmail_url,
+        desk_url,
+        drive_url,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/platform/links",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    responses(
+        (status = 200, description = "플랫폼 서비스 이동 링크 조회 (PLATFORM_ADMIN 전용)", body = ServiceLinksDto)
+    )
+)]
+pub async fn get_platform_service_links(
+    _admin: PlatformAdminUser,
+    State(state): State<AppState>,
+    Query(query): Query<PlatformServiceLinksQuery>,
+) -> Result<Json<ServiceLinksDto>, AppError> {
+    let target_tenant = query
+        .tenant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_TENANT_ID);
+    let links = load_tenant_service_links_exact(&state.db, target_tenant).await?;
+    Ok(Json(links))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/platform/links",
+    tag = "Platform",
+    security(("bearerAuth" = [])),
+    request_body = UpdatePlatformServiceLinksDto,
+    responses(
+        (status = 200, description = "플랫폼 서비스 이동 링크 저장 (PLATFORM_ADMIN 전용)", body = ServiceLinksDto)
+    )
+)]
+pub async fn update_platform_service_links(
+    PlatformAdminUser(admin): PlatformAdminUser,
+    State(state): State<AppState>,
+    Json(dto): Json<UpdatePlatformServiceLinksDto>,
+) -> Result<Json<ServiceLinksDto>, AppError> {
+    let target_tenant = dto
+        .tenant_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_TENANT_ID);
+
+    let webmail_url = normalize_service_url(&dto.webmail_url, "웹메일 URL")?;
+    let desk_url = normalize_service_url(&dto.desk_url, "업무 데스크 URL")?;
+    let drive_url = normalize_service_url(&dto.drive_url, "드라이브 URL")?;
+
+    upsert_service_link_setting(
+        &state.db,
+        target_tenant,
+        &admin.id,
+        SERVICE_WEBMAIL_URL_KEY,
+        &webmail_url,
+        "웹메일 서비스 기본 URL",
+    )
+    .await?;
+    upsert_service_link_setting(
+        &state.db,
+        target_tenant,
+        &admin.id,
+        SERVICE_DESK_URL_KEY,
+        &desk_url,
+        "업무 데스크 서비스 기본 URL",
+    )
+    .await?;
+    upsert_service_link_setting(
+        &state.db,
+        target_tenant,
+        &admin.id,
         SERVICE_DRIVE_URL_KEY,
         &drive_url,
         "드라이브 서비스 기본 URL",

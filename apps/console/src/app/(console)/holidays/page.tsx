@@ -21,7 +21,7 @@ import {
 } from '@lemail/shared-types';
 import { adminHolidaysApi } from '../../../lib/api';
 import { PageHeader } from '../../../components/common/PageHeader';
-import { ToggleSwitch } from '../../../components/common';
+import { DatePicker, ToggleSwitch } from '../../../components/common';
 import { ConsoleModal } from '../../../components/common/ConsoleModal';
 
 const SOURCE_LABELS: Record<HolidaySource, { label: string; cls: string }> = {
@@ -197,24 +197,8 @@ export default function AdminHolidaysPage() {
     }
   };
 
-  const yearOptions = [
-    currentYear - 1,
-    currentYear,
-    currentYear + 1,
-    currentYear + 2,
-    currentYear + 3,
-  ];
-
   return (
     <div className="space-y-6">
-      <input
-        ref={icsInputRef}
-        type="file"
-        accept=".ics,text/calendar"
-        onChange={handleImportIcs}
-        className="hidden"
-      />
-
       <PageHeader
         title="공휴일 관리"
         icon={<CalendarDays className="h-6 w-6 text-sky-600" />}
@@ -251,6 +235,14 @@ export default function AdminHolidaysPage() {
             </button>
           </div>
         }
+      />
+
+      <input
+        ref={icsInputRef}
+        type="file"
+        accept=".ics,text/calendar"
+        onChange={handleImportIcs}
+        className="hidden"
       />
 
       {/* 동기화 설정 카드 */}
@@ -399,22 +391,19 @@ export default function AdminHolidaysPage() {
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5">
-              {yearOptions.map((y) => (
-                <button
-                  key={y}
-                  type="button"
-                  onClick={() => setYear(y)}
-                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
-                    year === y
-                      ? 'bg-white text-sky-700 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {y}년
-                </button>
-              ))}
-            </div>
+            <DatePicker
+              viewMode="year"
+              size="xs"
+              value={String(year)}
+              onChange={(val) => {
+                const parsed = Number(val);
+                if (!Number.isNaN(parsed) && parsed > 1900) {
+                  setYear(parsed);
+                }
+              }}
+              allowClear={false}
+              className="w-28"
+            />
           </div>
         </div>
 

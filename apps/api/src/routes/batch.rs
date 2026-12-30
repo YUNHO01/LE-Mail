@@ -8,6 +8,8 @@ use sqlx::Row;
 
 use crate::error::AppError;
 use crate::middleware::auth::AdminUser;
+use crate::services::distributed_lock::DistributedLockGuard;
+use std::time::Duration;
 use crate::services::leave_batch::{
     batch_metadata, ensure_default_batch_configs, execute_annual_fiscal_batch,
     execute_monthly_under_1y_batch, map_batch_log_row, tenant_now, RunLeaveBatchRequestDto,
@@ -264,51 +266,74 @@ pub async fn run_leave_batch_manual(
     State(state): State<AppState>,
     Json(dto): Json<RunLeaveBatchRequestDto>,
 ) -> Result<Json<RunLeaveBatchResponseDto>, AppError> {
-    let tz: String = sqlx::query_scalar(
-        "SELECT `timezone` FROM `company_settings` WHERE `tenant_id` = ? LIMIT 1",
+    let batch_code = dto.batch_code.trim().to_string();
+    if batch_code != BATCH_CODE_ANNUAL_GRANT && batch_code != BATCH_CODE_MONTHLY_UNDER_1Y {
+        return Err(AppError::BadRequest(format!(
+            "지원하지 않는 배치 코드입니다: {batch_code}"
+        )));
+    }
+
+    let lock_key = format!("batch:manual:{}:{}", admin.tenant_id, batch_code);
+    let Some(lock) = DistributedLockGuard::try_acquire(
+        &state.db,
+        &state.redis,
+        &lock_key,
+        Duration::from_secs(60),
     )
-    .bind(&admin.tenant_id)
-    .fetch_optional(&state.db)
-    .await?
-    .unwrap_or_else(|| "Asia/Seoul".to_string());
-
-    let local_date = tenant_now(&tz).date_naive();
-
-    let log = match dto.batch_code.as_str() {
-        BATCH_CODE_ANNUAL_GRANT => {
-            let year = dto.leave_year.unwrap_or_else(|| local_date.year());
-            let overwrite = dto.overwrite.unwrap_or(false);
-            execute_annual_fiscal_batch(
-                &state.db,
-                &admin.tenant_id,
-                year,
-                overwrite,
-                "MANUAL",
-                Some(&admin.id),
-            )
-            .await?
-        }
-        BATCH_CODE_MONTHLY_UNDER_1Y => {
-            execute_monthly_under_1y_batch(
-                &state.db,
-                &admin.tenant_id,
-                local_date,
-                "MANUAL",
-                Some(&admin.id),
-            )
-            .await?
-        }
-        other => {
-            return Err(AppError::BadRequest(format!(
-                "지원하지 않는 배치 코드입니다: {other}"
-            )));
-        }
+    .await
+    else {
+        return Err(AppError::Conflict(
+            "동일한 배치가 이미 실행 중입니다. 잠시 후 다시 확인해 주세요.".to_string(),
+        ));
     };
 
-    let message = format!(
-        "배치 실행 완료: 대상 {}명 중 {}명 부여, {}명 스킵",
-        log.target_count, log.granted_count, log.skipped_count
-    );
+    let result = async {
+        let tz: String = sqlx::query_scalar(
+            "SELECT `timezone` FROM `company_settings` WHERE `tenant_id` = ? LIMIT 1",
+        )
+        .bind(&admin.tenant_id)
+        .fetch_optional(&state.db)
+        .await?
+        .unwrap_or_else(|| "Asia/Seoul".to_string());
 
-    Ok(Json(RunLeaveBatchResponseDto { log, message }))
+        let local_date = tenant_now(&tz).date_naive();
+
+        let log = match batch_code.as_str() {
+            BATCH_CODE_ANNUAL_GRANT => {
+                let year = dto.leave_year.unwrap_or_else(|| local_date.year());
+                let overwrite = dto.overwrite.unwrap_or(false);
+                execute_annual_fiscal_batch(
+                    &state.db,
+                    &admin.tenant_id,
+                    year,
+                    overwrite,
+                    "MANUAL",
+                    Some(&admin.id),
+                )
+                .await?
+            }
+            BATCH_CODE_MONTHLY_UNDER_1Y => {
+                execute_monthly_under_1y_batch(
+                    &state.db,
+                    &admin.tenant_id,
+                    local_date,
+                    "MANUAL",
+                    Some(&admin.id),
+                )
+                .await?
+            }
+            _ => unreachable!(),
+        };
+
+        let message = format!(
+            "배치 실행 완료: 대상 {}명 중 {}명 부여, {}명 스킵",
+            log.target_count, log.granted_count, log.skipped_count
+        );
+
+        Ok(Json(RunLeaveBatchResponseDto { log, message }))
+    }
+    .await;
+
+    lock.release().await;
+    result
 }

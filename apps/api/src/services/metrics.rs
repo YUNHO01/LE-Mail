@@ -242,8 +242,16 @@ pub fn start_metrics_collector(
                 .unwrap_or((0, 0));
 
             if let Some(mut conn) = redis_sys.clone() {
-                let min_bucket = Utc::now().format("%Y%m%d%H%M").to_string();
-                let sys_key = format!("metrics:sys:min:{min_bucket}");
+                let now_utc = Utc::now();
+                let min_bucket = now_utc.format("%Y%m%d%H%M").to_string();
+                let now_ts = now_utc.timestamp();
+                let now_ms = now_utc.timestamp_millis();
+                let cutoff_ts = now_ts - METRICS_TTL_SECS;
+                let inst_id = crate::services::distributed_lock::instance_id();
+                let sys_key = format!("metrics:sys:min:{min_bucket}:{inst_id}");
+                let hb_key = format!("infra:api:heartbeat:{inst_id}");
+                let uptime_secs = crate::routes::monitoring::current_uptime_secs();
+
                 let mut pipe = redis::pipe();
                 pipe.cmd("HSET")
                     .arg(&sys_key)
@@ -255,6 +263,47 @@ pub fn start_metrics_collector(
                 pipe.cmd("EXPIRE")
                     .arg(&sys_key)
                     .arg(METRICS_TTL_SECS)
+                    .ignore();
+                pipe.cmd("ZADD")
+                    .arg("metrics:sys:instances")
+                    .arg(now_ts)
+                    .arg(inst_id)
+                    .ignore();
+                pipe.cmd("ZREMRANGEBYSCORE")
+                    .arg("metrics:sys:instances")
+                    .arg("-inf")
+                    .arg(cutoff_ts)
+                    .ignore();
+                pipe.cmd("EXPIRE")
+                    .arg("metrics:sys:instances")
+                    .arg(METRICS_TTL_SECS)
+                    .ignore();
+                pipe.cmd("HSET")
+                    .arg(&hb_key)
+                    .arg("instance_id")
+                    .arg(inst_id)
+                    .arg("mem_mb")
+                    .arg(mem_mb)
+                    .arg("cpu_tenths")
+                    .arg(cpu_pct)
+                    .arg("uptime_secs")
+                    .arg(uptime_secs)
+                    .arg("heartbeat_ms")
+                    .arg(now_ms)
+                    .ignore();
+                pipe.cmd("EXPIRE")
+                    .arg(&hb_key)
+                    .arg(120)
+                    .ignore();
+                pipe.cmd("ZADD")
+                    .arg("infra:api:instances")
+                    .arg(now_ms)
+                    .arg(inst_id)
+                    .ignore();
+                pipe.cmd("ZREMRANGEBYSCORE")
+                    .arg("infra:api:instances")
+                    .arg("-inf")
+                    .arg(now_ms - 120_000)
                     .ignore();
                 let _ = pipe.query_async::<()>(&mut conn).await;
             }

@@ -8,6 +8,7 @@ import {
   CreditCard,
   KeyRound,
   LayoutDashboard,
+  Link2,
   LogOut,
   Menu,
   Settings,
@@ -24,6 +25,7 @@ const navItems = [
   { href: '/tenants', label: '테넌트 관리', icon: Building2 },
   { href: '/plans', label: '요금제 마스터', icon: CreditCard },
   { href: '/license', label: '라이선스 관리', icon: KeyRound },
+  { href: '/links', label: '링크 관리', icon: Link2 },
   { href: '/settings', label: '시스템 설정', icon: Settings },
 ];
 

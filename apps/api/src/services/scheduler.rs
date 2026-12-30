@@ -1,3 +1,4 @@
+use crate::services::distributed_lock::DistributedLockGuard;
 use crate::state::AppState;
 use chrono::Utc;
 use sqlx::Row;
@@ -7,8 +8,18 @@ pub fn start_background_schedulers(state: AppState) {
     // 0. Daily storage reconciliation (runs at most once per day on startup)
     let st_reconcile = state.clone();
     tokio::spawn(async move {
-        let storage = st_reconcile.storage_service().await;
-        crate::services::entitlement::reconcile_all_tenants_daily(&st_reconcile.db, &storage).await;
+        if let Some(lock) = DistributedLockGuard::try_acquire(
+            &st_reconcile.db,
+            &st_reconcile.redis,
+            "scheduler:storage_daily_reconcile",
+            Duration::from_secs(600),
+        )
+        .await
+        {
+            let storage = st_reconcile.storage_service().await;
+            crate::services::entitlement::reconcile_all_tenants_daily(&st_reconcile.db, &storage).await;
+            lock.release().await;
+        }
     });
 
     // 1. Expired mail backup cleanup (every 1 hour)
@@ -17,6 +28,16 @@ pub fn start_background_schedulers(state: AppState) {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
             interval.tick().await;
+            let Some(lock) = DistributedLockGuard::try_acquire(
+                &st_backup.db,
+                &st_backup.redis,
+                "scheduler:backup_cleanup",
+                Duration::from_secs(300),
+            )
+            .await
+            else {
+                continue;
+            };
             if let Ok(rows) = sqlx::query(
                 "SELECT `id`, `file_path` FROM `mail_backup` WHERE `expires_at` <= NOW() AND `status` <> 'EXPIRED'",
             )
@@ -36,6 +57,7 @@ pub fn start_background_schedulers(state: AppState) {
                     .await;
                 }
             }
+            lock.release().await;
         }
     });
 
@@ -87,10 +109,17 @@ pub fn start_background_schedulers(state: AppState) {
                         })
                         .unwrap_or_default();
 
-                    let _ = sqlx::query("UPDATE `calendar_event` SET `reminder_sent_at` = NOW() WHERE `id` = ?")
-                        .bind(&eid)
-                        .execute(&st_cal.db)
-                        .await;
+                    let claimed = sqlx::query(
+                        "UPDATE `calendar_event` SET `reminder_sent_at` = NOW() WHERE `id` = ? AND `reminder_sent_at` IS NULL",
+                    )
+                    .bind(&eid)
+                    .execute(&st_cal.db)
+                    .await
+                    .map(|res| res.rows_affected() > 0)
+                    .unwrap_or(false);
+                    if !claimed {
+                        continue;
+                    }
 
                     if (channel == "PUSH" || channel == "BOTH") && push_enabled {
                         let body_txt = if location.trim().is_empty() {
@@ -218,6 +247,16 @@ pub fn start_background_schedulers(state: AppState) {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
             interval.tick().await;
+            let Some(lock) = DistributedLockGuard::try_acquire(
+                &st_err_logs.db,
+                &st_err_logs.redis,
+                "scheduler:api_error_logs_prune",
+                Duration::from_secs(300),
+            )
+            .await
+            else {
+                continue;
+            };
             loop {
                 match sqlx::query(
                     "DELETE FROM `api_error_logs` WHERE `created_at` < DATE_SUB(NOW(), INTERVAL 15 DAY) LIMIT 5000",
@@ -233,6 +272,7 @@ pub fn start_background_schedulers(state: AppState) {
                     }
                 }
             }
+            lock.release().await;
         }
     });
 
@@ -242,6 +282,16 @@ pub fn start_background_schedulers(state: AppState) {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
             interval.tick().await;
+            let Some(lock) = DistributedLockGuard::try_acquire(
+                &st_visitor.db,
+                &st_visitor.redis,
+                "scheduler:visitor_retention_purge",
+                Duration::from_secs(300),
+            )
+            .await
+            else {
+                continue;
+            };
             let _ = sqlx::query(
                 "UPDATE `visitor_requests` SET `status` = 'NO_SHOW'
                  WHERE `status` = 'APPROVED' AND `planned_end_at` < DATE_SUB(NOW(), INTERVAL 2 HOUR)",
@@ -252,6 +302,7 @@ pub fn start_background_schedulers(state: AppState) {
             if let Err(e) = crate::services::visitor_notifier::purge_expired_visitor_pii(&st_visitor.db).await {
                 tracing::debug!("Failed to purge expired visitor PII: {}", e);
             }
+            lock.release().await;
         }
     });
 
@@ -261,7 +312,18 @@ pub fn start_background_schedulers(state: AppState) {
         let mut interval = tokio::time::interval(Duration::from_secs(86400));
         loop {
             interval.tick().await;
+            let Some(lock) = DistributedLockGuard::try_acquire(
+                &st_drive.db,
+                &st_drive.redis,
+                "scheduler:drive_trash_purge",
+                Duration::from_secs(600),
+            )
+            .await
+            else {
+                continue;
+            };
             crate::routes::drive::purge_expired_drive_trash_and_sessions(&st_drive).await;
+            lock.release().await;
         }
     });
 

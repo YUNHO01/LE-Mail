@@ -12,7 +12,6 @@ import {
   Award,
   Sparkles,
   ClipboardList,
-  Link2,
   Building2,
   UserCheck,
   HardDrive,
@@ -155,11 +154,6 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/holidays',
         label: '공휴일 관리',
         icon: CalendarDays,
-      },
-      {
-        href: '/links',
-        label: '링크 관리',
-        icon: Link2,
       },
       {
         href: '/batches',

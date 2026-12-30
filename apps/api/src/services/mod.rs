@@ -1,4 +1,5 @@
 pub mod cross_sync;
+pub mod distributed_lock;
 pub mod dkim;
 pub mod entitlement;
 pub mod facility_notifier;
