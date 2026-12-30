@@ -203,9 +203,10 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
     const wrapperRect = wrapper.getBoundingClientRect();
     const tableRect = tableDom.getBoundingClientRect();
     const toolbarEl = wrapper.querySelector('.ql-toolbar') as HTMLElement | null;
-    const toolbarBottom = toolbarEl
-      ? toolbarEl.getBoundingClientRect().bottom - wrapperRect.top
-      : 42;
+    const toolbarBottom =
+      toolbarEl && toolbarEl.offsetParent !== null
+        ? toolbarEl.getBoundingClientRect().bottom - wrapperRect.top
+        : 0;
 
     const tableTop = tableRect.top - wrapperRect.top;
     const tableBottom = tableRect.bottom - wrapperRect.top;
@@ -552,6 +553,12 @@ export const QuillEditor: React.FC<QuillEditorProps> = React.memo(({
     action(tableModule);
     requestAnimationFrame(syncTableOverlay);
   };
+
+  useEffect(() => {
+    if (!showToolbar) {
+      setGridOpen(false);
+    }
+  }, [showToolbar]);
 
   return (
     <div

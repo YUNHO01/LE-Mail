@@ -122,6 +122,7 @@ export interface QuillEditorProps {
   onChange: (html: string, text: string) => void;
   placeholder?: string;
   minHeight?: string;
+  toolbarCollapsed?: boolean;
 }
 
 export const QuillEditor: React.FC<QuillEditorProps> = ({
@@ -129,6 +130,7 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
   onChange,
   placeholder = '메일 내용을 입력하세요...',
   minHeight = '350px',
+  toolbarCollapsed = false,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -186,9 +188,10 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
     const wrapperRect = wrapper.getBoundingClientRect();
     const tableRect = tableDom.getBoundingClientRect();
     const toolbarEl = wrapper.querySelector('.ql-toolbar') as HTMLElement | null;
-    const toolbarBottom = toolbarEl
-      ? toolbarEl.getBoundingClientRect().bottom - wrapperRect.top
-      : 42;
+    const toolbarBottom =
+      toolbarEl && toolbarEl.offsetParent !== null
+        ? toolbarEl.getBoundingClientRect().bottom - wrapperRect.top
+        : 0;
 
     const tableTop = tableRect.top - wrapperRect.top;
     const tableBottom = tableRect.bottom - wrapperRect.top;
@@ -423,10 +426,16 @@ export const QuillEditor: React.FC<QuillEditorProps> = ({
     requestAnimationFrame(syncTableOverlay);
   };
 
+  useEffect(() => {
+    if (toolbarCollapsed) {
+      setGridOpen(false);
+    }
+  }, [toolbarCollapsed]);
+
   return (
     <div
       ref={wrapperRef}
-      className="lemail-quill-wrapper relative"
+      className={`lemail-quill-wrapper relative${toolbarCollapsed ? ' lemail-quill-toolbar-collapsed' : ''}`}
       style={{ '--editor-min-height': minHeight } as React.CSSProperties}
     >
       {/* 행×열 그리드 선택 팝업 */}

@@ -9,6 +9,8 @@ export interface MailEditorProps {
   onChange: (html: string, text: string) => void;
   placeholder?: string;
   minHeight?: string;
+  toolbarCollapsed?: boolean;
+  borderless?: boolean;
 }
 
 // Next.js SSR 방지: 클라이언트 사이드에서만 Quill 로드
@@ -29,17 +31,24 @@ export const MailEditor: React.FC<MailEditorProps> = React.memo(({
   onChange,
   placeholder = '메일 내용을 입력하세요...',
   minHeight = '350px',
+  toolbarCollapsed = false,
+  borderless = false,
 }) => {
   return (
     <div
       data-testid="compose-editor-container"
-      className="relative flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden transition-all focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-100"
+      className={
+        borderless
+          ? 'relative flex flex-col bg-white overflow-hidden'
+          : 'relative flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden transition-all focus-within:border-sky-500 focus-within:ring-2 focus-within:ring-sky-100'
+      }
     >
       <DynamicQuillEditor
         value={value}
         onChange={onChange}
         placeholder={placeholder}
         minHeight={minHeight}
+        toolbarCollapsed={toolbarCollapsed}
       />
     </div>
   );

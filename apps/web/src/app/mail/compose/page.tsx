@@ -78,6 +78,7 @@ function ComposeMailContent() {
     const [bodyText, setBodyText] = useState('');
     const [signatureHtml, setSignatureHtml] = useState<string | null>(null);
     const [aiGenerating, setAiGenerating] = useState(false);
+    const [toolbarCollapsed, setToolbarCollapsed] = useState(true);
 
     const rawMode = searchParams.get('mode');
     const isPopupMode =
@@ -1373,8 +1374,21 @@ function ComposeMailContent() {
 
                 {/* Card 3: 메일 본문 */}
                 <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden transition-all focus-within:border-[#0071e3] focus-within:ring-2 focus-within:ring-[#0071e3]/15">
-                    <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] text-[11px] font-semibold text-[#6e6e73]">
-                        본문
+                    <div className="flex items-center justify-between px-4 py-2 bg-black/[0.02] border-b border-black/[0.06]">
+                        <span className="text-[11px] font-semibold text-[#6e6e73]">본문</span>
+                        <button
+                            type="button"
+                            onClick={() => setToolbarCollapsed((prev) => !prev)}
+                            aria-expanded={!toolbarCollapsed}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#6e6e73] hover:bg-black/[0.05] hover:text-[#1d1d1f] transition-colors"
+                        >
+                            <span>{toolbarCollapsed ? '서식 도구 펼치기' : '서식 도구 접기'}</span>
+                            {toolbarCollapsed ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                                <ChevronUp className="h-3.5 w-3.5" />
+                            )}
+                        </button>
                     </div>
                     <div
                         className="relative"
@@ -1401,6 +1415,8 @@ function ComposeMailContent() {
                             onChange={handleBodyChange}
                             placeholder="메일 본문을 자유롭게 작성하세요..."
                             minHeight="480px"
+                            toolbarCollapsed={toolbarCollapsed}
+                            borderless
                         />
                     </div>
                 </div>
