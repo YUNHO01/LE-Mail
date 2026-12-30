@@ -8,6 +8,7 @@ import {
   Home,
   ClipboardList,
   CalendarCheck2,
+  CalendarDays,
   CheckSquare,
   Clock,
   UserCheck,
@@ -53,9 +54,10 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
   const isBoard = pathname?.startsWith('/board');
   const isBooking = pathname?.startsWith('/booking');
   const isVisitor = pathname?.startsWith('/visitor');
+  const isLeave = pathname?.startsWith('/leave');
 
   const [kanbanExpanded, setKanbanExpanded] = useState<boolean>(
-    !isBoard && !isBooking && !isVisitor,
+    !isBoard && !isBooking && !isVisitor && !isLeave,
   );
   const [boardExpanded, setBoardExpanded] = useState<boolean>(Boolean(isBoard));
   const [bookingExpanded, setBookingExpanded] = useState<boolean>(Boolean(isBooking));
@@ -203,13 +205,18 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
       setKanbanExpanded(false);
       setBoardExpanded(false);
       setBookingExpanded(false);
+    } else if (isLeave) {
+      setKanbanExpanded(false);
+      setBoardExpanded(false);
+      setBookingExpanded(false);
+      setVisitorExpanded(false);
     } else if (isKanban) {
       setKanbanExpanded(true);
       setBoardExpanded(false);
       setBookingExpanded(false);
       setVisitorExpanded(false);
     }
-  }, [isKanban, isBoard, isBooking, isVisitor]);
+  }, [isKanban, isBoard, isBooking, isVisitor, isLeave]);
 
   const navigate = (href: string) => {
     setSidebarOpen(false);
@@ -656,6 +663,24 @@ export const DeskSidebar: React.FC<DeskSidebarProps> = ({
                   )}
                 </div>
               )}
+            </div>
+
+            {/* 5. 연차 현황 (하위 메뉴 없는 단일 메뉴, 상위 그룹 메뉴와 동일 규격) */}
+            <div className="pt-2 border-t border-black/[0.06]">
+              <Link
+                href="/leave"
+                onClick={() => setSidebarOpen(false)}
+                className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide transition ${
+                  isLeave
+                    ? 'bg-[#007aff]/12 text-[#0071e3]'
+                    : 'text-[#86868b] hover:text-[#1d1d1f] hover:bg-black/[0.04]'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <CalendarDays className="h-3.5 w-3.5 text-[#0071e3]" />
+                  <span>연차 현황</span>
+                </div>
+              </Link>
             </div>
           </div>
 

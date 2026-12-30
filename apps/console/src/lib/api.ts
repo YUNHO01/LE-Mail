@@ -512,6 +512,13 @@ export const adminLeaveApi = {
       method: 'POST',
       body: JSON.stringify(dto),
     }),
+
+  getUserGrantHistory: (userId: string, year?: number) => {
+    const qs = year !== undefined ? `?year=${year}` : '';
+    return fetchApi<import('@lemail/shared-types').UserLeaveGrantHistoryDto>(
+      `/admin/leave/users/${userId}/grant-history${qs}`,
+    );
+  },
 };
 
 export const adminBatchApi = {

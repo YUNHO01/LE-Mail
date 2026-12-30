@@ -1360,6 +1360,23 @@ pub async fn generate_annual_grants(
             .bind(&admin.id)
             .execute(&state.db)
             .await?;
+            let _ = crate::services::leave_batch::insert_annual_grant_log(
+                &state.db,
+                &admin.tenant_id,
+                Some(&id),
+                &uid,
+                dto.leave_year,
+                "MANUAL_GENERATE",
+                "OVERWRITTEN",
+                period_start,
+                period_end,
+                base_minutes,
+                monthly_minutes,
+                carry_over_minutes,
+                granted_minutes,
+                Some(&admin.id),
+            )
+            .await;
             created_or_updated += 1;
         } else {
             let res = sqlx::query(
@@ -1382,6 +1399,23 @@ pub async fn generate_annual_grants(
             .execute(&state.db)
             .await?;
             if res.rows_affected() > 0 {
+                let _ = crate::services::leave_batch::insert_annual_grant_log(
+                    &state.db,
+                    &admin.tenant_id,
+                    Some(&id),
+                    &uid,
+                    dto.leave_year,
+                    "MANUAL_GENERATE",
+                    "CREATED",
+                    period_start,
+                    period_end,
+                    base_minutes,
+                    monthly_minutes,
+                    carry_over_minutes,
+                    granted_minutes,
+                    Some(&admin.id),
+                )
+                .await;
                 created_or_updated += 1;
             }
         }
@@ -2864,6 +2898,217 @@ pub async fn batch_adjust_leave(
         skipped_count,
         errors,
     }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaveAnnualGrantLogDto {
+    pub id: String,
+    pub user_id: String,
+    pub leave_year: i32,
+    pub source: String,
+    pub action: String,
+    pub period_start: String,
+    pub period_end: String,
+    pub base_minutes: i32,
+    pub monthly_minutes: i32,
+    pub carry_over_minutes: i32,
+    pub granted_minutes: i32,
+    pub actor_user_id: Option<String>,
+    pub actor_name: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UserLeaveGrantHistoryDto {
+    pub annual_grant_logs: Vec<LeaveAnnualGrantLogDto>,
+    pub adjustments: Vec<LeaveAdjustmentDto>,
+    pub comp_grants: Vec<LeaveCompGrantDto>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/admin/leave/users/{userId}/grant-history",
+    tag = "Leave",
+    security(("bearerAuth" = [])),
+    params(("userId" = String, Path, description = "대상 사용자 ID")),
+    responses((status = 200, description = "사용자별 연차 일괄생성·조정·대체휴가 부여 이력 조회", body = UserLeaveGrantHistoryDto))
+)]
+pub async fn get_user_grant_history(
+    AdminUser(admin): AdminUser,
+    State(state): State<AppState>,
+    Path(user_id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<UserLeaveGrantHistoryDto>, AppError> {
+    let year_filter = q.get("year").and_then(|v| v.parse::<i32>().ok());
+    let dto = fetch_user_grant_history_internal(&state.db, &admin.tenant_id, &user_id, year_filter).await?;
+    Ok(Json(dto))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/leave/users/{userId}/grant-history",
+    tag = "Leave",
+    security(("bearerAuth" = [])),
+    params(("userId" = String, Path, description = "대상 사용자 ID")),
+    responses((status = 200, description = "본인(또는 관리자) 연차 일괄생성·조정·대체휴가 부여 이력 조회", body = UserLeaveGrantHistoryDto))
+)]
+pub async fn get_my_or_user_grant_history(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(user_id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<UserLeaveGrantHistoryDto>, AppError> {
+    let is_admin = user.role == "SYSTEM_ADMIN" || user.role == "TENANT_ADMIN";
+    if !is_admin && user.id != user_id {
+        return Err(AppError::Forbidden(
+            "본인 또는 관리자만 부여·조정 이력을 조회할 수 있습니다.".to_string(),
+        ));
+    }
+    let year_filter = q.get("year").and_then(|v| v.parse::<i32>().ok());
+    let dto = fetch_user_grant_history_internal(&state.db, &user.tenant_id, &user_id, year_filter).await?;
+    Ok(Json(dto))
+}
+
+async fn fetch_user_grant_history_internal(
+    pool: &sqlx::MySqlPool,
+    tenant_id: &str,
+    user_id: &str,
+    year_filter: Option<i32>,
+) -> Result<UserLeaveGrantHistoryDto, AppError> {
+
+    let mut log_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+        "SELECT l.`id`, l.`user_id`, l.`leave_year`, l.`source`, l.`action`,
+                l.`period_start`, l.`period_end`,
+                l.`base_minutes`, l.`monthly_minutes`, l.`carry_over_minutes`, l.`granted_minutes`,
+                l.`actor_user_id`, actor.`name` AS `actor_name`,
+                DATE_FORMAT(l.`created_at`, '%Y-%m-%dT%H:%i:%sZ') AS `created_at_iso`
+         FROM `leave_annual_grant_logs` l
+         LEFT JOIN `user` actor ON actor.`id` = l.`actor_user_id`
+         WHERE l.`tenant_id` = ",
+    );
+    log_qb.push_bind(tenant_id);
+    log_qb.push(" AND l.`user_id` = ");
+    log_qb.push_bind(user_id);
+    if let Some(yr) = year_filter {
+        log_qb.push(" AND l.`leave_year` = ");
+        log_qb.push_bind(yr);
+    }
+    log_qb.push(" ORDER BY l.`created_at` DESC LIMIT 100");
+    let annual_grant_logs = log_qb
+        .build()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|r| LeaveAnnualGrantLogDto {
+            id: r.try_get("id").unwrap_or_default(),
+            user_id: r.try_get("user_id").unwrap_or_default(),
+            leave_year: r.try_get("leave_year").unwrap_or(0),
+            source: r.try_get("source").unwrap_or_default(),
+            action: r.try_get("action").unwrap_or_default(),
+            period_start: r
+                .try_get::<chrono::NaiveDate, _>("period_start")
+                .map(|d| d.format("%Y-%m-%d").to_string())
+                .unwrap_or_default(),
+            period_end: r
+                .try_get::<chrono::NaiveDate, _>("period_end")
+                .map(|d| d.format("%Y-%m-%d").to_string())
+                .unwrap_or_default(),
+            base_minutes: r.try_get("base_minutes").unwrap_or(0),
+            monthly_minutes: r.try_get("monthly_minutes").unwrap_or(0),
+            carry_over_minutes: r.try_get("carry_over_minutes").unwrap_or(0),
+            granted_minutes: r.try_get("granted_minutes").unwrap_or(0),
+            actor_user_id: r.try_get("actor_user_id").ok().flatten(),
+            actor_name: r.try_get("actor_name").ok().flatten(),
+            created_at: r.try_get("created_at_iso").unwrap_or_default(),
+        })
+        .collect();
+
+    let mut adj_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+        "SELECT a.`id`, a.`user_id`, u.`name` AS `user_name`, a.`leave_year`, a.`delta_minutes`,
+                a.`reason`, a.`actor_user_id`, DATE_FORMAT(a.`created_at`, '%Y-%m-%dT%H:%i:%sZ') AS `created_at_iso`
+         FROM `leave_adjustments` a
+         LEFT JOIN `user` u ON u.`id` = a.`user_id`
+         WHERE a.`tenant_id` = ",
+    );
+    adj_qb.push_bind(tenant_id);
+    adj_qb.push(" AND a.`user_id` = ");
+    adj_qb.push_bind(user_id);
+    if let Some(yr) = year_filter {
+        adj_qb.push(" AND a.`leave_year` = ");
+        adj_qb.push_bind(yr);
+    }
+    adj_qb.push(" ORDER BY a.`created_at` DESC LIMIT 100");
+    let adjustments = adj_qb
+        .build()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|r| LeaveAdjustmentDto {
+            id: r.try_get("id").unwrap_or_default(),
+            user_id: r.try_get("user_id").unwrap_or_default(),
+            user_name: r.try_get("user_name").ok().flatten(),
+            leave_year: r.try_get("leave_year").unwrap_or(0),
+            delta_minutes: r.try_get("delta_minutes").unwrap_or(0),
+            reason: r.try_get("reason").unwrap_or_default(),
+            actor_user_id: r.try_get("actor_user_id").unwrap_or_default(),
+            created_at: r.try_get("created_at_iso").unwrap_or_default(),
+        })
+        .collect();
+
+    let mut comp_qb = sqlx::QueryBuilder::<sqlx::MySql>::new(
+        "SELECT g.`id`, g.`user_id`, u.`name` AS `user_name`, g.`work_type`, g.`work_date`,
+                g.`worked_minutes`, CAST(g.`multiplier` AS DOUBLE) AS `multiplier_f64`,
+                g.`granted_minutes`, g.`remaining_minutes`, g.`reserved_minutes`, g.`expires_at`,
+                g.`reason`, g.`created_by`, DATE_FORMAT(g.`created_at`, '%Y-%m-%dT%H:%i:%sZ') AS `created_at_iso`
+         FROM `leave_comp_grants` g
+         LEFT JOIN `user` u ON u.`id` = g.`user_id`
+         WHERE g.`tenant_id` = ",
+    );
+    comp_qb.push_bind(tenant_id);
+    comp_qb.push(" AND g.`user_id` = ");
+    comp_qb.push_bind(user_id);
+    if let Some(yr) = year_filter {
+        comp_qb.push(" AND YEAR(g.`work_date`) = ");
+        comp_qb.push_bind(yr);
+    }
+    comp_qb.push(" ORDER BY g.`created_at` DESC LIMIT 100");
+    let comp_grants = comp_qb
+        .build()
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(|r| LeaveCompGrantDto {
+            id: r.try_get("id").unwrap_or_default(),
+            user_id: r.try_get("user_id").unwrap_or_default(),
+            user_name: r.try_get("user_name").ok().flatten(),
+            work_type: r.try_get("work_type").unwrap_or_default(),
+            work_date: r
+                .try_get::<chrono::NaiveDate, _>("work_date")
+                .map(|d| d.format("%Y-%m-%d").to_string())
+                .unwrap_or_default(),
+            worked_minutes: r.try_get("worked_minutes").unwrap_or(0),
+            multiplier: r.try_get("multiplier_f64").unwrap_or(1.5),
+            granted_minutes: r.try_get("granted_minutes").unwrap_or(0),
+            remaining_minutes: r.try_get("remaining_minutes").unwrap_or(0),
+            reserved_minutes: r.try_get("reserved_minutes").unwrap_or(0),
+            expires_at: r
+                .try_get::<Option<chrono::NaiveDate>, _>("expires_at")
+                .ok()
+                .flatten()
+                .map(|d| d.format("%Y-%m-%d").to_string()),
+            reason: r.try_get("reason").unwrap_or_default(),
+            created_by: r.try_get("created_by").unwrap_or_default(),
+            created_at: r.try_get("created_at_iso").unwrap_or_default(),
+        })
+        .collect();
+
+    Ok(UserLeaveGrantHistoryDto {
+        annual_grant_logs,
+        adjustments,
+        comp_grants,
+    })
 }
 
 

@@ -374,6 +374,23 @@ pub async fn execute_annual_fiscal_batch(
             .bind(triggered_by)
             .execute(pool)
             .await?;
+            let _ = insert_annual_grant_log(
+                pool,
+                tenant_id,
+                Some(&id),
+                &uid,
+                leave_year,
+                "BATCH_FISCAL",
+                "OVERWRITTEN",
+                period_start,
+                period_end,
+                base_minutes,
+                monthly_minutes,
+                carry_over_minutes,
+                granted_minutes,
+                triggered_by,
+            )
+            .await;
             granted_count += 1;
         } else {
             let res = sqlx::query(
@@ -396,6 +413,23 @@ pub async fn execute_annual_fiscal_batch(
             .execute(pool)
             .await?;
             if res.rows_affected() > 0 {
+                let _ = insert_annual_grant_log(
+                    pool,
+                    tenant_id,
+                    Some(&id),
+                    &uid,
+                    leave_year,
+                    "BATCH_FISCAL",
+                    "CREATED",
+                    period_start,
+                    period_end,
+                    base_minutes,
+                    monthly_minutes,
+                    carry_over_minutes,
+                    granted_minutes,
+                    triggered_by,
+                )
+                .await;
                 granted_count += 1;
             } else {
                 skipped_count += 1;
@@ -501,6 +535,23 @@ pub async fn execute_monthly_under_1y_batch(
             .bind(triggered_by)
             .execute(pool)
             .await?;
+            let _ = insert_annual_grant_log(
+                pool,
+                tenant_id,
+                Some(&grant_id),
+                &uid,
+                leave_year,
+                "BATCH_MONTHLY",
+                "MONTHLY_ACCRUED",
+                period_start,
+                period_end,
+                0,
+                daily_minutes,
+                0,
+                daily_minutes,
+                triggered_by,
+            )
+            .await;
             granted_count += 1;
         } else {
             skipped_count += 1;
@@ -527,6 +578,49 @@ pub async fn execute_monthly_under_1y_batch(
         triggered_by,
     )
     .await
+}
+
+pub async fn insert_annual_grant_log(
+    pool: &MySqlPool,
+    tenant_id: &str,
+    grant_id: Option<&str>,
+    user_id: &str,
+    leave_year: i32,
+    source: &str,
+    action: &str,
+    period_start: NaiveDate,
+    period_end: NaiveDate,
+    base_minutes: i32,
+    monthly_minutes: i32,
+    carry_over_minutes: i32,
+    granted_minutes: i32,
+    actor_user_id: Option<&str>,
+) -> Result<(), AppError> {
+    let log_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO `leave_annual_grant_logs`
+         (`id`, `tenant_id`, `grant_id`, `user_id`, `leave_year`, `source`, `action`,
+          `period_start`, `period_end`, `base_minutes`, `monthly_minutes`, `carry_over_minutes`,
+          `granted_minutes`, `actor_user_id`)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&log_id)
+    .bind(tenant_id)
+    .bind(grant_id)
+    .bind(user_id)
+    .bind(leave_year)
+    .bind(source)
+    .bind(action)
+    .bind(period_start)
+    .bind(period_end)
+    .bind(base_minutes)
+    .bind(monthly_minutes)
+    .bind(carry_over_minutes)
+    .bind(granted_minutes)
+    .bind(actor_user_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 pub async fn run_due_leave_batches(pool: &MySqlPool) {

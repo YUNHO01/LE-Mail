@@ -25,6 +25,7 @@ import type {
   LeaveUsageDto,
   LeaveUsagePreviewResponseDto,
   UserLeaveBalanceDto,
+  UserLeaveGrantHistoryDto,
 } from '@lemail/shared-types';
 import {
   adminLeaveApi,
@@ -72,10 +73,13 @@ export default function AdminLeavePage() {
   // 사용자별 사용 내역 팝업 상태
   const [detailUser, setDetailUser] = useState<UserLeaveBalanceDto | null>(null);
   const [detailYear, setDetailYear] = useState<number>(currentYear);
+  const [detailTab, setDetailTab] = useState<'USAGES' | 'GRANTS'>('USAGES');
   const [detailPayFilter, setDetailPayFilter] = useState('');
   const [detailPoolFilter, setDetailPoolFilter] = useState('');
   const [detailStatusFilter, setDetailStatusFilter] = useState('');
   const [detailUsages, setDetailUsages] = useState<LeaveUsageDto[]>([]);
+  const [detailGrantHistory, setDetailGrantHistory] =
+    useState<UserLeaveGrantHistoryDto | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   // 모달 1: 연차 일괄 생성
@@ -206,18 +210,22 @@ export default function AdminLeavePage() {
     if (!detailUser) return;
     setDetailLoading(true);
     try {
-      const list = await adminLeaveApi.listUsages({
-        year: detailYear,
-        userId: detailUser.userId,
-        payType: detailPayFilter || undefined,
-        deductPool: detailPoolFilter || undefined,
-        status: detailStatusFilter || undefined,
-      });
+      const [list, grantHist] = await Promise.all([
+        adminLeaveApi.listUsages({
+          year: detailYear,
+          userId: detailUser.userId,
+          payType: detailPayFilter || undefined,
+          deductPool: detailPoolFilter || undefined,
+          status: detailStatusFilter || undefined,
+        }),
+        adminLeaveApi.getUserGrantHistory(detailUser.userId, detailYear),
+      ]);
       setDetailUsages(list);
+      setDetailGrantHistory(grantHist);
     } catch (err) {
       setMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : '사용 내역 조회 실패',
+        text: err instanceof Error ? err.message : '이력 조회 실패',
       });
     } finally {
       setDetailLoading(false);
@@ -755,13 +763,14 @@ export default function AdminLeavePage() {
                       key={b.userId}
                       onClick={() => {
                         setDetailYear(year);
+                        setDetailTab('USAGES');
                         setDetailPayFilter('');
                         setDetailPoolFilter('');
                         setDetailStatusFilter('');
                         setDetailUser(b);
                       }}
                       className="transition-colors duration-100 hover:bg-slate-50/80 bg-white cursor-pointer"
-                      title="클릭하여 휴가 사용 내역 조회"
+                      title="클릭하여 휴가 사용 및 부여 이력 조회"
                     >
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-2.5">
@@ -971,54 +980,90 @@ export default function AdminLeavePage() {
               </div>
             </div>
 
-            {/* 필터 및 사용 내역 테이블 카드 */}
+            {/* 필터 및 사용/부여 이력 테이블 카드 */}
             <div className="rounded-2xl bg-white border border-black/[0.08] overflow-hidden">
-              <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] flex flex-wrap items-center gap-2">
-                <SelectDropdown
-                  options={yearOptions}
-                  value={String(detailYear)}
-                  onChange={(val) => setDetailYear(Number(val))}
-                  size="sm"
-                  menuWidthClass="w-28"
-                />
-                <SelectDropdown
-                  options={[
-                    { value: '', label: '유급/무급 전체' },
-                    { value: 'PAID', label: '유급' },
-                    { value: 'UNPAID', label: '무급' },
-                  ]}
-                  value={detailPayFilter}
-                  onChange={setDetailPayFilter}
-                  size="sm"
-                  menuWidthClass="w-32"
-                />
-                <SelectDropdown
-                  options={[
-                    { value: '', label: '차감풀 전체' },
-                    { value: 'ANNUAL', label: '연차' },
-                    { value: 'COMPENSATORY', label: '대체휴가' },
-                    { value: 'NONE', label: '미차감' },
-                  ]}
-                  value={detailPoolFilter}
-                  onChange={setDetailPoolFilter}
-                  size="sm"
-                  menuWidthClass="w-32"
-                />
-                <SelectDropdown
-                  options={[
-                    { value: '', label: '상태 전체' },
-                    { value: 'CONFIRMED', label: '확정' },
-                    { value: 'RESERVED', label: '예약' },
-                    { value: 'CANCELLED', label: '취소됨' },
-                  ]}
-                  value={detailStatusFilter}
-                  onChange={setDetailStatusFilter}
-                  size="sm"
-                  menuWidthClass="w-28"
-                />
+              <div className="px-4 py-2.5 bg-black/[0.02] border-b border-black/[0.06] flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg bg-black/[0.05] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setDetailTab('USAGES')}
+                    className={`rounded-md px-3 py-1 font-semibold transition ${
+                      detailTab === 'USAGES'
+                        ? 'bg-white text-[#0071e3] shadow-xs'
+                        : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                    }`}
+                  >
+                    사용 내역 ({detailUsages.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailTab('GRANTS')}
+                    className={`rounded-md px-3 py-1 font-semibold transition ${
+                      detailTab === 'GRANTS'
+                        ? 'bg-white text-[#0071e3] shadow-xs'
+                        : 'text-[#6e6e73] hover:text-[#1d1d1f]'
+                    }`}
+                  >
+                    부여·조정 이력 (
+                    {(detailGrantHistory?.annualGrantLogs.length || 0) +
+                      (detailGrantHistory?.adjustments.length || 0) +
+                      (detailGrantHistory?.compGrants.length || 0)}
+                    )
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <SelectDropdown
+                    options={yearOptions}
+                    value={String(detailYear)}
+                    onChange={(val) => setDetailYear(Number(val))}
+                    size="sm"
+                    menuWidthClass="w-28"
+                  />
+                  {detailTab === 'USAGES' && (
+                    <>
+                      <SelectDropdown
+                        options={[
+                          { value: '', label: '유급/무급 전체' },
+                          { value: 'PAID', label: '유급' },
+                          { value: 'UNPAID', label: '무급' },
+                        ]}
+                        value={detailPayFilter}
+                        onChange={setDetailPayFilter}
+                        size="sm"
+                        menuWidthClass="w-32"
+                      />
+                      <SelectDropdown
+                        options={[
+                          { value: '', label: '차감풀 전체' },
+                          { value: 'ANNUAL', label: '연차' },
+                          { value: 'COMPENSATORY', label: '대체휴가' },
+                          { value: 'NONE', label: '미차감' },
+                        ]}
+                        value={detailPoolFilter}
+                        onChange={setDetailPoolFilter}
+                        size="sm"
+                        menuWidthClass="w-32"
+                      />
+                      <SelectDropdown
+                        options={[
+                          { value: '', label: '상태 전체' },
+                          { value: 'CONFIRMED', label: '확정' },
+                          { value: 'RESERVED', label: '예약' },
+                          { value: 'CANCELLED', label: '취소됨' },
+                        ]}
+                        value={detailStatusFilter}
+                        onChange={setDetailStatusFilter}
+                        size="sm"
+                        menuWidthClass="w-28"
+                      />
+                    </>
+                  )}
+                </div>
               </div>
 
-              <div className="max-h-72 overflow-y-auto">
+              {detailTab === 'USAGES' ? (
+                <div className="max-h-72 overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-black/[0.06] bg-black/[0.015] text-[11px] font-semibold text-[#6e6e73]">
                     <tr>
@@ -1116,6 +1161,128 @@ export default function AdminLeavePage() {
                   </tbody>
                 </table>
               </div>
+              ) : (
+                <div className="max-h-72 overflow-y-auto divide-y divide-black/[0.06] text-xs">
+                  {detailLoading ? (
+                    <div className="px-4 py-10 text-center text-[#6e6e73]">
+                      부여·조정 이력을 불러오는 중입니다...
+                    </div>
+                  ) : !detailGrantHistory ||
+                    (detailGrantHistory.annualGrantLogs.length === 0 &&
+                      detailGrantHistory.adjustments.length === 0 &&
+                      detailGrantHistory.compGrants.length === 0) ? (
+                    <div className="px-4 py-10 text-center text-[#6e6e73]">
+                      {detailYear}년도에 기록된 부여·조정 이력이 없습니다.
+                    </div>
+                  ) : (
+                    <>
+                      {detailGrantHistory.annualGrantLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.015]"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
+                                {log.source === 'BATCH_FISCAL'
+                                  ? '회계연도 배치'
+                                  : log.source === 'BATCH_MONTHLY'
+                                    ? '월차 자동발생'
+                                    : '연차 일괄생성'}
+                              </span>
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                                {log.action === 'OVERWRITTEN'
+                                  ? '재계산(덮어쓰기)'
+                                  : log.action === 'MONTHLY_ACCRUED'
+                                    ? '월차 추가'
+                                    : '신규 생성'}
+                              </span>
+                              <span className="font-mono text-[11px] text-[#6e6e73]">
+                                {log.periodStart} ~ {log.periodEnd}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#6e6e73]">
+                              기본 {formatDaysHours(log.baseMinutes, detailUser.dailyWorkMinutes)} ·
+                              월차 {formatDaysHours(log.monthlyMinutes, detailUser.dailyWorkMinutes)} ·
+                              이월 {formatDaysHours(log.carryOverMinutes, detailUser.dailyWorkMinutes)}
+                              {log.actorName ? ` · 처리자: ${log.actorName}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-semibold text-[#0071e3]">
+                              +{formatDaysHours(log.grantedMinutes, detailUser.dailyWorkMinutes)}
+                            </div>
+                            <div className="font-mono text-[10px] text-[#86868b]">
+                              {log.createdAt.slice(0, 16).replace('T', ' ')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {detailGrantHistory.adjustments.map((adj) => (
+                        <div
+                          key={adj.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.015]"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                                연차 조정
+                              </span>
+                              <span className="font-medium text-[#1d1d1f]">{adj.reason}</span>
+                            </div>
+                            <div className="font-mono text-[10px] text-[#86868b]">
+                              {adj.leaveYear}년도
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div
+                              className={`font-semibold ${
+                                adj.deltaMinutes >= 0 ? 'text-sky-700' : 'text-rose-600'
+                              }`}
+                            >
+                              {adj.deltaMinutes >= 0 ? '+' : ''}
+                              {formatDaysHours(adj.deltaMinutes, detailUser.dailyWorkMinutes)}
+                            </div>
+                            <div className="font-mono text-[10px] text-[#86868b]">
+                              {adj.createdAt.slice(0, 16).replace('T', ' ')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {detailGrantHistory.compGrants.map((cg) => (
+                        <div
+                          key={cg.id}
+                          className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-black/[0.015]"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                                대체휴가 부여
+                              </span>
+                              <span className="font-medium text-[#1d1d1f]">{cg.reason}</span>
+                            </div>
+                            <div className="text-[11px] text-[#6e6e73]">
+                              근무일 {cg.workDate} · 잔여{' '}
+                              {formatDaysHours(cg.remainingMinutes, detailUser.dailyWorkMinutes)}
+                              {cg.expiresAt ? ` · 만료 ${cg.expiresAt}` : ' · 무기한'}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-semibold text-violet-700">
+                              +{formatDaysHours(cg.grantedMinutes, detailUser.dailyWorkMinutes)}
+                            </div>
+                            <div className="font-mono text-[10px] text-[#86868b]">
+                              {cg.createdAt.slice(0, 16).replace('T', ' ')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

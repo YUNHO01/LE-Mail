@@ -277,6 +277,8 @@ impl Modify for SecurityAddon {
         leave::create_comp_grant,
         leave::list_comp_grants,
         leave::batch_adjust_leave,
+        leave::get_user_grant_history,
+        leave::get_my_or_user_grant_history,
         batch::list_batch_configs,
         batch::update_batch_config,
         batch::list_batch_logs,
@@ -1097,6 +1099,14 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/admin/leave/batch-adjust",
             post(leave::batch_adjust_leave),
+        )
+        .route(
+            "/admin/leave/users/{userId}/grant-history",
+            get(leave::get_user_grant_history),
+        )
+        .route(
+            "/leave/users/{userId}/grant-history",
+            get(leave::get_my_or_user_grant_history),
         )
         .route("/admin/batches", get(batch::list_batch_configs))
         .route("/admin/batches/logs", get(batch::list_batch_logs))

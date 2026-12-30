@@ -3067,6 +3067,40 @@ export interface BatchLeaveAdjustResultDto {
   errors: BatchLeaveAdjustErrorItem[];
 }
 
+export interface LeaveAnnualGrantLogDto {
+  id: string;
+  userId: string;
+  leaveYear: number;
+  source: 'MANUAL_GENERATE' | 'BATCH_FISCAL' | 'BATCH_MONTHLY' | string;
+  action: 'CREATED' | 'OVERWRITTEN' | 'MONTHLY_ACCRUED' | string;
+  periodStart: string;
+  periodEnd: string;
+  baseMinutes: number;
+  monthlyMinutes: number;
+  carryOverMinutes: number;
+  grantedMinutes: number;
+  actorUserId?: string | null;
+  actorName?: string | null;
+  createdAt: string;
+}
+
+export interface LeaveAdjustmentDto {
+  id: string;
+  userId: string;
+  userName?: string | null;
+  leaveYear: number;
+  deltaMinutes: number;
+  reason: string;
+  actorUserId: string;
+  createdAt: string;
+}
+
+export interface UserLeaveGrantHistoryDto {
+  annualGrantLogs: LeaveAnnualGrantLogDto[];
+  adjustments: LeaveAdjustmentDto[];
+  compGrants: LeaveCompGrantDto[];
+}
+
 export type LeaveBatchCode = 'LEAVE_ANNUAL_GRANT' | 'LEAVE_MONTHLY_UNDER_1Y';
 export type BatchTriggerType = 'AUTO' | 'MANUAL';
 export type BatchRunStatus = 'SUCCESS' | 'FAILED' | 'SKIPPED';

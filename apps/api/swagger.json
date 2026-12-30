@@ -2273,6 +2273,42 @@
         ]
       }
     },
+    "/api/admin/leave/users/{userId}/grant-history": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "get_user_grant_history",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "대상 사용자 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "사용자별 연차 일괄생성·조정·대체휴가 부여 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLeaveGrantHistoryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/admin/license/register": {
       "post": {
         "tags": [
@@ -11006,6 +11042,42 @@
         ]
       }
     },
+    "/api/leave/users/{userId}/grant-history": {
+      "get": {
+        "tags": [
+          "Leave"
+        ],
+        "operationId": "get_my_or_user_grant_history",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "description": "대상 사용자 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "본인(또는 관리자) 연차 일괄생성·조정·대체휴가 부여 이력 조회",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLeaveGrantHistoryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/license/public": {
       "get": {
         "tags": [
@@ -12807,6 +12879,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SystemLicenseInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/platform/links": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "get_platform_service_links",
+        "responses": {
+          "200": {
+            "description": "플랫폼 서비스 이동 링크 조회 (PLATFORM_ADMIN 전용)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceLinksDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "update_platform_service_links",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformServiceLinksDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "플랫폼 서비스 이동 링크 저장 (PLATFORM_ADMIN 전용)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceLinksDto"
                 }
               }
             }
@@ -21351,6 +21481,78 @@
           }
         }
       },
+      "LeaveAnnualGrantLogDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "userId",
+          "leaveYear",
+          "source",
+          "action",
+          "periodStart",
+          "periodEnd",
+          "baseMinutes",
+          "monthlyMinutes",
+          "carryOverMinutes",
+          "grantedMinutes",
+          "createdAt"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actorUserId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "carryOverMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "grantedMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "leaveYear": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "monthlyMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periodEnd": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
       "LeaveCompGrantDto": {
         "type": "object",
         "required": [
@@ -25171,6 +25373,31 @@
           }
         }
       },
+      "UpdatePlatformServiceLinksDto": {
+        "type": "object",
+        "required": [
+          "webmailUrl",
+          "deskUrl",
+          "driveUrl"
+        ],
+        "properties": {
+          "deskUrl": {
+            "type": "string"
+          },
+          "driveUrl": {
+            "type": "string"
+          },
+          "tenantId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "webmailUrl": {
+            "type": "string"
+          }
+        }
+      },
       "UpdatePlatformTenantDto": {
         "type": "object",
         "properties": {
@@ -26001,6 +26228,34 @@
           },
           "userName": {
             "type": "string"
+          }
+        }
+      },
+      "UserLeaveGrantHistoryDto": {
+        "type": "object",
+        "required": [
+          "annualGrantLogs",
+          "adjustments",
+          "compGrants"
+        ],
+        "properties": {
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaveAdjustmentDto"
+            }
+          },
+          "annualGrantLogs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaveAnnualGrantLogDto"
+            }
+          },
+          "compGrants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaveCompGrantDto"
+            }
           }
         }
       },

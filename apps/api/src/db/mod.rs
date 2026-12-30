@@ -1434,6 +1434,26 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     CONSTRAINT `fk_lag_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_lag_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `leave_annual_grant_logs` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `grant_id` VARCHAR(36) NULL,
+    `user_id` VARCHAR(36) NOT NULL,
+    `leave_year` INT NOT NULL,
+    `source` VARCHAR(32) NOT NULL DEFAULT 'MANUAL_GENERATE',
+    `action` VARCHAR(32) NOT NULL DEFAULT 'CREATED',
+    `period_start` DATE NOT NULL,
+    `period_end` DATE NOT NULL,
+    `base_minutes` INT NOT NULL DEFAULT 0,
+    `monthly_minutes` INT NOT NULL DEFAULT 0,
+    `carry_over_minutes` INT NOT NULL DEFAULT 0,
+    `granted_minutes` INT NOT NULL DEFAULT 0,
+    `actor_user_id` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_lagl_tenant_user_year` (`tenant_id`, `user_id`, `leave_year`, `created_at`),
+    CONSTRAINT `fk_lagl_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_lagl_user` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
     r#"CREATE TABLE IF NOT EXISTS `leave_monthly_grant_logs` (
     `id` VARCHAR(36) PRIMARY KEY,
     `tenant_id` VARCHAR(36) NOT NULL,
