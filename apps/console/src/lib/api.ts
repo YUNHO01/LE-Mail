@@ -553,3 +553,89 @@ export const adminBatchApi = {
       body: JSON.stringify(dto),
     }),
 };
+
+export const formsApi = {
+  // Categories
+  listCategories: (activeOnly?: boolean) => {
+    const qs = activeOnly ? '?activeOnly=true' : '';
+    return fetchApi<import('@lemail/shared-types').FormCategoryDto[]>(
+      `/admin/form-categories${qs}`,
+    );
+  },
+
+  createCategory: (dto: import('@lemail/shared-types').CreateFormCategoryDto) =>
+    fetchApi<import('@lemail/shared-types').FormCategoryDto>('/admin/form-categories', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  updateCategory: (id: string, dto: import('@lemail/shared-types').UpdateFormCategoryDto) =>
+    fetchApi<import('@lemail/shared-types').FormCategoryDto>(`/admin/form-categories/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    }),
+
+  deleteCategory: (id: string) =>
+    fetchApi<void>(`/admin/form-categories/${id}`, {
+      method: 'DELETE',
+    }),
+
+  // Forms
+  listForms: (params?: {
+    categoryId?: string;
+    status?: import('@lemail/shared-types').FormStatus;
+    search?: string;
+    page?: number;
+    pageSize?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.categoryId) qs.set('categoryId', params.categoryId);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
+    const q = qs.toString();
+    return fetchApi<import('@lemail/shared-types').FormListResponseDto>(
+      `/admin/forms${q ? `?${q}` : ''}`,
+    );
+  },
+
+  getForm: (id: string) =>
+    fetchApi<import('@lemail/shared-types').FormDto>(`/admin/forms/${id}`),
+
+  createForm: (dto: import('@lemail/shared-types').CreateFormDto) =>
+    fetchApi<import('@lemail/shared-types').FormDto>('/admin/forms', {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    }),
+
+  updateForm: (id: string, dto: import('@lemail/shared-types').UpdateFormDto) =>
+    fetchApi<import('@lemail/shared-types').FormDto>(`/admin/forms/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(dto),
+    }),
+
+  deleteForm: (id: string) =>
+    fetchApi<void>(`/admin/forms/${id}`, {
+      method: 'DELETE',
+    }),
+
+  duplicateForm: (id: string) =>
+    fetchApi<import('@lemail/shared-types').FormDto>(`/admin/forms/${id}/duplicate`, {
+      method: 'POST',
+    }),
+
+  publishForm: (id: string) =>
+    fetchApi<import('@lemail/shared-types').FormDto>(`/admin/forms/${id}/publish`, {
+      method: 'POST',
+    }),
+
+  listRevisions: (id: string) =>
+    fetchApi<import('@lemail/shared-types').FormRevisionDto[]>(`/admin/forms/${id}/revisions`),
+
+  restoreRevision: (id: string, version: number) =>
+    fetchApi<import('@lemail/shared-types').FormDto>(
+      `/admin/forms/${id}/revisions/${version}/restore`,
+      { method: 'POST' },
+    ),
+};

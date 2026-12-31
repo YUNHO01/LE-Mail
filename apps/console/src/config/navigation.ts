@@ -16,6 +16,7 @@ import {
   UserCheck,
   HardDrive,
   CalendarClock,
+  FileText,
 } from 'lucide-react';
 
 export interface ConsoleNavItem {
@@ -101,6 +102,17 @@ export const CONSOLE_NAV_GROUPS: ConsoleNavGroup[] = [
         href: '/drive',
         label: '드라이브 관리',
         icon: HardDrive,
+      },
+    ],
+  },
+  {
+    id: 'approval',
+    label: '전자결재',
+    items: [
+      {
+        href: '/forms',
+        label: '양식관리',
+        icon: FileText,
       },
     ],
   },

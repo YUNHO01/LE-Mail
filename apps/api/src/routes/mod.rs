@@ -11,6 +11,7 @@ pub mod desk;
 pub mod domain;
 pub mod drive;
 pub mod facility;
+pub mod forms;
 pub mod health;
 pub mod leave;
 pub mod license;
@@ -72,6 +73,7 @@ impl Modify for SecurityAddon {
         (name = "Org", description = "조직도/부서/직급/직책 관리"),
         (name = "CompanyInfo", description = "회사 기본정보 및 회계/근무 기준 관리"),
         (name = "Leave", description = "연차·대체휴가 정책, 휴가 유형 및 현황/사용 관리"),
+        (name = "Forms", description = "테넌트 양식 분류 및 양식 빌더 관리"),
         (name = "Mailboxes", description = "사서함 및 도메인 관리"),
         (name = "MailFolders", description = "편지함 트리 관리"),
         (name = "Mails", description = "메일 목록/상세 조회 및 첨부파일/EML 다운로드"),
@@ -268,6 +270,19 @@ impl Modify for SecurityAddon {
         leave::create_leave_type,
         leave::update_leave_type,
         leave::delete_leave_type,
+        forms::list_form_categories,
+        forms::create_form_category,
+        forms::update_form_category,
+        forms::delete_form_category,
+        forms::list_forms,
+        forms::get_form,
+        forms::create_form,
+        forms::update_form,
+        forms::delete_form,
+        forms::duplicate_form,
+        forms::publish_form,
+        forms::list_form_revisions,
+        forms::restore_form_revision,
         leave::list_admin_leave_balances,
         leave::export_admin_leave_balances_csv,
         leave::preview_annual_grants,
@@ -574,6 +589,14 @@ impl Modify for SecurityAddon {
         users::StorageUsageDto,
         users::SignatureDto,
         users::ChangePasswordDto,
+        forms::FormCategoryDto,
+        forms::CreateFormCategoryDto,
+        forms::UpdateFormCategoryDto,
+        forms::FormDto,
+        forms::CreateFormDto,
+        forms::UpdateFormDto,
+        forms::FormRevisionDto,
+        forms::FormListResponseDto,
         domain::DomainDto,
         domain::CreateDomainDto,
         domain::UpdateDomainDto,
@@ -1074,6 +1097,31 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/admin/leave/types/{id}",
             axum::routing::patch(leave::update_leave_type).delete(leave::delete_leave_type),
+        )
+        .route(
+            "/admin/form-categories",
+            get(forms::list_form_categories).post(forms::create_form_category),
+        )
+        .route(
+            "/admin/form-categories/{id}",
+            axum::routing::patch(forms::update_form_category).delete(forms::delete_form_category),
+        )
+        .route(
+            "/admin/forms",
+            get(forms::list_forms).post(forms::create_form),
+        )
+        .route(
+            "/admin/forms/{id}",
+            get(forms::get_form)
+                .patch(forms::update_form)
+                .delete(forms::delete_form),
+        )
+        .route("/admin/forms/{id}/duplicate", post(forms::duplicate_form))
+        .route("/admin/forms/{id}/publish", post(forms::publish_form))
+        .route("/admin/forms/{id}/revisions", get(forms::list_form_revisions))
+        .route(
+            "/admin/forms/{id}/revisions/{version}/restore",
+            post(forms::restore_form_revision),
         )
         .route("/admin/leave/balances", get(leave::list_admin_leave_balances))
         .route(

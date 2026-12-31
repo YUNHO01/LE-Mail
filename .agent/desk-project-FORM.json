@@ -1,0 +1,19 @@
+{
+  "projectId": "e526664b-47e7-4993-9b12-1273a135e409",
+  "projectKey": "FORM",
+  "projectName": "테넌트 양식 관리 (LEMail Form Builder)",
+  "lanes": {
+    "backlog": "f61e1c7b-5ef2-41e8-a645-e0655df9e491",
+    "ready": "1d81e85d-6ab5-4358-b313-bdc46b696ea0",
+    "inProgress": "9c81b308-1961-4a80-a6c4-b866ffc29077",
+    "review": "5e0f4df6-5359-48d2-9f65-a4cd4da882dc",
+    "done": "801e261f-797c-4cd5-867f-69cc866ef30e",
+    "blocked": "0b11fc08-5a99-4266-958e-d4e53dd7fd94"
+  },
+  "execution": {
+    "autoCommit": false,
+    "commitPrefix": "feat",
+    "maxRetries": 2,
+    "stopOnFailure": false
+  }
+}

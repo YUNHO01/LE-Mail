@@ -1580,6 +1580,53 @@ const SCHEMA_STATEMENTS: &[&str] = &[
     CONSTRAINT `fk_lua_usage` FOREIGN KEY (`usage_id`) REFERENCES `leave_usages`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_lua_grant` FOREIGN KEY (`comp_grant_id`) REFERENCES `leave_comp_grants`(`id`) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `form_categories` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
+    `parent_id` VARCHAR(36) NULL,
+    `name` VARCHAR(100) NOT NULL,
+    `sort_order` INT NOT NULL DEFAULT 0,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_fc_tenant_sort` (`tenant_id`, `sort_order`),
+    CONSTRAINT `fk_fc_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `forms` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001',
+    `category_id` VARCHAR(36) NULL,
+    `code` VARCHAR(64) NOT NULL,
+    `name` VARCHAR(150) NOT NULL,
+    `description` VARCHAR(500) NULL,
+    `status` ENUM('DRAFT', 'PUBLISHED', 'ARCHIVED') NOT NULL DEFAULT 'DRAFT',
+    `current_version` INT NOT NULL DEFAULT 1,
+    `layout_config_json` JSON NOT NULL,
+    `elements_json` JSON NOT NULL,
+    `sort_order` INT NOT NULL DEFAULT 0,
+    `is_active` BOOLEAN NOT NULL DEFAULT TRUE,
+    `created_by` VARCHAR(36) NOT NULL,
+    `updated_by` VARCHAR(36) NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_forms_tenant_code` (`tenant_id`, `code`),
+    INDEX `idx_forms_tenant_status` (`tenant_id`, `status`, `sort_order`),
+    CONSTRAINT `fk_forms_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_forms_category` FOREIGN KEY (`category_id`) REFERENCES `form_categories`(`id`) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
+    r#"CREATE TABLE IF NOT EXISTS `form_revisions` (
+    `id` VARCHAR(36) PRIMARY KEY,
+    `tenant_id` VARCHAR(36) NOT NULL,
+    `form_id` VARCHAR(36) NOT NULL,
+    `version` INT NOT NULL,
+    `layout_config_json` JSON NOT NULL,
+    `elements_json` JSON NOT NULL,
+    `published_by` VARCHAR(36) NOT NULL,
+    `published_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `uq_fr_form_ver` (`form_id`, `version`),
+    INDEX `idx_fr_tenant` (`tenant_id`),
+    CONSTRAINT `fk_fr_form` FOREIGN KEY (`form_id`) REFERENCES `forms`(`id`) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"#,
 ];
 
 const IDEMPOTENT_ALTER_STATEMENTS: &[&str] = &[

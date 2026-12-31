@@ -28,6 +28,8 @@ export const ConsoleLayout: React.FC<{ children: React.ReactNode }> = ({ childre
     return null;
   }
 
+  const isFullBleed = Boolean(pathname?.startsWith('/forms/'));
+
   return (
     <div className="flex h-screen overflow-hidden relative bg-[#f5f5f7] text-[#1d1d1f]">
       <ConsoleSidebar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
@@ -81,9 +83,13 @@ export const ConsoleLayout: React.FC<{ children: React.ReactNode }> = ({ childre
             </div>
           )}
 
-          <div className="px-4 sm:px-6 lg:px-8 py-6 w-full">
-            <div className="w-full space-y-6">{children}</div>
-          </div>
+          {isFullBleed ? (
+            <div className="h-full w-full">{children}</div>
+          ) : (
+            <div className="px-4 sm:px-6 lg:px-8 py-6 w-full">
+              <div className="w-full space-y-6">{children}</div>
+            </div>
+          )}
         </main>
       </div>
     </div>

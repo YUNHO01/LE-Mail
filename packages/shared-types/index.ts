@@ -3155,5 +3155,167 @@ export interface RunLeaveBatchResponseDto {
   message: string;
 }
 
+// ==========================================
+// Form Builder & Tenant Form Management Types
+// ==========================================
+
+export type FormStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+
+export type ElementsType =
+  | 'TextField'
+  | 'NumberField'
+  | 'TextAreaField'
+  | 'DateField'
+  | 'SelectField'
+  | 'CheckboxField'
+  | 'SeparatorField'
+  | 'SpacerField'
+  | 'DocumentTitleField'
+  | 'RichTextField'
+  | 'GroupField';
+
+export type FormAutoBindSource =
+  | 'NONE'
+  | 'TENANT_NAME'
+  | 'USER_NAME'
+  | 'DEPT_NAME'
+  | 'TODAY';
+
+export type FormFieldLayout = 'vertical' | 'horizontal';
+
+export type FormLabelAlign = 'left' | 'center' | 'right';
+
+export interface FormFieldKeyOption {
+  key: string;
+  label: string;
+  description?: string;
+}
+
+export interface FormFieldKeyGroup {
+  groupId: 'company' | 'user' | 'document' | string;
+  groupLabel: string;
+  items: FormFieldKeyOption[];
+}
+
+export interface CommonFieldAttributes {
+  fieldKey?: string;
+  defaultValue?: string;
+  autoBindSource?: FormAutoBindSource;
+  readOnly?: boolean;
+  layout?: FormFieldLayout;
+  labelCols?: number;
+  labelAlign?: FormLabelAlign;
+  /** @deprecated 하위 호환용 px 너비 (신규는 labelCols 사용) */
+  labelWidth?: number;
+  colSpan?: number;
+  pageIndex?: number;
+}
+
+export interface FormElementInstance {
+  id: string;
+  type: ElementsType;
+  extraAttributes?: Record<string, unknown> & CommonFieldAttributes;
+  children?: FormElementInstance[];
+}
+
+export type FormPaperOrientation = 'PORTRAIT' | 'LANDSCAPE';
+
+export interface FormLayoutConfig {
+  paperSize?: 'A4';
+  orientation?: FormPaperOrientation;
+  pageCount?: number;
+  paperMaxWidth?: number;
+  paddingX?: number;
+  paddingY?: number;
+  showBorder?: boolean;
+}
+
+export interface FormCategoryDto {
+  id: string;
+  tenantId: string;
+  parentId?: string | null;
+  name: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFormCategoryDto {
+  parentId?: string | null;
+  name: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface UpdateFormCategoryDto {
+  parentId?: string | null;
+  name?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface FormDto {
+  id: string;
+  tenantId: string;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  code: string;
+  name: string;
+  description?: string | null;
+  status: FormStatus;
+  currentVersion: number;
+  layoutConfigJson: FormLayoutConfig;
+  elementsJson: FormElementInstance[];
+  sortOrder: number;
+  isActive: boolean;
+  createdBy: string;
+  updatedBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFormDto {
+  categoryId?: string | null;
+  code: string;
+  name: string;
+  description?: string | null;
+  layoutConfigJson?: FormLayoutConfig;
+  elementsJson?: FormElementInstance[];
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface UpdateFormDto {
+  categoryId?: string | null;
+  code?: string;
+  name?: string;
+  description?: string | null;
+  status?: FormStatus;
+  layoutConfigJson?: FormLayoutConfig;
+  elementsJson?: FormElementInstance[];
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface FormRevisionDto {
+  id: string;
+  tenantId: string;
+  formId: string;
+  version: number;
+  layoutConfigJson: FormLayoutConfig;
+  elementsJson: FormElementInstance[];
+  publishedBy: string;
+  publishedAt: string;
+}
+
+export interface FormListResponseDto {
+  items: FormDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+
 
 
